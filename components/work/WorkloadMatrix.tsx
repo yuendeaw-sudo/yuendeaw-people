@@ -12,7 +12,7 @@ const weekdays = ["จ.","อ.","พ.","พฤ.","ศ.","ส.","อา."];
 function weekDates(week:Date) {
  return Array.from({length:7},(_,i)=>dateKey(new Date(week.getTime()+i*DAY)));
 }
-function availability(employee:TrafficEmployee, dates:string[], leaves:TrafficLeave[], holidays:CompanyHoliday[]) {
+export function availability(employee:TrafficEmployee, dates:string[], leaves:TrafficLeave[], holidays:CompanyHoliday[]) {
  const workDates=dates.slice(0,5);
  const holidaySet=new Set(holidays.map(h=>h.date));
  const holidayDays=workDates.filter(d=>holidaySet.has(d));
