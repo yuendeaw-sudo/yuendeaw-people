@@ -52,7 +52,7 @@ export default async function AgentChatPage({ params }: { params: Promise<{ key:
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-xl font-bold">{agent.name}</h1>
-            <Badge tone="grape">Claude</Badge>
+            <Badge tone="grape">OpenAI</Badge>
           </div>
           <p className="text-sm text-muted">{agent.description}</p>
         </div>
