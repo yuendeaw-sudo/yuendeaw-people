@@ -5,6 +5,8 @@ on:
       - 'app/(app)/traffic-board/**'
       - 'components/work/**'
       - '.github/workflows/traffic-board-qa.yml'
+      - 'tests/traffic-board-regression.test.cjs'
+      - 'package.json'
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,5 +24,7 @@ jobs:
         run: npm ci
       - name: Lint Traffic Board files
         run: npx eslint 'app/(app)/traffic-board/page.tsx' components/work/WeekNavigator.tsx components/work/WorkloadMatrix.tsx
+      - name: Traffic Board regression tests
+        run: npm run test:traffic
       - name: Type check
         run: npx tsc --noEmit
