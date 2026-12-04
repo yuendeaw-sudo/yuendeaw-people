@@ -10,13 +10,23 @@ export default async function TrafficBoardPage() {
   // Staff leave data must never be sent to non-owner clients until scoped PM RLS exists.
   if (!ctx.isOwner) redirect("/dashboard");
   const supabase = await createClient();
+  // Paginate approved leave records: a fixed 1,000-row cap silently loses history.
+  const loadApprovedLeaves = async () => {
+    const records: Array<{employee_id:string;start_date:string;end_date:string;total_days:number|string;leave_types:unknown}> = [];
+    for (let offset = 0; ; offset += 500) {
+      const page = await supabase.from("leave_requests")
+        .select("employee_id, start_date, end_date, total_days, leave_types(key)")
+        .eq("status", "approved").order("start_date", { ascending: false })
+        .range(offset, offset + 499);
+      if (page.error) return { data: null, error: page.error };
+      records.push(...((page.data ?? []) as typeof records));
+      if ((page.data?.length ?? 0) < 500) break;
+    }
+    return { data: records, error: null };
+  };
   const [employeesResult, leavesResult] = await Promise.all([
     supabase.from("employees").select("id, first_name, nickname").eq("status", "active").order("first_name"),
-    supabase.from("leave_requests")
-      .select("employee_id, start_date, end_date, total_days, leave_types(key)")
-      .eq("status", "approved")
-      .order("start_date", { ascending: false })
-      .limit(1000),
+    loadApprovedLeaves(),
   ]);
   const loadError = !!employeesResult.error || !!leavesResult.error;
   const employees = (employeesResult.data ?? []).map(e => ({
