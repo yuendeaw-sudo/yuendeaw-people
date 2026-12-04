@@ -4,10 +4,18 @@ import { useMemo, useState } from "react";
 import { mondayOf } from "@/components/work/WeekNavigator";
 
 type Assignment = { title: string; project: string; day: number; hours: number; status: "doing" | "review" | "blocked" };
-type Person = { id: string; name: string; capacity: number; assignments: Assignment[] };
+type Person = { id: string; name: string; capacity: number; assignments: Assignment[]; leaveDays?: number[]; workingDays?: number[] };
+/** Preview-only capacity. A leave day or holiday removes available hours, not assigned hours. */
+function weeklyCapacity(person: Person, holidays: number[] = []): number {
+  const working = new Set(person.workingDays ?? [0, 1, 2, 3, 4]);
+  const unavailable = new Set([...holidays, ...(person.leaveDays ?? [])]);
+  const scheduledDays = [...working].filter(day => Number.isInteger(day) && day >= 0 && day <= 6);
+  const dailyHours = scheduledDays.length ? person.capacity / scheduledDays.length : 0;
+  return Math.max(0, scheduledDays.filter(day => !unavailable.has(day)).length * dailyHours);
+}
 
 const sample: Person[] = [
-  { id: "a", name: "พนักงาน A", capacity: 40, assignments: [
+  { id: "a", name: "พนักงาน A", capacity: 40, leaveDays: [1], assignments: [
     { title: "วางแผนคอนเทนต์", project: "Show", day: 0, hours: 8, status: "doing" },
     { title: "เขียนสคริปต์", project: "Show", day: 2, hours: 8, status: "review" },
   ] },
@@ -27,13 +35,13 @@ const statusLabel = { doing: "กำลังทำ", review: "รอตรว�
 export function WorkloadMatrix({ week }: { week: Date }) {
   const [onlyOverloaded, setOnlyOverloaded] = useState(false);
   const isDemoWeek = week.getTime() === mondayOf(new Date()).getTime();
-  const rows = useMemo(() => (isDemoWeek ? sample : []).filter(p => !onlyOverloaded || p.assignments.reduce((sum, a) => sum + a.hours, 0) > p.capacity), [onlyOverloaded, isDemoWeek]);
+  const rows = useMemo(() => (isDemoWeek ? sample : []).filter(p => !onlyOverloaded || p.assignments.reduce((sum, a) => sum + a.hours, 0) > weeklyCapacity(p)), [onlyOverloaded, isDemoWeek]);
   return (
     <section className="rounded-2xl border border-sand bg-surface p-4 md:p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-ink">ภาระงานรายสัปดาห์</h2>
-          <p className="text-xs text-muted">ข้อมูลจำลองเพื่อทดสอบหน้าจอ ไม่ใช่ข้อมูลพนักงานจริง</p>
+          <p className="text-xs text-muted">ข้อมูลจำลองเพื่อทดสอบหน้าจอ ไม่ใช่ข้อมูลพนักงานจริง · หักวันลาตัวอย่างแล้ว (วันหยุดจริงยังไม่เชื่อม)</p>
         </div>
         <label className="flex items-center gap-2 text-sm text-ink">
           <input type="checkbox" checked={onlyOverloaded} onChange={e => setOnlyOverloaded(e.target.checked)} />
@@ -47,7 +55,7 @@ export function WorkloadMatrix({ week }: { week: Date }) {
             const total = p.assignments.reduce((sum,a) => sum + a.hours,0);
             return <tr key={p.id}>
               <th scope="row" className="rounded-xl bg-sand/30 p-2 align-top text-sm font-medium text-ink">
-                {p.name}<div className={total>p.capacity ? "mt-1 text-xs text-red-700" : "mt-1 text-xs text-muted"}>{total}/{p.capacity} ชม.{total>p.capacity ? " · เกินกำลัง" : ""}</div>
+                {p.name}{p.leaveDays?.length ? <div className="mt-1 text-xs text-muted">ลาตัวอย่าง {p.leaveDays.length} วัน</div> : null}<div className={total>weeklyCapacity(p) ? "mt-1 text-xs text-red-700" : "mt-1 text-xs text-muted"}>{total}/{weeklyCapacity(p)} ชม.{total>weeklyCapacity(p) ? " · เกินกำลัง" : ""}</div>
               </th>
               {days.map((d,i) => <td key={d} className="h-20 rounded-lg bg-sand/20 p-1 align-top">
                 {p.assignments.filter(a=>a.day===i).map((a,j) => <div key={j} className="mb-1 rounded-lg border border-sand bg-surface p-2 text-xs text-ink">
@@ -63,7 +71,7 @@ export function WorkloadMatrix({ week }: { week: Date }) {
       <div className="space-y-3 md:hidden">{rows.map(p=>{
         const total=p.assignments.reduce((sum,a)=>sum+a.hours,0);
         return <details key={p.id} className="rounded-xl border border-sand p-3">
-          <summary className="cursor-pointer font-medium text-ink">{p.name} · {total}/{p.capacity} ชม.{total>p.capacity?" · เกินกำลัง":""}</summary>
+          <summary className="cursor-pointer font-medium text-ink">{p.name} · {total}/{weeklyCapacity(p)} ชม.{total>weeklyCapacity(p)?" · เกินกำลัง":""}</summary>
           <div className="mt-3 space-y-2">{p.assignments.map((a,i)=><div key={i} className="rounded-lg bg-sand/30 p-2 text-sm"><span className="font-medium">{days[a.day]} {a.title}</span><div className="text-xs text-muted">{a.project} · {a.hours} ชม. · {statusLabel[a.status]}</div></div>)}</div>
         </details>;
       })}</div>
