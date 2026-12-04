@@ -1,0 +1,26 @@
+name: Traffic Board Independent QA
+on:
+  pull_request:
+    paths:
+      - 'app/(app)/traffic-board/**'
+      - 'components/work/**'
+      - '.github/workflows/traffic-board-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Lint Traffic Board files
+        run: npx eslint 'app/(app)/traffic-board/page.tsx' components/work/WeekNavigator.tsx components/work/WorkloadMatrix.tsx
+      - name: Type check
+        run: npx tsc --noEmit
