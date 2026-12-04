@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getAccessContext } from "@/lib/auth";
 import { WeekNavigator } from "@/components/work/WeekNavigator";
+import { WorkloadMatrix } from "@/components/work/WorkloadMatrix";
 
 export default async function TrafficBoardPage() {
   const ctx = await getAccessContext();
@@ -15,10 +16,7 @@ export default async function TrafficBoardPage() {
         <p className="mt-1 text-sm text-muted">ตัวอย่างหน้าจอ — ยังไม่เชื่อมข้อมูลการทำงานจริง</p>
       </div>
       <WeekNavigator />
-      <section className="rounded-2xl border border-sand bg-surface p-6">
-        <h2 className="font-semibold text-ink">ตารางจัดสรรงานรายสัปดาห์</h2>
-        <p className="mt-2 text-sm text-muted">ส่วนตารางพนักงานและภาระงานอยู่ในขั้นตอนพัฒนาถัดไป</p>
-      </section>
+      <WorkloadMatrix />
     </main>
   );
 }
