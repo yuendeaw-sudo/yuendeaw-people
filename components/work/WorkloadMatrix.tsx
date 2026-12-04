@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { mondayOf } from "@/components/work/WeekNavigator";
 
 type Assignment = { title: string; project: string; day: number; hours: number; status: "doing" | "review" | "blocked" };
 type Person = { id: string; name: string; capacity: number; assignments: Assignment[] };
@@ -23,9 +24,10 @@ const sample: Person[] = [
 const days = ["จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส.", "อา."];
 const statusLabel = { doing: "กำลังทำ", review: "รอตรวจ", blocked: "ติดปัญหา" };
 
-export function WorkloadMatrix() {
+export function WorkloadMatrix({ week }: { week: Date }) {
   const [onlyOverloaded, setOnlyOverloaded] = useState(false);
-  const rows = useMemo(() => sample.filter(p => !onlyOverloaded || p.assignments.reduce((sum, a) => sum + a.hours, 0) > p.capacity), [onlyOverloaded]);
+  const isDemoWeek = week.getTime() === mondayOf(new Date()).getTime();
+  const rows = useMemo(() => (isDemoWeek ? sample : []).filter(p => !onlyOverloaded || p.assignments.reduce((sum, a) => sum + a.hours, 0) > p.capacity), [onlyOverloaded, isDemoWeek]);
   return (
     <section className="rounded-2xl border border-sand bg-surface p-4 md:p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -65,7 +67,7 @@ export function WorkloadMatrix() {
           <div className="mt-3 space-y-2">{p.assignments.map((a,i)=><div key={i} className="rounded-lg bg-sand/30 p-2 text-sm"><span className="font-medium">{days[a.day]} {a.title}</span><div className="text-xs text-muted">{a.project} · {a.hours} ชม. · {statusLabel[a.status]}</div></div>)}</div>
         </details>;
       })}</div>
-      {rows.length===0&&<p className="py-8 text-center text-sm text-muted">ไม่มีพนักงานตามตัวกรอง</p>}
+      {rows.length===0&&<p className="py-8 text-center text-sm text-muted">{isDemoWeek ? "ไม่มีพนักงานตามตัวกรอง" : "สัปดาห์นี้ยังไม่มีข้อมูลจำลอง — ข้อมูลตัวอย่างแสดงเฉพาะสัปดาห์ปัจจุบัน"}</p>}
     </section>
   );
 }
