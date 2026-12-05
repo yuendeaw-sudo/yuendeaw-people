@@ -1,11 +1,16 @@
 name: People AI Reviewer
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
 permissions:
   contents: read
 jobs:
   review:
-    if: github.ref == 'refs/heads/feat/people-openai-assistant'
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/people-openai-assistant') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/people-openai-assistant')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
