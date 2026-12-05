@@ -1,22 +1,27 @@
 import { redirect } from "next/navigation";
 import { getAccessContext } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { selectedMonday, shift, weekKey } from "@/lib/traffic-week";
 import { COMPANY_HOLIDAYS } from "@/lib/company-calendar";
 import { TrafficBoardView } from "@/components/work/TrafficBoardView";
 
-export default async function TrafficBoardPage() {
+export default async function TrafficBoardPage({searchParams}:{searchParams:Promise<{week?:string|string[]}>}) {
   const ctx = await getAccessContext();
   if (!ctx) redirect("/login");
   // Staff leave data must never be sent to non-owner clients until scoped PM RLS exists.
   if (!ctx.isOwner) redirect("/dashboard");
   const supabase = await createClient();
-  // Paginate approved leave records: a fixed 1,000-row cap silently loses history.
+  const week = selectedMonday((await searchParams).week);
+  const weekStart = weekKey(week);
+  const weekEnd = weekKey(shift(week,6));
+  // Fetch only overlapping approved leave; never send unrelated history to the client.
   const loadApprovedLeaves = async () => {
     const records: Array<{employee_id:string;start_date:string;end_date:string;total_days:number|string;leave_types:unknown}> = [];
     for (let offset = 0; ; offset += 500) {
       const page = await supabase.from("leave_requests")
         .select("employee_id, start_date, end_date, total_days, leave_types(key)")
-        .eq("status", "approved").order("start_date", { ascending: false })
+        .eq("status", "approved").lte("start_date", weekEnd).gte("end_date", weekStart)
+        .order("start_date", { ascending: false }).order("id")
         .range(offset, offset + 499);
       if (page.error) return { data: null, error: page.error };
       records.push(...((page.data ?? []) as typeof records));
@@ -24,11 +29,22 @@ export default async function TrafficBoardPage() {
     }
     return { data: records, error: null };
   };
+  const loadEmployees = async () => {
+    const records: Array<{id:string;first_name:string;nickname:string|null}> = [];
+    for (let offset = 0; ; offset += 500) {
+      const page = await supabase.from("employees").select("id, first_name, nickname")
+        .eq("status", "active").order("first_name").order("id").range(offset, offset+499);
+      if (page.error) return {data:null,error:page.error};
+      records.push(...(page.data ?? []));
+      if ((page.data?.length ?? 0) < 500) break;
+    }
+    return {data:records,error:null};
+  };
   const [employeesResult, leavesResult] = await Promise.all([
-    supabase.from("employees").select("id, first_name, nickname").eq("status", "active").order("first_name"),
+    loadEmployees(),
     loadApprovedLeaves(),
   ]);
-  const loadError = !!employeesResult.error || !!leavesResult.error;
+  const loadError = !!employeesResult.error || !!leavesResult.error || (leavesResult.data ?? []).some(r => !(r.leave_types as {key?:string}|null)?.key);
   const employees = (employeesResult.data ?? []).map(e => ({
     id: e.id, name: e.nickname || e.first_name || "พนักงาน", capacity: 40,
   }));
@@ -45,7 +61,7 @@ export default async function TrafficBoardPage() {
         <h1 className="mt-1 text-2xl font-bold text-ink">Traffic Board</h1>
         <p className="mt-1 text-sm text-muted">ข้อมูลพนักงานและวันลาที่อนุมัติจาก People · วันหยุดตามประกาศบริษัท · ชั่วโมงงานยังไม่เชื่อม</p>
       </div>
-      <TrafficBoardView employees={employees} leaves={leaves} holidays={COMPANY_HOLIDAYS} loadError={loadError} />
+      <TrafficBoardView weekStart={weekStart} employees={loadError?[]:employees} leaves={loadError?[]:leaves} holidays={COMPANY_HOLIDAYS} loadError={loadError} />
     </main>
   );
 }

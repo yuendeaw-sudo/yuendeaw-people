@@ -15,9 +15,9 @@ vm.runInNewContext(js, { exports: moduleExports, require: (name) => {
   if (name === "react/jsx-runtime") return { jsx: () => {}, jsxs: () => {} };
   throw Error("Unexpected dependency: " + name);
 }, Date, Set, Map, Math, Number, Array });
-const capacity = (dates, leaves, holidays = []) =>
+const capacity = (dates, leaves, holidays = [], publishedYears) =>
   moduleExports.availability({ id: "employee-1", name: "Test", capacity: 40 }, dates,
-    leaves.map(l => ({ employeeId: "employee-1", ...l })), holidays);
+    leaves.map(l => ({ employeeId: "employee-1", ...l })), holidays, publishedYears);
 const week = ["2027-04-12","2027-04-13","2027-04-14","2027-04-15","2027-04-16","2027-04-17","2027-04-18"];
 const holidays = ["2027-04-13","2027-04-14","2027-04-15"].map(date => ({ date, name: "Songkran" }));
 
@@ -49,4 +49,43 @@ test("owner-only guard runs before any Supabase data query", () => {
   assert.ok(page.indexOf("if (!ctx.isOwner) redirect") > -1);
   assert.ok(page.indexOf("if (!ctx.isOwner) redirect") < page.indexOf("const supabase = await createClient()"));
   assert.ok(!page.includes("leave_reason") && !page.includes("evidence_url"));
+});
+
+test("invalid leave totals never become NaN or silently clamp to one day", () => {
+  for (const days of [NaN, Infinity, -1, 0, 1.5]) {
+    const result = capacity(week, [{start:week[0],end:week[0],days}]);
+    assert.equal(result.hours,null);
+    assert.equal(result.uncertain,true);
+  }
+});
+test("long or cross-calendar leave is uncertain instead of truncated", () => {
+  assert.equal(capacity(week,[{start:"2026-01-01",end:"2027-04-16",days:300}]).hours,null);
+  assert.equal(capacity(week,[{start:"2026-12-31",end:"2027-04-16",days:76}],[],new Set([2027])).hours,null);
+});
+test("overlapping leave cannot deduct more than one working day", () => {
+  assert.equal(capacity(week,[{start:week[0],end:week[0],days:1},{start:week[0],end:week[0],days:0.5}]).hours,32);
+});
+test("week queries retain owner guard and bound leave by both overlap dates", () => {
+  const page=fs.readFileSync("app/(app)/traffic-board/page.tsx","utf8");
+  assert.ok(page.includes('.lte("start_date", weekEnd).gte("end_date", weekStart)'));
+  assert.ok(page.includes('.order("start_date", { ascending: false }).order("id")'));
+  assert.ok(page.includes('["wfh", "onsite", "event"].includes(type.key)'));
+  const view=fs.readFileSync("components/work/TrafficBoardView.tsx","utf8");
+  assert.ok(view.includes('router.push("/traffic-board?week="'));
+  assert.ok(view.includes('new Date(weekStart+"T00:00:00Z")'));
+});
+test("Bangkok week boundary and invalid URL week fallback", () => {
+  const source=fs.readFileSync("lib/traffic-week.ts","utf8");
+  const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  const helpers={};
+  vm.runInNewContext(js,{exports:helpers,Date,Intl,Number});
+  const now=new Date("2027-04-11T17:00:00Z");
+  assert.equal(helpers.weekKey(helpers.selectedMonday(undefined,now)),"2027-04-12");
+  assert.equal(helpers.weekKey(helpers.selectedMonday("2027-04-05",now)),"2027-04-05");
+  for(const input of ["2027-02-30","2027-04-13","garbage",["2027-04-05"]])
+    assert.equal(helpers.weekKey(helpers.selectedMonday(input,now)),"2027-04-12");
+});
+test("desktop and mobile use the same unknown-capacity label", () => {
+  const matrix=fs.readFileSync("components/work/WorkloadMatrix.tsx","utf8");
+  assert.equal((matrix.match(/hoursLabel\(p\.hours\)/g)||[]).length,2);
 });

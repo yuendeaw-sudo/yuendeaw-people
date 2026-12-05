@@ -4,6 +4,7 @@ on:
     paths:
       - 'app/(app)/traffic-board/**'
       - 'components/work/**'
+      - 'lib/traffic-week.ts'
       - '.github/workflows/traffic-board-qa.yml'
       - 'tests/traffic-board-regression.test.cjs'
       - 'package.json'
@@ -23,7 +24,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Lint Traffic Board files
-        run: npx eslint 'app/(app)/traffic-board/page.tsx' components/work/WeekNavigator.tsx components/work/WorkloadMatrix.tsx
+        run: npx eslint 'app/(app)/traffic-board/page.tsx' components/work/WeekNavigator.tsx components/work/WorkloadMatrix.tsx components/work/TrafficBoardView.tsx lib/traffic-week.ts
       - name: Traffic Board regression tests
         run: npm run test:traffic
       - name: Type check
