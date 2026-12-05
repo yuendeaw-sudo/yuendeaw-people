@@ -83,9 +83,9 @@ end $$;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
 select public.work_assign_task(:'edit_task','20000000-0000-0000-0000-000000000002',45);
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
-do $ begin
+do $$ begin
  begin perform public.work_edit_own_task((select id from public.work_tasks where title='Edited'),'Forbidden',30,null,null); raise exception 'PM-managed sole assignment self-edit allowed'; exception when insufficient_privilege then null; end;
-end $;
+end $$;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
 select public.work_assign_task(:'edit_task','20000000-0000-0000-0000-000000000001',15);
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
