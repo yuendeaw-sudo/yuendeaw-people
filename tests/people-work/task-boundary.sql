@@ -13,6 +13,7 @@ create table public.employees(id uuid primary key,user_id uuid,status text not n
 create table public.app_users(id uuid primary key,is_owner boolean not null);
 \ir ../../db/people-work/draft-001-task-boundary.sql
 \ir ../../db/people-work/draft-002-daily-plan.sql
+\ir ../../db/people-work/draft-003-reported-time.sql
 -- IDs are invented exclusively for this test; they do not represent staff.
 insert into auth.users select ('10000000-0000-0000-0000-00000000000'||i)::uuid from generate_series(1,5) i;
 insert into public.employees select ('20000000-0000-0000-0000-00000000000'||i)::uuid,
@@ -190,3 +191,74 @@ do $$ begin
 end $$;
 reset role;
 select 'Synthetic Work daily plan/RLS assertions passed' as result;
+
+-- Self-reported time slice; date follows Bangkok at test execution.
+set role authenticated;
+select (current_timestamp at time zone 'Asia/Bangkok')::date as report_date \gset
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+select public.work_create_task('30000000-0000-0000-0000-000000000001','Reported fixture A',60) as time_a \gset
+select public.work_create_task('30000000-0000-0000-0000-000000000001','Reported fixture B',30) as time_b \gset
+do $$ declare t uuid := (select id from public.work_tasks where title='Reported fixture A');
+begin
+ begin perform public.work_set_reported_time(t,(current_timestamp at time zone 'Asia/Bangkok')::date,30); raise exception 'Backlog time accepted'; exception when invalid_parameter_value then null; end;
+end $$;
+select public.work_set_task_status(:'time_a','ready');
+select public.work_set_task_status(:'time_a','in_progress');
+select public.work_set_task_status(:'time_b','ready');
+select public.work_set_task_status(:'time_b','in_progress');
+select public.work_set_reported_time(:'time_a',:'report_date',800);
+select public.work_set_reported_time(:'time_a',:'report_date',800);
+select public.work_set_reported_time(:'time_b',:'report_date',600);
+do $$ declare t uuid := (select id from public.work_tasks where title='Reported fixture B');
+begin
+ if (select sum(reported_minutes) from public.work_time_entries)<>1400 then raise exception 'Reported time incorrect'; end if;
+ begin perform public.work_set_reported_time(t,(current_timestamp at time zone 'Asia/Bangkok')::date,641); raise exception 'Impossible daily total accepted'; exception when invalid_parameter_value then null; end;
+ begin perform public.work_set_reported_time(t,(current_timestamp at time zone 'Asia/Bangkok')::date+1,20); raise exception 'Future actual time accepted'; exception when invalid_parameter_value then null; end;
+ begin perform public.work_set_reported_time(t,(current_timestamp at time zone 'Asia/Bangkok')::date,-1); raise exception 'Negative time accepted'; exception when invalid_parameter_value then null; end;
+ begin update public.work_time_entries set reported_minutes=1; raise exception 'Direct time update allowed'; exception when insufficient_privilege then null; end;
+ if (select sum(reported_minutes) from public.work_time_entries)<>1400 then raise exception 'Failed time change persisted'; end if;
+end $$;
+select public.work_set_reported_time(:'time_b',:'report_date',0);
+select public.work_set_reported_time(:'time_b',:'report_date',100);
+select public.work_set_task_status(:'time_a','review');
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+do $$ declare t uuid := (select id from public.work_tasks where title='Reported fixture A');
+begin
+ if (select sum(reported_minutes) from public.work_time_entries where task_id=t)<>800 then raise exception 'PM read failed'; end if;
+ if (select count(*) from public.work_task_events where task_id=t and event_type='time')<>1 then raise exception 'No-op duplicated time audit'; end if;
+ begin perform public.work_set_reported_time(t,(current_timestamp at time zone 'Asia/Bangkok')::date,30); raise exception 'PM reported time without own assignment'; exception when insufficient_privilege then null; end;
+ if (select estimate_minutes from public.work_tasks where id=t)<>60 then raise exception 'Actual changed estimate'; end if;
+end $$;
+select public.work_set_task_status(:'time_a','approved');
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+do $$ declare t uuid := (select id from public.work_tasks where title='Reported fixture A');
+begin
+ begin perform public.work_set_reported_time(t,(current_timestamp at time zone 'Asia/Bangkok')::date,20); raise exception 'Approved time changed'; exception when invalid_parameter_value then null; end;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select public.work_unassign_task(:'time_b','20000000-0000-0000-0000-000000000002');
+do $$ declare t uuid := (select id from public.work_tasks where title='Reported fixture B');
+begin
+ if (select sum(reported_minutes) from public.work_time_entries where task_id=t)<>100 then raise exception 'Historical time was lost'; end if;
+ if (select count(*) from public.work_task_events where task_id=t and event_type='time')<>3 then raise exception 'Time audit wrong'; end if;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+do $$ begin
+ if (select count(*) from public.work_time_entries)<>1 then raise exception 'Unassigned time leaked'; end if;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
+do $$ begin
+ if (select count(*) from public.work_time_entries)<>0 then raise exception 'Cross-project time leaked'; end if;
+end $$;
+select set_config('work_test.time_a',:'time_a',false);
+do $$ begin
+ begin perform public.work_set_reported_time(current_setting('work_test.time_a')::uuid,(current_timestamp at time zone 'Asia/Bangkok')::date,1); raise exception 'Cross-project time mutation allowed'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+set role anon;
+do $$ begin
+ begin perform count(*) from public.work_time_entries; raise exception 'Anonymous time read allowed'; exception when insufficient_privilege then null; end;
+ begin perform public.work_set_reported_time(gen_random_uuid(),(current_timestamp at time zone 'Asia/Bangkok')::date,1); raise exception 'Anonymous time RPC allowed'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+select 'Synthetic Work reported time/RLS assertions passed' as result;
