@@ -9,14 +9,14 @@ const source = fs.readFileSync("components/work/WorkloadMatrix.tsx", "utf8");
 const js = ts.transpileModule(source, { compilerOptions: {
   module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022,
 }}).outputText;
-const exports = {};
-vm.runInNewContext(js, { exports, require: (name) => {
+const moduleExports = {};
+vm.runInNewContext(js, { exports: moduleExports, require: (name) => {
   if (name === "react") return { useMemo: () => {}, useState: () => {} };
   if (name === "react/jsx-runtime") return { jsx: () => {}, jsxs: () => {} };
   throw Error("Unexpected dependency: " + name);
 }, Date, Set, Map, Math, Number, Array });
 const capacity = (dates, leaves, holidays = []) =>
-  exports.availability({ id: "employee-1", name: "Test", capacity: 40 }, dates,
+  moduleExports.availability({ id: "employee-1", name: "Test", capacity: 40 }, dates,
     leaves.map(l => ({ employeeId: "employee-1", ...l })), holidays);
 const week = ["2027-04-12","2027-04-13","2027-04-14","2027-04-15","2027-04-16","2027-04-17","2027-04-18"];
 const holidays = ["2027-04-13","2027-04-14","2027-04-15"].map(date => ({ date, name: "Songkran" }));
