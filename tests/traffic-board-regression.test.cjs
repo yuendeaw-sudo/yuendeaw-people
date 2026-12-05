@@ -9,8 +9,11 @@ const source = fs.readFileSync("components/work/WorkloadMatrix.tsx", "utf8");
 const js = ts.transpileModule(source, { compilerOptions: {
   module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022,
 }}).outputText;
+const modelExports = {};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync("lib/traffic-workload.ts","utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:modelExports,Date,Map,Set,Number,Array,JSON});
 const moduleExports = {};
 vm.runInNewContext(js, { exports: moduleExports, require: (name) => {
+  if (name === "@/lib/traffic-workload") return modelExports;
   if (name === "react") return { useMemo: () => {}, useState: () => {} };
   if (name === "react/jsx-runtime") return { jsx: () => {}, jsxs: () => {} };
   throw Error("Unexpected dependency: " + name);
