@@ -12,6 +12,7 @@ grant execute on function auth.uid() to authenticated,anon;
 create table public.employees(id uuid primary key,user_id uuid,status text not null);
 create table public.app_users(id uuid primary key,is_owner boolean not null);
 \ir ../../db/people-work/draft-001-task-boundary.sql
+\ir ../../db/people-work/draft-002-daily-plan.sql
 -- IDs are invented exclusively for this test; they do not represent staff.
 insert into auth.users select ('10000000-0000-0000-0000-00000000000'||i)::uuid from generate_series(1,5) i;
 insert into public.employees select ('20000000-0000-0000-0000-00000000000'||i)::uuid,
@@ -112,3 +113,80 @@ do $$ begin
 end $$;
 reset role;
 select 'Synthetic Work task/RLS assertions passed' as result;
+
+-- Daily plan slice: synthetic users only; all changes audited and scoped.
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select public.work_create_task('30000000-0000-0000-0000-000000000001','Daily planned fixture',120) as plan_task \gset
+select public.work_assign_task(:'plan_task','20000000-0000-0000-0000-000000000002',120);
+select public.work_assign_task(:'plan_task','20000000-0000-0000-0000-000000000001',30);
+select public.work_set_assignment_day(:'plan_task','20000000-0000-0000-0000-000000000002','2026-12-07',60);
+select public.work_set_assignment_day(:'plan_task','20000000-0000-0000-0000-000000000002','2026-12-14',40);
+select public.work_set_assignment_day(:'plan_task','20000000-0000-0000-0000-000000000001','2026-12-07',30);
+-- No-op must not duplicate the event.
+select public.work_set_assignment_day(:'plan_task','20000000-0000-0000-0000-000000000002','2026-12-07',60);
+do $$ declare t uuid := (select id from public.work_tasks where title='Daily planned fixture');
+begin
+ if (select sum(planned_minutes) from public.work_assignment_days where task_id=t)<>130 then raise exception 'Plan totals wrong'; end if;
+ if (select count(*) from public.work_task_events where task_id=t and event_type='plan')<>3 then raise exception 'Plan audit wrong'; end if;
+ begin perform public.work_set_assignment_day(t,'20000000-0000-0000-0000-000000000002','2026-12-08',21); raise exception 'Overbudget allowed'; exception when invalid_parameter_value then null; end;
+ begin perform public.work_assign_task(t,'20000000-0000-0000-0000-000000000002',99); raise exception 'Budget shrink below planned allowed'; exception when invalid_parameter_value then null; end;
+ begin perform public.work_unassign_task(t,'20000000-0000-0000-0000-000000000002'); raise exception 'Unassignment erased plan'; exception when foreign_key_violation then null; end;
+ begin perform public.work_set_assignment_day(t,'20000000-0000-0000-0000-000000000002','infinity'::date,1); raise exception 'Infinite date allowed'; exception when invalid_parameter_value then null; end;
+ if (select count(*) from public.work_task_events where task_id=t and event_type='plan')<>3 then raise exception 'Failed mutation wrote audit'; end if;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+do $$ declare t uuid := (select id from public.work_tasks where title='Daily planned fixture');
+begin
+ if (select count(*) from public.work_assignment_days where task_id=t)<>2 then raise exception 'Employee plan scope leaked'; end if;
+ begin perform public.work_set_assignment_day(t,public.work_actor(),'2026-12-07',50); raise exception 'Employee changed PM plan'; exception when insufficient_privilege then null; end;
+ begin update public.work_assignment_days set planned_minutes=1; raise exception 'Direct plan update allowed'; exception when insufficient_privilege then null; end;
+end $$;
+select public.work_create_task('30000000-0000-0000-0000-000000000001','Daily self fixture',60) as own_plan \gset
+select public.work_set_assignment_day(:'own_plan',public.work_actor(),'2026-12-07',45);
+do $$ declare t uuid := (select id from public.work_tasks where title='Daily self fixture');
+begin
+ if (select sum(planned_minutes) from public.work_assignment_days where task_id=t)<>45 then raise exception 'Self-plan failed'; end if;
+ begin perform public.work_edit_own_task(t,'Daily self fixture',44,null,null); raise exception 'Self-edit reduced below plan'; exception when invalid_parameter_value then null; end;
+ if (select estimate_minutes from public.work_tasks where id=t)<>60 then raise exception 'Failed edit was not atomic'; end if;
+end $$;
+select public.work_set_task_status(:'own_plan','ready');
+select public.work_set_task_status(:'own_plan','in_progress');
+do $$ declare t uuid := (select id from public.work_tasks where title='Daily self fixture');
+begin
+ begin perform public.work_set_assignment_day(t,public.work_actor(),'2026-12-07',40); raise exception 'Started plan was self-edited'; exception when insufficient_privilege then null; end;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
+do $$ begin
+ if (select count(*) from public.work_assignment_days)<>0 then raise exception 'Cross-project daily plan leaked'; end if;
+end $$;
+-- Outside-project RPC denied even with a known task ID.
+select set_config('work_test.plan_task',:'plan_task',false);
+do $$ begin
+ begin perform public.work_set_assignment_day(current_setting('work_test.plan_task')::uuid,public.work_actor(),'2026-12-07',1); raise exception 'Cross-project plan mutation allowed'; exception when insufficient_privilege then null; end;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select public.work_set_assignment_day(:'plan_task','20000000-0000-0000-0000-000000000002','2026-12-07',0);
+select public.work_set_assignment_day(:'plan_task','20000000-0000-0000-0000-000000000002','2026-12-14',0);
+select public.work_unassign_task(:'plan_task','20000000-0000-0000-0000-000000000002');
+do $$ declare t uuid := (select id from public.work_tasks where title='Daily planned fixture');
+begin
+ if (select count(*) from public.work_task_events where task_id=t and event_type='plan')<>5 then raise exception 'Plan removal audit wrong'; end if;
+ if (select count(*) from public.work_assignment_days where task_id=t)<>1 then raise exception 'Wrong remaining plan'; end if;
+end $$;
+select public.work_set_task_status(:'plan_task','ready');
+select public.work_set_task_status(:'plan_task','in_progress');
+select public.work_set_task_status(:'plan_task','review');
+select public.work_set_task_status(:'plan_task','approved');
+do $$ declare t uuid := (select id from public.work_tasks where title='Daily planned fixture');
+begin
+ begin perform public.work_set_assignment_day(t,public.work_actor(),'2026-12-07',20); raise exception 'Approved plan changed'; exception when invalid_parameter_value then null; end;
+end $$;
+reset role;
+set role anon;
+do $$ begin
+ begin perform count(*) from public.work_assignment_days; raise exception 'Anonymous plan read allowed'; exception when insufficient_privilege then null; end;
+ begin perform public.work_set_assignment_day(gen_random_uuid(),gen_random_uuid(),'2026-12-07',1); raise exception 'Anonymous plan RPC allowed'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+select 'Synthetic Work daily plan/RLS assertions passed' as result;
