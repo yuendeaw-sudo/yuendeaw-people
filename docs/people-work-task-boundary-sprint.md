@@ -17,3 +17,5 @@ Hosted QA must be isolated, schema-equivalent and proven not to point at product
 ## Follow-on slice acceptance
 - A self-created, sole own-assignment task in backlog/ready can be edited, synchronizing its estimate and allocation atomically; invalid dates roll back; no editing PM-created or multi-assignee tasks.
 - A scoped manager may remove an assignment; removing the last assignment returns a task to the unassigned queue and immediately revokes former assignee read access. Each removal is audited; approved/done allocation is frozen. Employee cannot remove assignments. These are conservative lifecycle choices for the draft, pending product/runtime review.
+
+Self-edit permission is one-way: PM assignment/reschedule/unassignment or departure from backlog/ready permanently freezes employee detail edits. This prevents a sole assignee from overwriting a PM-controlled schedule after the PM takes over.

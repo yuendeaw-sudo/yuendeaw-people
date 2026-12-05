@@ -27,6 +27,7 @@ create table public.work_tasks (
   start_at timestamptz,
   due_at timestamptz,
   created_by uuid not null references public.work_principals(employee_id),
+  self_editable boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   check (start_at is null or due_at is null or start_at <= due_at),
@@ -115,8 +116,8 @@ begin
   if actor is null or not (manager or public.work_is_member(p_project)) then
     raise exception 'Work access denied' using errcode='42501';
   end if;
-  insert into public.work_tasks(project_id,title,estimate_minutes,start_at,due_at,created_by)
-    values(p_project,btrim(p_title),p_minutes,p_start,p_due,actor) returning id into task;
+  insert into public.work_tasks(project_id,title,estimate_minutes,start_at,due_at,created_by,self_editable)
+    values(p_project,btrim(p_title),p_minutes,p_start,p_due,actor,not manager) returning id into task;
   insert into public.work_task_events(task_id,actor_user_id,actor_employee_id,event_type,new_value)
     values(task,auth.uid(),actor,'created',jsonb_build_object('status','backlog','estimate_minutes',p_minutes,'start_at',p_start,'due_at',p_due));
   if not manager then
@@ -144,7 +145,7 @@ begin
   insert into public.work_task_assignments(task_id,project_id,employee_id,allocation_minutes)
     values(p_task,t.project_id,p_employee,p_minutes)
     on conflict(task_id,employee_id) do update set allocation_minutes=excluded.allocation_minutes;
-  update public.work_tasks set updated_at=now() where id=p_task;
+  update public.work_tasks set updated_at=now(),self_editable=false where id=p_task;
   insert into public.work_task_events(task_id,actor_user_id,actor_employee_id,event_type,old_value,new_value)
     values(p_task,auth.uid(),actor,'assignment',
       case when old_minutes is null then null else jsonb_build_object('employee_id',p_employee,'allocation_minutes',old_minutes) end,
@@ -170,7 +171,7 @@ begin
     else false end,false) then
     raise exception 'Invalid Work status transition' using errcode='22023';
   end if;
-  update public.work_tasks set status=p_status,updated_at=now() where id=p_task;
+  update public.work_tasks set status=p_status,updated_at=now(),self_editable=self_editable and p_status in ('backlog','ready') where id=p_task;
   insert into public.work_task_events(task_id,actor_user_id,actor_employee_id,event_type,old_value,new_value)
     values(p_task,auth.uid(),actor,'status',jsonb_build_object('status',t.status),jsonb_build_object('status',p_status));
 end $$;
@@ -181,7 +182,7 @@ declare actor uuid := public.work_actor(); t public.work_tasks%rowtype;
 begin
   select * into t from public.work_tasks where id=p_task and public.work_can_manage(project_id) for update;
   if actor is null or not found then raise exception 'Work access denied' using errcode='42501'; end if;
-  update public.work_tasks set start_at=p_start,due_at=p_due,updated_at=now() where id=p_task;
+  update public.work_tasks set start_at=p_start,due_at=p_due,updated_at=now(),self_editable=false where id=p_task;
   insert into public.work_task_events(task_id,actor_user_id,actor_employee_id,event_type,old_value,new_value)
     values(p_task,auth.uid(),actor,'schedule',jsonb_build_object('start_at',t.start_at,'due_at',t.due_at),
       jsonb_build_object('start_at',p_start,'due_at',p_due));
@@ -190,11 +191,11 @@ end $$;
 -- Self-service edits are limited to a self-created, solely self-assigned task
 -- before work starts. PM-managed assignments and reviewed tasks cannot be rewritten.
 create function public.work_edit_own_task(p_task uuid,p_title text,p_minutes integer,p_start timestamptz,p_due timestamptz) returns void
-language plpgsql security definer set search_path = '' as $
+language plpgsql security definer set search_path = '' as $$
 declare actor uuid := public.work_actor(); t public.work_tasks%rowtype; old_minutes integer;
 begin
   select * into t from public.work_tasks where id=p_task and public.work_can_read_task(id) for update;
-  if actor is null or not found or t.created_by<>actor or t.status not in ('backlog','ready')
+  if actor is null or not found or t.created_by<>actor or not t.self_editable or t.status not in ('backlog','ready')
      or not public.work_is_member(t.project_id)
      or (select count(*) from public.work_task_assignments where task_id=p_task)<>1 then
     raise exception 'Work access denied' using errcode='42501';
@@ -212,11 +213,11 @@ begin
       values(p_task,auth.uid(),actor,'assignment',jsonb_build_object('employee_id',actor,'allocation_minutes',old_minutes),
         jsonb_build_object('employee_id',actor,'allocation_minutes',p_minutes));
   end if;
-end $;
+end $$;
 
 -- Removing the last allocation intentionally returns work to the unassigned queue.
 create function public.work_unassign_task(p_task uuid,p_employee uuid) returns void
-language plpgsql security definer set search_path = '' as $
+language plpgsql security definer set search_path = '' as $$
 declare actor uuid := public.work_actor(); t public.work_tasks%rowtype; old_minutes integer;
 begin
   select * into t from public.work_tasks where id=p_task and public.work_can_manage(project_id) for update;
@@ -224,11 +225,11 @@ begin
   if t.status in ('approved','done') then raise exception 'Closed Work allocation cannot be changed' using errcode='22023'; end if;
   delete from public.work_task_assignments where task_id=p_task and employee_id=p_employee returning allocation_minutes into old_minutes;
   if not found then raise exception 'Work assignment not found' using errcode='22023'; end if;
-  update public.work_tasks set updated_at=now() where id=p_task;
+  update public.work_tasks set updated_at=now(),self_editable=false where id=p_task;
   insert into public.work_task_events(task_id,actor_user_id,actor_employee_id,event_type,old_value,new_value)
     values(p_task,auth.uid(),actor,'assignment',jsonb_build_object('employee_id',p_employee,'allocation_minutes',old_minutes),
       jsonb_build_object('employee_id',p_employee,'removed',true));
-end $;
+end $$;
 
 revoke all on function public.work_actor(),public.work_can_manage(uuid),public.work_is_member(uuid),
   public.work_can_read_task(uuid),public.work_create_task(uuid,text,integer,timestamptz,timestamptz),
