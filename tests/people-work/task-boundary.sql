@@ -68,6 +68,36 @@ select public.work_set_task_status(:'self_task','done');
 do $$ begin
  if (select count(*) from public.work_tasks)<>2 or (select count(*) from public.work_task_events)<>10 then raise exception 'Owner or atomic audit failed'; end if;
 end $$;
+-- A separate slice tests edits, unassignment, and immediate read revocation.
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+select public.work_create_task('30000000-0000-0000-0000-000000000001','Editable',20) as edit_task \gset
+select public.work_edit_own_task(:'edit_task','Edited',45,'2026-12-08 09:00+07','2026-12-08 10:00+07');
+do $ begin
+ if not exists(select 1 from public.work_tasks t join public.work_task_assignments a on a.task_id=t.id where t.title='Edited' and t.estimate_minutes=45 and a.allocation_minutes=45) then raise exception 'Self-edit did not synchronize allocation'; end if;
+ begin perform public.work_edit_own_task((select id from public.work_tasks where title='PM queue'),'Forbidden',20,null,null); raise exception 'Employee edited PM task'; exception when insufficient_privilege then null; end;
+ begin perform public.work_edit_own_task((select id from public.work_tasks where title='Edited'),'Invalid dates',50,'2026-12-09','2026-12-08'); raise exception 'Invalid schedule accepted'; exception when check_violation then null; end;
+ if not exists(select 1 from public.work_tasks where title='Edited' and estimate_minutes=45) then raise exception 'Invalid edit was not rolled back'; end if;
+ begin perform public.work_unassign_task((select id from public.work_tasks where title='Edited'),public.work_actor()); raise exception 'Employee unassignment allowed'; exception when insufficient_privilege then null; end;
+end $;
+
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select public.work_assign_task(:'edit_task','20000000-0000-0000-0000-000000000001',15);
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+do $ begin
+ begin perform public.work_edit_own_task((select id from public.work_tasks where title='Edited'),'Forbidden',30,null,null); raise exception 'Multi-assignee task self-edit allowed'; exception when insufficient_privilege then null; end;
+end $;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select public.work_unassign_task(:'edit_task','20000000-0000-0000-0000-000000000001');
+select public.work_unassign_task(:'edit_task','20000000-0000-0000-0000-000000000002');
+do $ begin
+ if not exists(select 1 from public.work_tasks t where t.title='Edited' and not exists(select 1 from public.work_task_assignments a where a.task_id=t.id)) then raise exception 'Task did not return to unassigned queue'; end if;
+ if (select count(*) from public.work_task_events e join public.work_tasks t on t.id=e.task_id where t.title='Edited')<>7 then raise exception 'Edit/unassign audit mismatch'; end if;
+ begin perform public.work_assign_task((select id from public.work_tasks where title='Self task'),'20000000-0000-0000-0000-000000000002',30); raise exception 'Closed task allocation changed'; exception when invalid_parameter_value then null; end;
+end $;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+do $ begin
+ if exists(select 1 from public.work_tasks where title='Edited') then raise exception 'Unassigned task still visible to former assignee'; end if;
+end $;
 reset role;
 set role anon;
 do $$ begin

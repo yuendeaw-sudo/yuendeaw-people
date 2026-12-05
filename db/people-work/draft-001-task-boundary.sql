@@ -46,7 +46,7 @@ create table public.work_task_events (
   task_id uuid not null references public.work_tasks(id),
   actor_user_id uuid not null references auth.users(id),
   actor_employee_id uuid not null references public.work_principals(employee_id),
-  event_type text not null check (event_type in ('created','assignment','status','schedule')),
+  event_type text not null check (event_type in ('created','assignment','status','schedule','details')),
   old_value jsonb,
   new_value jsonb not null,
   created_at timestamptz not null default now()
@@ -134,6 +134,7 @@ declare actor uuid := public.work_actor(); t public.work_tasks%rowtype; old_minu
 begin
   select * into t from public.work_tasks where id=p_task and public.work_can_manage(project_id) for update;
   if actor is null or not found then raise exception 'Work access denied' using errcode='42501'; end if;
+  if t.status in ('approved','done') then raise exception 'Closed Work allocation cannot be changed' using errcode='22023'; end if;
   if not exists(select 1 from public.work_project_members m join public.work_principals p using(employee_id)
     join public.employees e on e.id=p.employee_id and e.user_id=p.user_id
     where m.project_id=t.project_id and m.employee_id=p_employee and p.enabled and e.status='active') then
@@ -186,12 +187,57 @@ begin
       jsonb_build_object('start_at',p_start,'due_at',p_due));
 end $$;
 
+-- Self-service edits are limited to a self-created, solely self-assigned task
+-- before work starts. PM-managed assignments and reviewed tasks cannot be rewritten.
+create function public.work_edit_own_task(p_task uuid,p_title text,p_minutes integer,p_start timestamptz,p_due timestamptz) returns void
+language plpgsql security definer set search_path = '' as $
+declare actor uuid := public.work_actor(); t public.work_tasks%rowtype; old_minutes integer;
+begin
+  select * into t from public.work_tasks where id=p_task and public.work_can_read_task(id) for update;
+  if actor is null or not found or t.created_by<>actor or t.status not in ('backlog','ready')
+     or not public.work_is_member(t.project_id)
+     or (select count(*) from public.work_task_assignments where task_id=p_task)<>1 then
+    raise exception 'Work access denied' using errcode='42501';
+  end if;
+  select allocation_minutes into old_minutes from public.work_task_assignments where task_id=p_task and employee_id=actor;
+  if not found then raise exception 'Work access denied' using errcode='42501'; end if;
+  update public.work_tasks set title=btrim(p_title),estimate_minutes=p_minutes,start_at=p_start,due_at=p_due,updated_at=now() where id=p_task;
+  update public.work_task_assignments set allocation_minutes=p_minutes where task_id=p_task and employee_id=actor;
+  insert into public.work_task_events(task_id,actor_user_id,actor_employee_id,event_type,old_value,new_value)
+    values(p_task,auth.uid(),actor,'details',
+      jsonb_build_object('title',t.title,'estimate_minutes',t.estimate_minutes,'start_at',t.start_at,'due_at',t.due_at),
+      jsonb_build_object('title',btrim(p_title),'estimate_minutes',p_minutes,'start_at',p_start,'due_at',p_due));
+  if old_minutes is distinct from p_minutes then
+    insert into public.work_task_events(task_id,actor_user_id,actor_employee_id,event_type,old_value,new_value)
+      values(p_task,auth.uid(),actor,'assignment',jsonb_build_object('employee_id',actor,'allocation_minutes',old_minutes),
+        jsonb_build_object('employee_id',actor,'allocation_minutes',p_minutes));
+  end if;
+end $;
+
+-- Removing the last allocation intentionally returns work to the unassigned queue.
+create function public.work_unassign_task(p_task uuid,p_employee uuid) returns void
+language plpgsql security definer set search_path = '' as $
+declare actor uuid := public.work_actor(); t public.work_tasks%rowtype; old_minutes integer;
+begin
+  select * into t from public.work_tasks where id=p_task and public.work_can_manage(project_id) for update;
+  if actor is null or not found then raise exception 'Work access denied' using errcode='42501'; end if;
+  if t.status in ('approved','done') then raise exception 'Closed Work allocation cannot be changed' using errcode='22023'; end if;
+  delete from public.work_task_assignments where task_id=p_task and employee_id=p_employee returning allocation_minutes into old_minutes;
+  if not found then raise exception 'Work assignment not found' using errcode='22023'; end if;
+  update public.work_tasks set updated_at=now() where id=p_task;
+  insert into public.work_task_events(task_id,actor_user_id,actor_employee_id,event_type,old_value,new_value)
+    values(p_task,auth.uid(),actor,'assignment',jsonb_build_object('employee_id',p_employee,'allocation_minutes',old_minutes),
+      jsonb_build_object('employee_id',p_employee,'removed',true));
+end $;
+
 revoke all on function public.work_actor(),public.work_can_manage(uuid),public.work_is_member(uuid),
   public.work_can_read_task(uuid),public.work_create_task(uuid,text,integer,timestamptz,timestamptz),
   public.work_assign_task(uuid,uuid,integer),public.work_set_task_status(uuid,text),
-  public.work_reschedule_task(uuid,timestamptz,timestamptz) from public,anon,authenticated;
+  public.work_reschedule_task(uuid,timestamptz,timestamptz),
+  public.work_edit_own_task(uuid,text,integer,timestamptz,timestamptz),public.work_unassign_task(uuid,uuid) from public,anon,authenticated;
 grant execute on function public.work_actor(),public.work_can_manage(uuid),public.work_is_member(uuid),
   public.work_can_read_task(uuid),public.work_create_task(uuid,text,integer,timestamptz,timestamptz),
   public.work_assign_task(uuid,uuid,integer),public.work_set_task_status(uuid,text),
-  public.work_reschedule_task(uuid,timestamptz,timestamptz) to authenticated;
+  public.work_reschedule_task(uuid,timestamptz,timestamptz),
+  public.work_edit_own_task(uuid,text,integer,timestamptz,timestamptz),public.work_unassign_task(uuid,uuid) to authenticated;
 commit;
