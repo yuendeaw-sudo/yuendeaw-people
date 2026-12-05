@@ -1,0 +1,78 @@
+-- Disposable synthetic PostgreSQL fixture ONLY. Never execute against People production.
+\set ON_ERROR_STOP on
+create role anon nologin;
+create role authenticated nologin;
+create schema auth;
+create table auth.users(id uuid primary key);
+create function auth.uid() returns uuid language sql stable as $$
+ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid
+$$;
+grant usage on schema auth to authenticated,anon;
+grant execute on function auth.uid() to authenticated,anon;
+create table public.employees(id uuid primary key,user_id uuid,status text not null);
+create table public.app_users(id uuid primary key,is_owner boolean not null);
+\ir ../../db/people-work/draft-001-task-boundary.sql
+-- IDs are invented exclusively for this test; they do not represent staff.
+insert into auth.users select ('10000000-0000-0000-0000-00000000000'||i)::uuid from generate_series(1,5) i;
+insert into public.employees select ('20000000-0000-0000-0000-00000000000'||i)::uuid,
+ ('10000000-0000-0000-0000-00000000000'||i)::uuid,'active' from generate_series(1,5) i;
+insert into public.app_users select id,true from auth.users; -- deliberately untrusted legacy owner flags
+insert into public.work_principals(user_id,employee_id,enabled,is_work_owner)
+ select user_id,id,right(id::text,1)<>'5',right(id::text,1)='4' from public.employees;
+insert into public.work_projects(id,name) values ('30000000-0000-0000-0000-000000000001','Fixture A'),('30000000-0000-0000-0000-000000000002','Fixture B');
+insert into public.work_project_members values
+ ('30000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','pm'),
+ ('30000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002','member'),
+ ('30000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-000000000003','member'),
+ ('30000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000005','member');
+
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select public.work_create_task('30000000-0000-0000-0000-000000000001','PM queue',90) as pm_task \gset
+select public.work_assign_task(:'pm_task','20000000-0000-0000-0000-000000000002',90);
+select public.work_reschedule_task(:'pm_task','2026-12-07 09:00+07','2026-12-07 11:00+07');
+do $$ begin
+ if (select count(*) from public.work_tasks)<>1 or (select count(*) from public.work_task_events)<>3 then raise exception 'PM assignment/schedule audit failed'; end if;
+ begin perform public.work_create_task('30000000-0000-0000-0000-000000000002','Denied',60); raise exception 'Cross-project PM create allowed'; exception when insufficient_privilege then null; end;
+ begin perform public.work_assign_task((select id from public.work_tasks limit 1),'20000000-0000-0000-0000-000000000003',60); raise exception 'Cross-project assignment allowed'; exception when insufficient_privilege then null; end;
+ begin perform public.work_assign_task((select id from public.work_tasks limit 1),'20000000-0000-0000-0000-000000000005',60); raise exception 'Disabled assignment allowed'; exception when insufficient_privilege then null; end;
+end $$;
+
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+select public.work_create_task('30000000-0000-0000-0000-000000000001','Self task',30) as self_task \gset
+select public.work_set_task_status(:'self_task','ready');
+select public.work_set_task_status(:'self_task','in_progress');
+select public.work_set_task_status(:'self_task','review');
+do $$ begin
+ if (select count(*) from public.work_tasks)<>2 or (select count(*) from public.work_task_assignments)<>2 then raise exception 'Employee self scope failed'; end if;
+ if (select count(*) from public.work_task_events)<>0 then raise exception 'Employee can read manager audit'; end if;
+ begin perform public.work_set_task_status((select id from public.work_tasks where title='Self task'),'approved'); raise exception 'Employee approval allowed'; exception when invalid_parameter_value then null; end;
+ begin perform public.work_assign_task((select id from public.work_tasks limit 1),'20000000-0000-0000-0000-000000000001',30); raise exception 'Employee reassignment allowed'; exception when insufficient_privilege then null; end;
+ begin update public.work_tasks set status='done'; raise exception 'Direct update allowed'; exception when insufficient_privilege then null; end;
+ begin update public.work_principals set is_work_owner=true; raise exception 'Self escalation allowed'; exception when insufficient_privilege then null; end;
+ begin insert into public.work_task_events(task_id,actor_user_id,actor_employee_id,event_type,new_value) values(gen_random_uuid(),auth.uid(),public.work_actor(),'created','{}'); raise exception 'Audit forgery allowed'; exception when insufficient_privilege then null; end;
+end $$;
+
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
+do $$ begin
+ if (select count(*) from public.work_tasks)<>0 or (select count(*) from public.work_task_assignments)<>0 then raise exception 'Cross-project read leaked'; end if;
+ if public.work_can_manage('30000000-0000-0000-0000-000000000001') then raise exception 'Legacy owner flag trusted'; end if;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000005',false);
+do $$ begin
+ if public.work_actor() is not null or (select count(*) from public.work_tasks)<>0 then raise exception 'Disabled principal leaked'; end if;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000004',false);
+select public.work_set_task_status(:'self_task','approved');
+select public.work_set_task_status(:'self_task','done');
+do $$ begin
+ if (select count(*) from public.work_tasks)<>2 or (select count(*) from public.work_task_events)<>10 then raise exception 'Owner or atomic audit failed'; end if;
+end $$;
+reset role;
+set role anon;
+do $$ begin
+ begin perform public.work_actor(); raise exception 'Anonymous RPC allowed'; exception when insufficient_privilege then null; end;
+ begin perform count(*) from public.work_tasks; raise exception 'Anonymous table read allowed'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+select 'Synthetic Work task/RLS assertions passed' as result;
