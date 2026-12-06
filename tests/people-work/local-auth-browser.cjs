@@ -188,8 +188,9 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
     assert.equal(await page.getByRole("button",{name:"สร้างงาน",exact:true}).count(),0);
     await page.getByRole("link",{name:"กลับไปยังโปรเจกต์ที่มีสิทธิ์"}).click();
     await ready(page,"งานของฉัน",width);
-    assert.equal(await page.locator("select[name=project]").inputValue(),projectB);
-    assert.equal(await page.locator("select[name=project] option[value='"+projectA+"']").count(),0);
+    const picker=page.getByRole("navigation",{name:"เลือกโปรเจกต์และสัปดาห์"}).locator("select[name=project]");
+    assert.equal(await picker.inputValue(),projectB);
+    assert.equal(await picker.locator("option[value='"+projectA+"']").count(),0);
     sql("delete from public.work_project_members where project_id="+uuid(projectB)+" and employee_id="+uuid(outsider.employee)+";");
     try{
      await page.goto(origin+"/work");
