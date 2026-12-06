@@ -35,8 +35,8 @@ export function WorkProjectWorkspace({initial,submit,reload}:Props){
   return <div className="space-y-4" aria-busy={loading}>
     <header><h1 className="text-xl font-semibold">{data.model.mode==="employee"?"งานของฉัน":"PM Traffic Board"}</h1><p className="text-sm text-muted">{data.model.projects[0]?.name} · สัปดาห์ {data.weekStart} (เวลาไทย)</p></header>
     <div className="grid gap-2 sm:grid-cols-2">
-      <label className="space-y-1 text-sm"><span>สถานะงาน</span><select className="block w-full rounded-lg border border-sand p-2" value={status} onChange={e=>setStatus(e.target.value)}>{statuses.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
-      {data.model.mode==="manager"&&<label className="space-y-1 text-sm"><span>ผู้รับผิดชอบ</span><select className="block w-full rounded-lg border border-sand p-2" value={employee} onChange={e=>setEmployee(e.target.value)}><option value="">ทุกคนในขอบเขต</option>{data.rows.map(r=><option key={r.employeeId} value={r.employeeId}>{r.label}</option>)}</select></label>}
+      <label className="space-y-1 text-sm"><span>สถานะงาน</span><select aria-label="สถานะงาน" className="block w-full rounded-lg border border-sand p-2" value={status} onChange={e=>setStatus(e.target.value)}>{statuses.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
+      {data.model.mode==="manager"&&<label className="space-y-1 text-sm"><span>ผู้รับผิดชอบ</span><select aria-label="ผู้รับผิดชอบ" className="block w-full rounded-lg border border-sand p-2" value={employee} onChange={e=>setEmployee(e.target.value)}><option value="">ทุกคนในขอบเขต</option>{data.rows.map(r=><option key={r.employeeId} value={r.employeeId}>{r.label}</option>)}</select></label>}
     </div>
     <WorkWeeklyGrid rows={data.rows.filter(r=>!employee||r.employeeId===employee)} visibleIds={visible}/>
     <WorkTaskOverview model={data.model} visibleIds={visible}/>
