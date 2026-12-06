@@ -20,7 +20,8 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
   return {page,context,errors};
  };
  const ready=async(page,role,width)=>{
-  await page.getByRole("heading",{name:role,exact:true}).waitFor();
+  // Employee overview also has an h2 named งานของฉัน; target the workspace h1 explicitly.
+  await page.getByRole("heading",{name:role,exact:true,level:1}).waitFor();
   await page.getByRole("heading",{name:"ตารางงานรายสัปดาห์"}).waitFor();
   assert.equal(await page.locator("table").isVisible(),width>=1024);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"viewport overflow");
