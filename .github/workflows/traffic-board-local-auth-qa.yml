@@ -1,0 +1,52 @@
+name: Traffic Board Local Auth API QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'db/people-work/**'
+      - 'tests/people-work/local-auth-api.cjs'
+      - '.github/workflows/traffic-board-local-auth-qa.yml'
+  push:
+    branches: [feat/people-work-traffic-board]
+    paths:
+      - 'db/people-work/**'
+      - 'tests/people-work/local-auth-api.cjs'
+      - '.github/workflows/traffic-board-local-auth-qa.yml'
+permissions:
+  contents: read
+jobs:
+  local-auth-api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 2.84.2
+      - name: Run isolated Auth and API with disposable data
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$PWD"
+          node --check tests/people-work/local-auth-api.cjs
+          fixture="$(mktemp -d "$RUNNER_TEMP/work-auth.XXXXXX")"
+          cd "$fixture"
+          trap 'supabase stop --no-backup > /dev/null 2>&1 || true; rm -rf "$fixture"' EXIT
+          # Fresh directory; never link, read hosted credentials or use repo migrations.
+          supabase init > /dev/null
+          if ! supabase start > "$fixture/start.log" 2>&1; then
+            echo "Local Supabase startup failed; no hosted fallback."
+            exit 1
+          fi
+          supabase status -o json > "$fixture/local.json" 2> /dev/null
+          cd "$root"
+          node tests/people-work/local-auth-api.cjs "$fixture/local.json"
+          cd "$fixture"
