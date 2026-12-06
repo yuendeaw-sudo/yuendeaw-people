@@ -260,3 +260,47 @@ jobs:
           cd "$root"
           git diff --exit-code -- package.json package-lock.json
           echo "Disposable candidate compatibility checks passed; release security remains a separate gate."
+          # Export only the exact tested manifests, never the archived source, env or logs.
+          # Require zero advisories in both audit scopes before producing a candidate.
+          artifact="$RUNNER_TEMP/work-tested-dependency-candidate"
+          mkdir -p "$artifact"
+          node - "$candidate" "$artifact" "$RUNNER_TEMP" "$(git rev-parse HEAD)" <<'NODE'
+          const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+          const [candidate,out,temp,source]=process.argv.slice(2);
+          const auditCounts={};
+          for(const scope of ['runtime','all']){
+            const audit=JSON.parse(fs.readFileSync(path.join(temp,'work-compat-'+scope+'.json'),'utf8'));
+            const counts=audit.metadata?.vulnerabilities;
+            if(audit.error||!counts||counts.total!==0||Object.keys(audit.vulnerabilities||{}).length!==0)
+              throw Error('Candidate audit is not clean: '+scope);
+            auditCounts[scope]=counts;
+          }
+          const lock=JSON.parse(fs.readFileSync(path.join(candidate,'package-lock.json'),'utf8'));
+          // This project uses public npm packages. Fail rather than export a private or credential-bearing URL.
+          for(const entry of Object.values(lock.packages||{})){
+            if(!entry.resolved)continue;
+            const url=new URL(entry.resolved);
+            if(url.protocol!=='https:'||url.hostname!=='registry.npmjs.org'||url.username||url.password||url.search||url.hash)
+              throw Error('Unexpected package resolution; candidate export withheld');
+          }
+          const files={};
+          for(const name of ['package.json','package-lock.json']){
+            const bytes=fs.readFileSync(path.join(candidate,name));
+            files[name]=crypto.createHash('sha256').update(bytes).digest('hex');
+            fs.writeFileSync(path.join(out,name),bytes);
+          }
+          fs.writeFileSync(path.join(out,'evidence.json'),JSON.stringify({source,files,auditCounts,
+            checks:['npm ci --ignore-scripts','traffic regression','scoped eslint','typecheck','build'],
+            releaseApproved:false},null,2)+'\n');
+          NODE
+          echo "Tested dependency candidate exported for review only; tracked manifests unchanged."
+      - name: Retain exact reviewed dependency candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: work-tested-dependency-candidate
+          path: |
+            ${{ runner.temp }}/work-tested-dependency-candidate/package.json
+            ${{ runner.temp }}/work-tested-dependency-candidate/package-lock.json
+            ${{ runner.temp }}/work-tested-dependency-candidate/evidence.json
+          if-no-files-found: error
+          retention-days: 7
