@@ -14,6 +14,7 @@ create table public.app_users(id uuid primary key,is_owner boolean not null);
 \ir ../../db/people-work/draft-001-task-boundary.sql
 \ir ../../db/people-work/draft-002-daily-plan.sql
 \ir ../../db/people-work/draft-003-reported-time.sql
+\ir ../../db/people-work/draft-004-project-snapshot.sql
 -- IDs are invented exclusively for this test; they do not represent staff.
 insert into auth.users select ('10000000-0000-0000-0000-00000000000'||i)::uuid from generate_series(1,5) i;
 insert into public.employees select ('20000000-0000-0000-0000-00000000000'||i)::uuid,
@@ -262,3 +263,39 @@ do $$ begin
 end $$;
 reset role;
 select 'Synthetic Work reported time/RLS assertions passed' as result;
+
+-- Atomic project snapshot: only disposable fixture IDs.
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+do $$ declare s jsonb:=public.work_project_snapshot('30000000-0000-0000-0000-000000000001');
+begin
+ if s is null or s->>'mode'<>'manager' or s->>'complete'<>'true' then raise exception 'Manager snapshot missing'; end if;
+ if jsonb_array_length(s->'tasks')<>(select count(*) from public.work_tasks) then raise exception 'Task snapshot incomplete'; end if;
+ if jsonb_array_length(s->'days')<>(select count(*) from public.work_assignment_days) then raise exception 'Plan snapshot incomplete'; end if;
+ if jsonb_array_length(s->'reported')<>2 then raise exception 'Historical reported snapshot incomplete'; end if;
+ if public.work_project_snapshot('30000000-0000-0000-0000-000000000002') is not null then raise exception 'Cross-project snapshot leaked'; end if;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+do $$ declare s jsonb:=public.work_project_snapshot('30000000-0000-0000-0000-000000000001');
+begin
+ if s is null or s->>'mode'<>'employee' or jsonb_array_length(s->'memberIds')<>1 then raise exception 'Employee snapshot scope wrong'; end if;
+ if exists(select 1 from jsonb_array_elements(s->'assignments') a where a->>'employee_id'<>s->>'actorId') then raise exception 'Other assignment leaked'; end if;
+ if jsonb_array_length(s->'reported')<>1 then raise exception 'Revoked time leaked'; end if;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000003',false);
+do $$ declare s jsonb:=public.work_project_snapshot('30000000-0000-0000-0000-000000000002');
+begin
+ if s is null or s->'tasks'<>'[]'::jsonb or s->'assignments'<>'[]'::jsonb then raise exception 'Verified empty project not represented'; end if;
+ if public.work_project_snapshot('30000000-0000-0000-0000-000000000001') is not null then raise exception 'Outside project snapshot leaked'; end if;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000005',false);
+do $$ begin
+ if public.work_project_snapshot('30000000-0000-0000-0000-000000000001') is not null then raise exception 'Disabled actor snapshot leaked'; end if;
+end $$;
+reset role;
+set role anon;
+do $$ begin
+ begin perform public.work_project_snapshot('30000000-0000-0000-0000-000000000001'); raise exception 'Anonymous snapshot allowed'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+select 'Synthetic Work atomic snapshot/RLS assertions passed' as result;
