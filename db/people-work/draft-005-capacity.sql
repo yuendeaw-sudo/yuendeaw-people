@@ -17,7 +17,7 @@ revoke all on public.work_capacity_schedule from public,anon,authenticated;
 create function public.work_project_week_capacity(p_project uuid,p_week_start date) returns jsonb
 language sql stable security definer set search_path = '' as $$
   with scope as materialized (
-    select p.id,public.work_actor() as actor from public.work_projects p
+    select p.id,public.work_actor() as actor,public.work_can_manage(p.id) as manager from public.work_projects p
     where p.id=p_project and public.work_actor() is not null
       and (public.work_can_manage(p.id) or public.work_is_member(p.id))
       and p_week_start between date '1900-01-01' and date '9998-12-25'
@@ -60,10 +60,27 @@ language sql stable security definer set search_path = '' as $$
     ) l on true
   )
   select case when (select count(*) from roster)>2000 then null else
-    jsonb_build_object('complete',true,'actorId',s.actor,'projectId',s.id,'weekStart',p_week_start,
+    jsonb_build_object('complete',true,'actorId',s.actor,'projectId',s.id,'weekStart',p_week_start,'mode',case when s.manager then 'manager' else 'employee' end,
       'rows',coalesce((select jsonb_agg(to_jsonb(n) order by n.employee_id,n.work_date) from net n),'[]'::jsonb))
   end from scope s
 $$;
 revoke all on function public.work_project_week_capacity(uuid,date) from public,anon,authenticated;
 grant execute on function public.work_project_week_capacity(uuid,date) to authenticated;
+-- One stable statement for both scoped reads: do not mix an earlier manager
+-- snapshot with a later employee capacity read after a concurrent role change.
+create function public.work_project_workspace_snapshot(p_project uuid,p_week_start date) returns jsonb
+language sql stable security invoker set search_path = '' as $$
+  with data as materialized (
+    select public.work_project_snapshot(p_project) as work,
+      public.work_project_week_capacity(p_project,p_week_start) as capacity
+  )
+  select case when work is null or capacity is null
+    or work->>'actorId' is distinct from capacity->>'actorId'
+    or work->>'mode' is distinct from capacity->>'mode'
+    or work->'projects'->0->>'id' is distinct from capacity->>'projectId'
+    then null else jsonb_build_object('work',work,'capacity',capacity) end
+  from data
+$$;
+revoke all on function public.work_project_workspace_snapshot(uuid,date) from public,anon,authenticated;
+grant execute on function public.work_project_workspace_snapshot(uuid,date) to authenticated;
 commit;

@@ -23,8 +23,8 @@ export async function loadSessionProjectSnapshot(projectId:string,weekStart:stri
 }
 
 /** Draft server composition; no live route or hosted invocation until QA.
- * A second, denied or mismatched capacity read invalidates the workspace rather than
- * returning a prior authorized view. Both RPCs use the same authenticated session.
+ * Both authorized reads execute inside one stable SQL statement. A malformed or
+ * denied composite read never returns a prior view.
  */
 export async function loadSessionProjectWorkspace(projectId:string,weekStart:string):Promise<WorkWorkspace>{
   try{
@@ -35,13 +35,12 @@ export async function loadSessionProjectWorkspace(projectId:string,weekStart:str
     const actor=await supabase.rpc("work_actor");
     if(actor.error||typeof actor.data!=="string")return {state:"unavailable"};
     const now=new Date().toISOString();
-    const raw=await supabase.rpc("work_project_snapshot",{p_project:projectId});
-    if(raw.error)return {state:"unavailable"};
-    const snapshot=decodeProjectSnapshot(raw.data,projectId,actor.data,weekStart,now);
+    const raw=await supabase.rpc("work_project_workspace_snapshot",{p_project:projectId,p_week_start:weekStart});
+    if(raw.error||!raw.data||typeof raw.data!=="object"||Array.isArray(raw.data))return {state:"unavailable"};
+    const data=raw.data as Record<string,unknown>;
+    const snapshot=decodeProjectSnapshot(data.work,projectId,actor.data,weekStart,now);
     if(snapshot.state!=="ready")return {state:"unavailable"};
-    const capacity=await supabase.rpc("work_project_week_capacity",{p_project:projectId,p_week_start:weekStart});
-    if(capacity.error)return {state:"unavailable"};
-    const scoped=decodeScopedCapacity(capacity.data,snapshot,weekStart,COMPANY_HOLIDAYS);
+    const scoped=decodeScopedCapacity(data.capacity,snapshot,weekStart,COMPANY_HOLIDAYS);
     if(scoped.state!=="ready")return {state:"unavailable"};
     return buildWorkWorkspace(snapshot,weekStart,now,scoped.source);
   }catch{return {state:"unavailable"};}

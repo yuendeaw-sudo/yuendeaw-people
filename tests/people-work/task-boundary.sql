@@ -377,3 +377,30 @@ do $$ begin
 end $$;
 reset role;
 select 'Synthetic Work scoped capacity assertions passed' as result;
+
+-- Same statement returns both reads; role and project must agree, no partial result.
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+do $$ declare s jsonb:=public.work_project_workspace_snapshot('30000000-0000-0000-0000-000000000001','2027-01-04');
+begin
+ if s is null or s->'work'->>'mode'<>'manager' or s->'capacity'->>'mode'<>'manager' then raise exception 'Combined manager snapshot missing'; end if;
+ if s->'work'->>'actorId' is distinct from s->'capacity'->>'actorId' then raise exception 'Composite actor mismatch'; end if;
+ if public.work_project_workspace_snapshot('30000000-0000-0000-0000-000000000001','2027-01-05') is not null then raise exception 'Partial invalid week snapshot returned'; end if;
+ if public.work_project_workspace_snapshot('30000000-0000-0000-0000-000000000002','2027-01-04') is not null then raise exception 'Cross-project composite leaked'; end if;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+do $$ declare s jsonb:=public.work_project_workspace_snapshot('30000000-0000-0000-0000-000000000001','2027-01-04');
+begin
+ if s is null or s->'work'->>'mode'<>'employee' or s->'capacity'->>'mode'<>'employee' or jsonb_array_length(s->'capacity'->'rows')<>7 then raise exception 'Combined employee snapshot wrong'; end if;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000005',false);
+do $$ begin
+ if public.work_project_workspace_snapshot('30000000-0000-0000-0000-000000000001','2027-01-04') is not null then raise exception 'Disabled composite leaked'; end if;
+end $$;
+reset role;
+set role anon;
+do $$ begin
+ begin perform public.work_project_workspace_snapshot(gen_random_uuid(),'2027-01-04'); raise exception 'Anonymous composite RPC allowed'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+select 'Synthetic Work atomic workspace assertions passed' as result;

@@ -19,7 +19,7 @@ export function decodeScopedCapacity(raw:unknown,snapshot:ProjectSnapshot,weekSt
     const dates=Array.from({length:7},(_,i)=>new Date(t+i*86400000).toISOString().slice(0,10));
     const ids=new Set(snapshot.roster.map(r=>r.employeeId)),dateSet=new Set(dates),seen=new Set<string>();
     const data=record(raw);
-    check(data.complete===true&&data.actorId===snapshot.scope.actorId&&data.projectId===snapshot.scope.projectIds[0]&&data.weekStart===weekStart&&Array.isArray(data.rows)&&data.rows.length===ids.size*7&&ids.size<=2000);
+    check(data.complete===true&&data.actorId===snapshot.scope.actorId&&data.mode===snapshot.scope.mode&&data.projectId===snapshot.scope.projectIds[0]&&data.weekStart===weekStart&&Array.isArray(data.rows)&&data.rows.length===ids.size*7&&ids.size<=2000);
     const schedule=data.rows.map(x=>{
       const row=record(x),employee=row.employee_id,date=row.work_date,minutes=row.net_minutes;
       check(typeof employee==="string"&&ids.has(employee)&&typeof date==="string"&&dateSet.has(date));
