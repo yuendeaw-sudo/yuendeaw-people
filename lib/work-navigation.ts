@@ -1,6 +1,7 @@
 import { selectedMonday, shift, weekKey, mondayOf } from "./traffic-week";
 import { selectWorkProject, type WorkDirectory, type WorkProjectChoice } from "./work-directory";
 import type { WorkWorkspace } from "./work-workspace";
+import type { NavItem } from "./permissions";
 function bounded(date:Date):string|null{const k=weekKey(date);return k>="1900-01-01"&&k<="9998-12-25"?k:null;}
 export type WorkNavigation={state:"unavailable"|"empty"|"invalid"}|{state:"ready";actorId:string;project:WorkProjectChoice;week:string;previous:string|null;next:string|null;today:string|null};
 export function resolveWorkNavigation(directory:WorkDirectory,project:unknown,week:unknown,now=new Date()):WorkNavigation{
@@ -47,4 +48,23 @@ export async function loadWorkNavigationState(
     if(initial.state!=="ready")return {directory:{state:"unavailable"},navigation:{state:"unavailable"},initial:unavailable};
     return {directory,navigation,initial};
   }catch{return {directory:{state:"unavailable"},navigation:{state:"unavailable"},initial:unavailable};}
+}
+
+/** Local-QA-only shell entry. The directory is authoritative, including a
+ * valid actor with no projects. Never infer Work access from a legacy HR role.
+ * Preserve the existing menu and never query Work when the gate is closed. */
+export async function withWorkShellLink(
+  groups:{section:string;items:NavItem[]}[],
+  enabled:boolean,
+  employeeId:string|null,
+  loadDirectory:()=>Promise<WorkDirectory>
+):Promise<{section:string;items:NavItem[]}[]>{
+  if(!enabled||!employeeId||groups.some(g=>g.items.some(i=>i.key==="work"||i.href==="/work")))return groups;
+  try{
+    const directory=await loadDirectory();
+    if(directory.state!=="ready"||directory.actorId!==employeeId)return groups;
+    const item:NavItem={key:"work",label:"People Work",href:"/work",icon:"ClipboardList"};
+    if(!groups.some(g=>g.section==="ของฉัน"))return groups;
+    return groups.map(g=>g.section==="ของฉัน"?{...g,items:[...g.items,item]}:g);
+  }catch{return groups;}
 }
