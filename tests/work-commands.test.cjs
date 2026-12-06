@@ -89,3 +89,17 @@ test("session dispatcher fails closed on missing identity, RLS row or permission
  assert.equal((await dispatch({...session,canManage:async()=>false,isMember:async()=>false},"create",data)).ok,false);
  assert.equal(calls,0);
 });
+
+test("workspace command rejects stale actor, project or role before RPC",async()=>{
+ let calls=0;
+ const session={actor:async()=>id,taskProject:async()=>id,canManage:async()=>true,isMember:async()=>true,execute:async()=>{calls++;return {error:null};}};
+ const scope={actorId:id,projectId:id,mode:"manager"};
+ for(const expected of [{...scope,actorId:other},{...scope,projectId:other},{...scope,mode:"employee"}]){
+   assert.equal((await dispatch(session,"assign",data,expected)).ok,false);
+ }
+ assert.equal((await dispatch(session,"create",{...data,project:other},scope)).ok,false);
+ assert.equal((await dispatch({...session,canManage:async()=>false},"report",data,scope)).ok,false);
+ assert.equal(calls,0);
+ assert.equal((await dispatch(session,"assign",data,scope)).ok,true);
+ assert.equal(calls,1);
+});
