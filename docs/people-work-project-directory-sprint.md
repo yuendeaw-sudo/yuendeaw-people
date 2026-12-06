@@ -1,0 +1,2 @@
+# Project directory sprint (draft)
+Acceptance: authenticated project listing uses existing scoped RLS with no HR columns, PM/member/owner/disabled/anonymous synthetic DB assertions; mode is per project; strict actor-bound decoding rejects duplicate/invalid/partial results; explicit unknown project never falls back to another. Valid empty is distinct from unavailable. Limit 2000 projects, reject rather than silently truncate. No live route or hosted migration before role QA. Next: compose week navigation and selection in an isolated workspace with fail-closed refresh.

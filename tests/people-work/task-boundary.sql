@@ -21,6 +21,7 @@ create table public.leave_requests(id uuid primary key default gen_random_uuid()
 \ir ../../db/people-work/draft-003-reported-time.sql
 \ir ../../db/people-work/draft-004-project-snapshot.sql
 \ir ../../db/people-work/draft-005-capacity.sql
+\ir ../../db/people-work/draft-006-project-directory.sql
 -- IDs are invented exclusively for this test; they do not represent staff.
 insert into auth.users select ('10000000-0000-0000-0000-00000000000'||i)::uuid from generate_series(1,5) i;
 insert into public.employees(id,user_id,status) select ('20000000-0000-0000-0000-00000000000'||i)::uuid,
@@ -404,3 +405,30 @@ do $$ begin
 end $$;
 reset role;
 select 'Synthetic Work atomic workspace assertions passed' as result;
+
+-- Project directory is scoped per project, not legacy owner or global PM role.
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+do $$ declare s jsonb:=public.work_project_directory();
+begin
+ if s is null or s->>'complete'<>'true' or jsonb_array_length(s->'projects')<>1 or s->'projects'->0->>'id'<>'30000000-0000-0000-0000-000000000001' or s->'projects'->0->>'mode'<>'manager' then raise exception 'PM directory scope failed'; end if;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+do $$ declare s jsonb:=public.work_project_directory();
+begin
+ if s is null or jsonb_array_length(s->'projects')<>1 or s->'projects'->0->>'mode'<>'employee' or s->'projects'->0->>'id'<>'30000000-0000-0000-0000-000000000001' then raise exception 'Employee directory scope failed'; end if;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000004',false);
+do $$ declare s jsonb:=public.work_project_directory();
+begin
+ if s is null or jsonb_array_length(s->'projects')<>2 or exists(select 1 from jsonb_array_elements(s->'projects') p where p->>'mode'<>'manager') then raise exception 'Work owner directory scope failed'; end if;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000005',false);
+do $$ begin if public.work_project_directory() is not null then raise exception 'Disabled directory leaked'; end if; end $$;
+reset role;
+set role anon;
+do $$ begin
+ begin perform public.work_project_directory(); raise exception 'Anonymous directory allowed'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+select 'Synthetic Work project directory assertions passed' as result;

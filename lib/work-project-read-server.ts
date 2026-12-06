@@ -1,4 +1,5 @@
 import "server-only";
+import { decodeWorkDirectory, type WorkDirectory } from "./work-directory";
 import { createClient } from "@/lib/supabase/server";
 import { decodeProjectSnapshot, type ProjectSnapshot } from "./work-project-snapshot";
 import { COMPANY_HOLIDAYS } from "./company-calendar";
@@ -44,4 +45,17 @@ export async function loadSessionProjectWorkspace(projectId:string,weekStart:str
     if(scoped.state!=="ready")return {state:"unavailable"};
     return buildWorkWorkspace(snapshot,weekStart,now,scoped.source);
   }catch{return {state:"unavailable"};}
+}
+
+/** Draft only; use the cookie session, never a service key. */
+export async function loadSessionWorkDirectory():Promise<WorkDirectory>{
+ try{
+  const supabase=await createClient();
+  const auth=await supabase.auth.getUser();
+  if(auth.error||!auth.data.user)return {state:"unavailable"};
+  const actor=await supabase.rpc("work_actor");
+  if(actor.error||typeof actor.data!=="string")return {state:"unavailable"};
+  const result=await supabase.rpc("work_project_directory");
+  return result.error?{state:"unavailable"}:decodeWorkDirectory(result.data,actor.data);
+ }catch{return {state:"unavailable"};}
 }

@@ -1,0 +1,10 @@
+const {test}=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm"),ts=require("typescript");
+const exportsObj={};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync("lib/work-directory.ts","utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:exportsObj});
+const {decodeWorkDirectory:decode,selectWorkProject:select}=exportsObj;
+const id=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
+const a=id(1),p={id:id(2),name:"Fixture",mode:"manager"},q={id:id(3),name:"Fixture 2",mode:"employee"},raw={complete:true,actorId:a,projects:[p,q]};
+test("directory preserves per-project mode and defaults only when unspecified",()=>{const d=decode(raw,a);assert.equal(d.state,"ready");assert.equal(select(d,undefined).id,p.id);assert.equal(select(d,q.id).mode,"employee");});
+test("invalid explicit selection never falls back",()=>{const d=decode(raw,a);for(const x of ["",id(9),[p.id],null])assert.equal(select(d,x),null);});
+test("directory fails closed for wrong actor or malformed rows",()=>{for(const x of [{...raw,actorId:id(8)},{...raw,complete:false},{...raw,projects:[p,p]},{...raw,projects:[{...p,mode:"owner"}]},{...raw,projects:[{...p,name:" "}]}])assert.equal(decode(x,a).state,"unavailable");});
+test("valid empty directory differs from unavailable and limit is enforced",()=>{const d=decode({...raw,projects:[]},a);assert.equal(d.state,"ready");assert.equal(select(d,undefined),null);assert.equal(decode({...raw,projects:Array(2001).fill(p)},a).state,"unavailable");});
