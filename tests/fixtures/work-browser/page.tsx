@@ -5,7 +5,7 @@ import {decodeProjectSnapshot} from "@/lib/work-project-snapshot";
 import {buildWorkWorkspace,type WorkWorkspace} from "@/lib/work-workspace";
 import {resolveWorkNavigation} from "@/lib/work-navigation";
 import type {WorkDirectory} from "@/lib/work-directory";
-import {buildWorkRpc,type WorkOperation,type WorkCommandResult} from "@/lib/work-commands";
+import {buildWorkRpc,nextWorkStatuses,type WorkOperation,type WorkCommandResult} from "@/lib/work-commands";
 
 // Synthetic, disposable fixture. No Supabase, no network calls, no employee data.
 const id=(n:number)=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
@@ -51,7 +51,11 @@ export default function FixturePage(){
   const selected=workspace.form.tasks.find(t=>t.id===input.task);
   if(!selected||!selected.allowed.includes(op))return fail;
   const taskId=selected.id;
-  if(op==="editOwn"){
+  if(op==="status"){
+   const status=String(input.status);
+   if(!nextWorkStatuses(mode,selected.status).includes(status))return fail;
+   tasks.current=tasks.current.map(t=>t.id===taskId?{...t,status,updated_at:now,self_editable:t.self_editable&&["backlog","ready"].includes(status)}:t);
+  }else if(op==="editOwn"){
    if(typeof input.title!=="string"||input.start||input.due)return fail;
    tasks.current=tasks.current.map(t=>t.id===taskId?{...t,title:String(input.title),estimate_minutes:minutes}:t);
    assignments.current=assignments.current.map(a=>a.task_id===taskId&&a.employee_id===actor?{...a,allocation_minutes:minutes}:a);
