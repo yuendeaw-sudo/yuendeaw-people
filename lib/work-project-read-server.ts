@@ -1,4 +1,5 @@
 import "server-only";
+import { loadWorkNavigationState } from "./work-navigation";
 import { decodeWorkDirectory, type WorkDirectory } from "./work-directory";
 import { createClient } from "@/lib/supabase/server";
 import { decodeProjectSnapshot, type ProjectSnapshot } from "./work-project-snapshot";
@@ -58,4 +59,9 @@ export async function loadSessionWorkDirectory():Promise<WorkDirectory>{
   const result=await supabase.rpc("work_project_directory");
   return result.error?{state:"unavailable"}:decodeWorkDirectory(result.data,actor.data);
  }catch{return {state:"unavailable"};}
+}
+
+/** Unmounted server boundary for the future workspace route. No hosted invocation until QA. */
+export async function loadSessionWorkNavigation(project:unknown,week:unknown){
+  return loadWorkNavigationState(loadSessionWorkDirectory,loadSessionProjectWorkspace,project,week);
 }

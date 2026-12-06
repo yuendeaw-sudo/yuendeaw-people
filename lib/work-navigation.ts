@@ -17,3 +17,22 @@ export function acceptWorkNavigationWorkspace(nav:WorkNavigation,workspace:WorkW
  if(nav.state!=="ready"||workspace.state!=="ready"||workspace.actorId!==nav.actorId||workspace.projectId!==nav.project.id||workspace.weekStart!==nav.week||workspace.model.mode!==nav.project.mode)return {state:"unavailable"};
  return workspace;
 }
+
+/** Only a freshly resolved directory may determine the requested workspace. */
+export async function loadWorkNavigationState(
+  loadDirectory:()=>Promise<WorkDirectory>,
+  loadWorkspace:(projectId:string,week:string)=>Promise<WorkWorkspace>,
+  project:unknown,week:unknown,now=new Date()
+):Promise<{directory:WorkDirectory;navigation:WorkNavigation;initial:WorkWorkspace}>{
+  const unavailable:WorkWorkspace={state:"unavailable"};
+  try{
+    const directory=await loadDirectory();
+    const navigation=resolveWorkNavigation(directory,project,week,now);
+    if(navigation.state!=="ready")return {directory,navigation,initial:unavailable};
+    const initial=acceptWorkNavigationWorkspace(navigation,await loadWorkspace(navigation.project.id,navigation.week));
+    // Never deliver the old directory alongside a denied/mismatched workspace:
+    // the identity may have changed between reads.
+    if(initial.state!=="ready")return {directory:{state:"unavailable"},navigation:{state:"unavailable"},initial:unavailable};
+    return {directory,navigation,initial};
+  }catch{return {directory:{state:"unavailable"},navigation:{state:"unavailable"},initial:unavailable};}
+}

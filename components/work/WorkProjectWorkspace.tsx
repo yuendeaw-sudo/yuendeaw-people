@@ -21,8 +21,14 @@ export function WorkProjectWorkspace({initial,submit,reload}:Props){
   async function refresh(){
     if(pending.current)return;
     pending.current=true;setLoading(true);
-    try{setData(await reload());}catch{setData({state:"unavailable"});}
-    finally{setVersion(v=>v+1);setEmployee("");setStatus("");setLoading(false);pending.current=false;}
+    try{
+      const next=await reload();
+      setData(next);
+      if(next.state==="ready"){
+        setEmployee(current=>next.model.mode==="manager"&&next.rows.some(r=>r.employeeId===current)?current:"");
+      }else{setEmployee("");setStatus("");}
+    }catch{setData({state:"unavailable"});setEmployee("");setStatus("");}
+    finally{setVersion(v=>v+1);setLoading(false);pending.current=false;}
   }
   if(data.state==="unavailable")return <section className="space-y-3 rounded-xl border border-sand p-4"><p role="status">ไม่สามารถยืนยันข้อมูลหรือสิทธิ์ของโปรเจกต์ได้</p><button type="button" disabled={loading} className="rounded-lg border border-sand px-4 py-2" onClick={refresh}>{loading?"กำลังโหลด…":"ลองโหลดใหม่"}</button></section>;
   const visible=filterWorkspaceTasks(data,status,employee);

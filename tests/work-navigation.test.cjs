@@ -8,3 +8,25 @@ test("Bangkok week navigation preserves project",()=>{const n=resolve(directory,
 test("unavailable empty and denied directory are distinct",()=>{assert.equal(resolve({state:"unavailable"},p.id,undefined,now).state,"unavailable");assert.equal(resolve({state:"ready",actorId:id(8),projects:[]},undefined,undefined,now).state,"empty");assert.equal(resolve(directory,id(9),undefined,now).state,"invalid");});
 test("bounded dates and mismatched workspace rejected",()=>{const n=resolve(directory,p.id,"1900-01-01",now);assert.equal(n.previous,null);const w={state:"ready",actorId:id(8),projectId:p.id,weekStart:n.week,model:{mode:"manager"}};assert.equal(accept(n,w),w);for(const v of [{...w,actorId:id(9)},{...w,projectId:q.id},{...w,weekStart:"2026-12-07"},{...w,model:{mode:"employee"}}])assert.equal(accept(n,v).state,"unavailable");});
 test("project picker and week links render (static only)",()=>{const React=require("react"),{renderToStaticMarkup}=require("react-dom/server");const {WorkWorkspaceNavigation}=load("components/work/WorkWorkspaceNavigation.tsx",{"./WorkProjectWorkspace":{WorkProjectWorkspace:()=>null},"@/lib/work-navigation":navLib},true);const props={directory,navigation:resolve(directory,p.id,undefined,now),initial:{state:"unavailable"},submit:async()=>({ok:true}),reload:async()=>({state:"unavailable"})};const html=renderToStaticMarkup(React.createElement(WorkWorkspaceNavigation,props));assert.match(html,/method="get"/);assert.match(html,/name="week" value="2026-12-07"/);assert.match(html,/Fixture manager/);assert.match(html,/week=2026-12-14/);assert.doesNotMatch(renderToStaticMarkup(React.createElement(WorkWorkspaceNavigation,{...props,navigation:{state:"invalid"}})),/Fixture manager/);});
+
+test("navigation boundary does not read denied or empty projects",async()=>{
+ let calls=0;
+ const read=async()=>{calls++;return {state:"unavailable"};};
+ for(const [d,project] of [[directory,id(9)],[{state:"ready",actorId:id(8),projects:[]},undefined],[{state:"unavailable"},undefined]]){
+  const result=await navLib.loadWorkNavigationState(async()=>d,read,project,undefined,now);
+  assert.notEqual(result.navigation.state,"ready");
+ }
+ assert.equal(calls,0);
+});
+test("navigation boundary clears directory on mismatched or denied workspace",async()=>{
+ const n=resolve(directory,p.id,undefined,now);
+ const w={state:"ready",actorId:id(8),projectId:p.id,weekStart:n.week,model:{mode:"manager"}};
+ let calls=0;
+ const read=async(project,week)=>{calls++;assert.equal(project,p.id);assert.equal(week,n.week);return w;};
+ const ok=await navLib.loadWorkNavigationState(async()=>directory,read,p.id,undefined,now);
+ assert.equal(ok.initial,w);assert.equal(calls,1);
+ for(const value of [{...w,actorId:id(9)},{...w,model:{mode:"employee"}},{state:"unavailable"}]){
+  const result=await navLib.loadWorkNavigationState(async()=>directory,async()=>value,p.id,undefined,now);
+  assert.equal(result.directory.state,"unavailable");assert.equal(result.navigation.state,"unavailable");assert.equal(result.initial.state,"unavailable");
+ }
+});
