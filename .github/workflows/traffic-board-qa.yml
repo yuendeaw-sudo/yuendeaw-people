@@ -31,6 +31,7 @@ on:
       - 'tests/work-read-model.test.cjs'
       - 'tests/work-capacity.test.cjs'
       - 'package.json'
+      - 'package-lock.json'
   workflow_dispatch:
 permissions:
   contents: read
@@ -142,3 +143,50 @@ jobs:
           NODE
           cd "$root"
           git diff --exit-code -- package.json package-lock.json
+  candidate-compatibility:
+    # Independent disposable candidate; success is compatibility evidence, not release clearance.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolve and test compatible candidate without changing tracked dependencies
+        shell: bash
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          candidate="$(mktemp -d "$RUNNER_TEMP/work-compatibility.XXXXXX")"
+          trap 'rm -rf "$candidate"' EXIT
+          git archive HEAD | tar -x -C "$candidate"
+          echo "Candidate source: $(git rev-parse HEAD)"
+          cd "$candidate"
+          result=0
+          npm audit fix --package-lock-only --ignore-scripts --no-fund --json > "$RUNNER_TEMP/work-compat-fix.json" || result=$?
+          node - "$RUNNER_TEMP/work-compat-fix.json" "$result" <<'NODE'
+          const fs=require('node:fs');
+          const audit=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          if(audit.error || ![0,1].includes(Number(process.argv[3]))) process.exit(1);
+          NODE
+          sha256sum package.json package-lock.json
+          result=0
+          npm audit --omit=dev --json > "$RUNNER_TEMP/work-compat-audit.json" || result=$?
+          node - "$RUNNER_TEMP/work-compat-audit.json" "$result" <<'NODE'
+          const fs=require('node:fs');
+          const audit=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          if(audit.error || !audit.metadata?.vulnerabilities || !audit.vulnerabilities || ![0,1].includes(Number(process.argv[3]))) process.exit(1);
+          console.log(JSON.stringify({counts:audit.metadata.vulnerabilities, residual:Object.entries(audit.vulnerabilities).map(([name,v])=>({name,severity:v.severity,range:v.range,via:(v.via||[]).map(a=>typeof a==='string'?a:{title:a.title,url:a.url,range:a.range})}))},null,2));
+          NODE
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run test:traffic
+          npx eslint 'app/(app)/traffic-board/page.tsx' components/work/WeekNavigator.tsx components/work/WorkloadMatrix.tsx components/work/TrafficBoardView.tsx lib/traffic-week.ts lib/traffic-workload.ts lib/work-read-model.ts lib/work-capacity.ts components/work/WorkTaskOverview.tsx lib/work-commands.ts lib/work-session-command.ts lib/work-command-server.ts lib/work-project-snapshot.ts lib/work-project-read-server.ts components/work/WorkCommandForm.tsx lib/work-form-options.ts lib/work-workspace.ts components/work/WorkWeeklyGrid.tsx components/work/WorkProjectWorkspace.tsx lib/work-capacity-snapshot.ts lib/work-directory.ts lib/work-navigation.ts components/work/WorkWorkspaceNavigation.tsx
+          npx tsc --noEmit
+          npm run build
+          cd "$root"
+          git diff --exit-code -- package.json package-lock.json
+          echo "Disposable candidate compatibility checks passed; release security remains a separate gate."
