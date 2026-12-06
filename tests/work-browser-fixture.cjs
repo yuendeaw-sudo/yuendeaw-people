@@ -134,13 +134,17 @@ async function ready(page){
    const errors=[];revoked.on("pageerror",e=>errors.push(String(e)));
    await revoked.goto(url+"?revoke=1");await ready(revoked);
    const choices=revoked.getByRole("navigation",{name:"เลือกโปรเจกต์และสัปดาห์"}).getByLabel("โปรเจกต์",{exact:true});
-   assert.equal(await choices.getByRole("option",{name:"Fixture revoked project"}).count(),1);
+   const optionLabels=()=>choices.locator("option").allTextContents();
+   assert.deepEqual(await optionLabels(),["Fixture only project","Fixture revoked project"]);
    await revoked.getByLabel("สถานะงาน",{exact:true}).selectOption("backlog");
    await fillCreate(revoked,"Fixture scope refresh");
    await revoked.getByRole("button",{name:"โหลดข้อมูลล่าสุด",exact:true}).click();
    await revoked.getByRole("region",{name:"รายการงาน"}).getByText("Fixture scope refresh",{exact:false}).waitFor();
-   assert.equal(await choices.getByRole("option",{name:"Fixture revoked project"}).count(),0);
-   assert.equal(await choices.getByRole("option",{name:"Fixture only project"}).count(),1);
+   await revoked.waitForFunction(()=>{
+    const select=document.querySelector('nav[aria-label="เลือกโปรเจกต์และสัปดาห์"] select[name="project"]');
+    return select&&!select.disabled&&Array.from(select.options).every(o=>o.textContent!=="Fixture revoked project");
+   });
+   assert.deepEqual(await optionLabels(),["Fixture only project"]);
    assert.equal(await revoked.getByLabel("สถานะงาน",{exact:true}).inputValue(),"backlog");
    assert.deepEqual(errors,[]);
    await revoked.close();
