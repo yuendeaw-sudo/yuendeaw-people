@@ -50,3 +50,16 @@ test("refresh uses fresh authorized directory and rejects stale scope or missing
   {...next,initial:{state:"unavailable"}}
  ]) assert.equal(navLib.acceptWorkNavigationRefresh(n,candidate),null);
 });
+
+const {workPreviewEnabled}=load("lib/work-preview-gate.ts");
+test("Work route requires explicit disposable local development gate",()=>{
+ const local={NODE_ENV:"development",WORK_COOKIE_QA:"1",NEXT_PUBLIC_SUPABASE_URL:"http://127.0.0.1:54321"};
+ assert.equal(workPreviewEnabled(local),true);
+ assert.equal(workPreviewEnabled({}),false);
+ for(const patch of [
+  {NODE_ENV:"production"},{NODE_ENV:"test"},{WORK_COOKIE_QA:undefined},{WORK_COOKIE_QA:"0"},
+  {NEXT_PUBLIC_SUPABASE_URL:"https://example.invalid"},{NEXT_PUBLIC_SUPABASE_URL:"http://127.0.0.1:54321/"},
+  {VERCEL:"1"},{VERCEL_ENV:"preview"},{VERCEL_ENV:"production"},{NEXT_PUBLIC_VERCEL_ENV:"preview"},
+  {SUPABASE_SERVICE_ROLE_KEY:"synthetic-not-a-secret"}
+ ])assert.equal(workPreviewEnabled({...local,...patch}),false);
+});
