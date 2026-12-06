@@ -51,6 +51,15 @@ async function ready(page){
   await own.goto(url+"?mode=employee");await ready(own);
   assert.equal(await own.getByRole("option",{name:"มอบหมายงาน"}).count(),0);
   assert.equal(await own.getByText("Fixture A",{exact:true}).count(),0);
+  await fillCreate(own,"Fixture employee created");
+  await own.getByRole("button",{name:"โหลดข้อมูลล่าสุด",exact:true}).click();
+  await own.getByRole("region",{name:"รายการงาน"}).getByText("Fixture employee created",{exact:false}).waitFor();
+  const operation=own.locator("select").filter({has:own.getByRole("option",{name:"แก้ไขงานของตัวเอง",exact:true})});
+  await operation.selectOption("editOwn");
+  const ownForm=own.locator("form").filter({has:own.getByRole("button",{name:"แก้ไขงานของตัวเอง",exact:true})});
+  await ownForm.locator("[name=task]").selectOption({label:"Fixture employee created"});
+  assert.equal(await ownForm.locator("[name=minutes]").inputValue(),"120");
+  assert.equal(await own.getByRole("option",{name:"มอบหมายงาน"}).count(),0);
   await own.close();
   console.log("Synthetic browser denied refresh and employee scope passed");
  }finally{await browser.close();}
