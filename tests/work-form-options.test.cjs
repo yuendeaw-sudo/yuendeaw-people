@@ -62,3 +62,26 @@ test("expanded form options reject oversized task × roster rather than return p
  const oversized={...verified,taskDetails:Array(40000).fill(baseTask)};
  assert.equal(options(oversized,now),null);
 });
+
+test("unavailable assigned people have explicit manager cleanup-only options",()=>{
+ const day={task_id:task,employee_id:inactive,work_date:week,planned_minutes:45};
+ const t=read({...base,days:[...base.days,day]}).tasks[0];
+ const cleanup=t.employees.plan.find(p=>p.id===inactive);
+ assert.equal(cleanup.cleanupOnly,true);
+ assert.match(cleanup.label,/ลดหรือล้างเวลาเดิมเท่านั้น/);
+ assert.equal(cleanup.planned[0].minutes,45);
+ assert.equal(t.employees.assign.some(p=>p.id===inactive),false);
+ assert.equal(t.employees.unassign.some(p=>p.id===inactive),false);
+ assert.equal(t.employees.plan.find(p=>p.id===actor).cleanupOnly,undefined);
+ const cleared=read(base).tasks[0];
+ assert.ok(cleared.employees.unassign.some(p=>p.id===inactive));
+ const restored=read({...base,roster:base.roster.map(p=>p.employee_id===inactive?{...p,assignable:true}:p)}).tasks[0];
+ assert.ok(restored.employees.assign.some(p=>p.id===inactive));
+ assert.equal(restored.employees.plan.find(p=>p.id===inactive).cleanupOnly,undefined);
+});
+test("employee self-plan is not mistaken for manager cleanup-only roster entries",()=>{
+ const own={...base,mode:"employee",memberIds:[actor],roster:[{employee_id:actor,label:"Fixture A",assignable:false}],assignments:[base.assignments[0]],reported:[],tasks:[{...baseTask,status:"ready",self_editable:true}]};
+ const person=read(own).tasks[0].employees.plan[0];
+ assert.equal(person.id,actor);
+ assert.equal(person.cleanupOnly,undefined);
+});
