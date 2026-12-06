@@ -39,7 +39,7 @@ jobs:
           node --check tests/people-work/local-auth-api.cjs
           fixture="$(mktemp -d "$RUNNER_TEMP/work-auth.XXXXXX")"
           cd "$fixture"
-          trap 'supabase stop --no-backup > /dev/null 2>&1 || true; rm -rf "$fixture"' EXIT
+          trap 'cd "$fixture" && supabase stop --no-backup > /dev/null 2>&1 || true; rm -rf "$fixture"' EXIT
           # Fresh directory; never link, read hosted credentials or use repo migrations.
           supabase init > /dev/null
           if ! supabase start > "$fixture/start.log" 2>&1; then
