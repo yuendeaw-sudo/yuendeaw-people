@@ -7,10 +7,12 @@ on:
       - 'lib/traffic-week.ts'
       - 'lib/traffic-workload.ts'
       - 'lib/work-read-model.ts'
+      - 'lib/work-capacity.ts'
       - '.github/workflows/traffic-board-qa.yml'
       - 'tests/traffic-board-regression.test.cjs'
       - 'tests/traffic-workload.test.cjs'
       - 'tests/work-read-model.test.cjs'
+      - 'tests/work-capacity.test.cjs'
       - 'package.json'
   workflow_dispatch:
 permissions:
@@ -28,7 +30,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Lint Traffic Board files
-        run: npx eslint 'app/(app)/traffic-board/page.tsx' components/work/WeekNavigator.tsx components/work/WorkloadMatrix.tsx components/work/TrafficBoardView.tsx lib/traffic-week.ts lib/traffic-workload.ts lib/work-read-model.ts components/work/WorkTaskOverview.tsx
+        run: npx eslint 'app/(app)/traffic-board/page.tsx' components/work/WeekNavigator.tsx components/work/WorkloadMatrix.tsx components/work/TrafficBoardView.tsx lib/traffic-week.ts lib/traffic-workload.ts lib/work-read-model.ts lib/work-capacity.ts components/work/WorkTaskOverview.tsx
       - name: Traffic Board regression tests
         run: npm run test:traffic
       - name: Type check

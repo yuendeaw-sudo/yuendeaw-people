@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "test:traffic": "node --test tests/traffic-board-regression.test.cjs tests/traffic-workload.test.cjs tests/work-read-model.test.cjs",
+    "test:traffic": "node --test tests/traffic-board-regression.test.cjs tests/traffic-workload.test.cjs tests/work-read-model.test.cjs tests/work-capacity.test.cjs",
     "lint:fix": "eslint . --fix"
   },
   "dependencies": {

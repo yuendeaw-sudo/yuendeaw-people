@@ -119,7 +119,7 @@ export function buildWorkReadModel(weekStart:string,now:string,scope:WorkScope,p
       assigneeCount:scope.mode==="manager"?(taskAssignees.get(t.id)??0):null,
       plannedMinutes:plannedByTask.get(t.id)??0,reportedMinutes:reportedByTask.get(t.id)??0};
   });
-  return {state:"ready",mode:scope.mode,projects:source.projects,tasks:cards,
+  return {state:"ready",mode:scope.mode,projects:source.projects.map(p=>({id:p.id,name:p.name})),tasks:cards,
     unassigned:scope.mode==="manager"?cards.filter(t=>t.assigneeCount===0&&active(t.status)):[],
     workload,reportedByEmployee:[...reportedByEmployee].map(([employeeId,minutes])=>({employeeId,minutes})),
     dueThisWeek:cards.filter(t=>active(t.status)&&t.dueDate!==null&&t.dueDate>=weekStart&&t.dueDate<=end).length,
