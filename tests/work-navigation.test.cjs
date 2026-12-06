@@ -63,3 +63,24 @@ test("Work route requires explicit disposable local development gate",()=>{
   {SUPABASE_SERVICE_ROLE_KEY:"synthetic-not-a-secret"}
  ])assert.equal(workPreviewEnabled({...local,...patch}),false);
 });
+
+test("shell never reads Work when local gate is off or employee is missing",async()=>{
+ const groups=[{section:"ของฉัน",items:[{key:"dashboard",label:"หน้าหลัก",href:"/dashboard",icon:"LayoutDashboard"}]}];
+ let reads=0;const read=async()=>{reads++;return directory;};
+ assert.equal(await navLib.withWorkShellLink(groups,false,id(8),read),groups);
+ assert.equal(await navLib.withWorkShellLink(groups,true,null,read),groups);
+ assert.equal(reads,0);
+});
+test("shell Work entry requires matching active directory, not legacy role or project count",async()=>{
+ const groups=[{section:"ของฉัน",items:[{key:"dashboard",label:"หน้าหลัก",href:"/dashboard",icon:"LayoutDashboard"}]},{section:"เครื่องมือ",items:[]}];
+ for(const authorized of [directory,{...directory,projects:[]},{...directory,projects:[q]}]){
+  const next=await navLib.withWorkShellLink(groups,true,id(8),async()=>authorized);
+  assert.equal(next[0].items.length,2);
+  assert.equal(next[0].items[1].href,"/work");
+  assert.equal(next[1],groups[1]);assert.equal(groups[0].items.length,1);
+  assert.equal(await navLib.withWorkShellLink(next,true,id(8),async()=>{throw Error("duplicate must not query");}),next);
+ }
+ for(const denied of [{state:"unavailable"},{...directory,actorId:id(9)}])
+  assert.equal(await navLib.withWorkShellLink(groups,true,id(8),async()=>denied),groups);
+ assert.equal(await navLib.withWorkShellLink(groups,true,id(8),async()=>{throw Error("unavailable");}),groups);
+});
