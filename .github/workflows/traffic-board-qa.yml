@@ -173,15 +173,42 @@ jobs:
           const audit=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
           if(audit.error || ![0,1].includes(Number(process.argv[3]))) process.exit(1);
           NODE
+          # Experiment only: same-major overrides scoped to affected parents.
+          # The prior non-force inventory remains the control; never publish this manifest.
+          node <<'NODE'
+          const fs=require('node:fs');
+          const p=JSON.parse(fs.readFileSync('package.json','utf8'));
+          const existing=p.overrides||{};
+          const proposed={next:{postcss:">=8.5.23 <9"},"minimatch@3":{"brace-expansion":">=1.1.21 <2"},"minimatch@10":{"brace-expansion":">=5.0.12 <6"}};
+          for(const name of Object.keys(proposed)){
+            if(Object.hasOwn(existing,name))throw Error('Existing override needs manual review: '+name);
+          }
+          p.overrides={...existing,...proposed};
+          fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');
+          console.log(JSON.stringify({disposableOverrides:proposed},null,2));
+          NODE
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
           sha256sum package.json package-lock.json
-          result=0
-          npm audit --omit=dev --json > "$RUNNER_TEMP/work-compat-audit.json" || result=$?
-          node - "$RUNNER_TEMP/work-compat-audit.json" "$result" <<'NODE'
+          node <<'NODE'
+          const fs=require('node:fs');
+          const {packages}=JSON.parse(fs.readFileSync('package-lock.json','utf8'));
+          console.log(JSON.stringify({candidateResolved:Object.entries(packages).filter(([p])=>/node_modules\/(next|postcss|brace-expansion|minimatch)$/.test(p)).map(([path,v])=>({path,version:v.version}))},null,2));
+          NODE
+          for scope in runtime all; do
+            result=0
+            report="$RUNNER_TEMP/work-compat-$scope.json"
+            if [ "$scope" = runtime ]; then
+              npm audit --omit=dev --json > "$report" || result=$?
+            else
+              npm audit --json > "$report" || result=$?
+            fi
+            node - "$report" "$result" "$scope" <<'NODE'
           const fs=require('node:fs');
           const audit=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
           if(audit.error || !audit.metadata?.vulnerabilities || !audit.vulnerabilities || ![0,1].includes(Number(process.argv[3]))) process.exit(1);
-          console.log(JSON.stringify({counts:audit.metadata.vulnerabilities, residual:Object.entries(audit.vulnerabilities).map(([name,v])=>({name,severity:v.severity,range:v.range,via:(v.via||[]).map(a=>typeof a==='string'?a:{title:a.title,url:a.url,range:a.range})}))},null,2));
+          console.log(JSON.stringify({scope:process.argv[4],counts:audit.metadata.vulnerabilities,residual:Object.entries(audit.vulnerabilities).map(([name,v])=>({name,severity:v.severity,range:v.range,via:(v.via||[]).map(a=>typeof a==='string'?a:{title:a.title,url:a.url,range:a.range})}))},null,2));
           NODE
+          done
           npm ci --ignore-scripts --no-audit --no-fund
           npm run test:traffic
           npx eslint 'app/(app)/traffic-board/page.tsx' components/work/WeekNavigator.tsx components/work/WorkloadMatrix.tsx components/work/TrafficBoardView.tsx lib/traffic-week.ts lib/traffic-workload.ts lib/work-read-model.ts lib/work-capacity.ts components/work/WorkTaskOverview.tsx lib/work-commands.ts lib/work-session-command.ts lib/work-command-server.ts lib/work-project-snapshot.ts lib/work-project-read-server.ts components/work/WorkCommandForm.tsx lib/work-form-options.ts lib/work-workspace.ts components/work/WorkWeeklyGrid.tsx components/work/WorkProjectWorkspace.tsx lib/work-capacity-snapshot.ts lib/work-directory.ts lib/work-navigation.ts components/work/WorkWorkspaceNavigation.tsx

@@ -133,7 +133,7 @@ async function ready(page){
    const revoked=await browser.newPage({viewport:{width,height:900}});
    const errors=[];revoked.on("pageerror",e=>errors.push(String(e)));
    await revoked.goto(url+"?revoke=1");await ready(revoked);
-   const choices=revoked.getByLabel("โปรเจกต์",{exact:true});
+   const choices=revoked.getByRole("navigation",{name:"เลือกโปรเจกต์และสัปดาห์"}).getByLabel("โปรเจกต์",{exact:true});
    assert.equal(await choices.getByRole("option",{name:"Fixture revoked project"}).count(),1);
    await revoked.getByLabel("สถานะงาน",{exact:true}).selectOption("backlog");
    await fillCreate(revoked,"Fixture scope refresh");
