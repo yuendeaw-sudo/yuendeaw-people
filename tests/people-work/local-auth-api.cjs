@@ -154,8 +154,8 @@ async function main() {
     revoke all on public.employees,public.app_users,public.leave_types,public.leave_requests from public,anon,authenticated;
   `);
   const root = path.resolve(__dirname, "../../db/people-work");
-  const drafts = readdirSync(root).filter(f => /^draft-00[1-6]-.*\.sql$/.test(f)).sort();
-  assert.equal(drafts.length,6);
+  const drafts = readdirSync(root).filter(f => /^draft-00[1-7]-.*\.sql$/.test(f)).sort();
+  assert.equal(drafts.length,7);
   for (const file of drafts) sql(undefined,path.join(root,file));
   sql("notify pgrst, 'reload schema';");
   const actors = [];
@@ -369,7 +369,24 @@ async function main() {
     `);
   }
   assert.ok(await ok(directory(pm.c),"fixture restored after account authority experiment"));
-  sql("update public.work_project_members set role='member' where project_id="+uuid(projectA)+" and employee_id="+uuid(pm.employee)+";");
+  console.log("Local owner-only project role administration QA");
+  const setRole=(c,project,employee,role)=>c.rpc("work_set_project_role",{p_project:project,p_employee:employee,p_role:role});
+  await denied(setRole(pm.c,projectA,member.employee,"pm"),"PM cannot grant roles");
+  await denied(setRole(client(),projectA,member.employee,"pm"),"anonymous cannot grant roles");
+  await denied(setRole(owner.c,projectA,disabled.employee,"pm"),"owner cannot promote disabled principal");
+  await ok(setRole(owner.c,projectB,member.employee,"member"),"owner enrolls existing principal");
+  await ok(setRole(owner.c,projectA,member.employee,"pm"),"owner promotes scoped PM");
+  await ok(setRole(owner.c,projectA,member.employee,"pm"),"idempotent role update");
+  const promoted=await ok(directory(member.c),"same-token promotion");
+  assert.deepEqual(promoted.projects.map(p=>[p.id,p.mode]),[[projectA,"manager"],[projectB,"employee"]]);
+  await denied(setRole(member.c,projectB,member.employee,"pm"),"project PM cannot self promote");
+  await ok(setRole(owner.c,projectA,member.employee,"member"),"owner restores member role");
+  await ok(setRole(owner.c,projectA,pm.employee,"member"),"owner downgrades PM");
+  const audit=await ok(owner.c.from("work_membership_events").select("old_role,new_role,actor_user_id"),"owner membership audit");
+  assert.equal(audit.length,4);
+  assert.ok(audit.every(e=>e.actor_user_id===owner.id));
+  assert.deepEqual(await ok(pm.c.from("work_membership_events").select("id"),"PM cannot read role audit"),[]);
+  console.log("Local owner-only project role administration, audit and same-token promotion/downgrade passed");
   const downgraded=await ok(directory(pm.c),"same-token role downgrade");
   assert.equal(downgraded.projects[0].mode,"employee");
   await denied(pm.c.rpc("work_assign_task",{p_task:task,p_employee:member.employee,p_minutes:120}),"downgraded PM assignment");

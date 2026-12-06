@@ -22,6 +22,7 @@ create table public.leave_requests(id uuid primary key default gen_random_uuid()
 \ir ../../db/people-work/draft-004-project-snapshot.sql
 \ir ../../db/people-work/draft-005-capacity.sql
 \ir ../../db/people-work/draft-006-project-directory.sql
+\ir ../../db/people-work/draft-007-project-role-admin.sql
 -- IDs are invented exclusively for this test; they do not represent staff.
 insert into auth.users select ('10000000-0000-0000-0000-00000000000'||i)::uuid from generate_series(1,5) i;
 insert into public.employees(id,user_id,status) select ('20000000-0000-0000-0000-00000000000'||i)::uuid,
@@ -507,3 +508,42 @@ begin
 end $$;
 reset role;
 select 'Synthetic suspended Work assignee eligibility and cleanup passed' as result;
+
+-- Owner-only project membership administration; no live HR or principal creation.
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+do $$ begin
+ begin perform public.work_set_project_role('30000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002','pm'); raise exception 'Scoped PM escalated another member'; exception when insufficient_privilege then null; end;
+ if exists(select 1 from public.work_membership_events) then raise exception 'PM read membership audit'; end if;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000004',false);
+do $$ begin
+ begin perform public.work_set_project_role('30000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000005','pm'); raise exception 'Disabled principal promoted'; exception when insufficient_privilege then null; end;
+ begin perform public.work_set_project_role('30000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002','owner'); raise exception 'Global role accepted'; exception when invalid_parameter_value then null; end;
+ perform public.work_set_project_role('30000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-000000000002','member');
+ perform public.work_set_project_role('30000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002','pm');
+ perform public.work_set_project_role('30000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002','pm');
+ if (select count(*) from public.work_membership_events)<>2 then raise exception 'Membership audit/no-op failed'; end if;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+do $$ begin
+ if not public.work_can_manage('30000000-0000-0000-0000-000000000001') or public.work_can_manage('30000000-0000-0000-0000-000000000002') or not public.work_is_member('30000000-0000-0000-0000-000000000002') then raise exception 'Role scope failed'; end if;
+ begin perform public.work_set_project_role('30000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-000000000002','pm'); raise exception 'Project PM self escalation allowed'; exception when insufficient_privilege then null; end;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000004',false);
+select public.work_set_project_role('30000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000002','member');
+do $$ begin
+ if (select count(*) from public.work_membership_events)<>3 or not exists(select 1 from public.work_membership_events where old_role='pm' and new_role='member' and actor_user_id=auth.uid()) then raise exception 'Role downgrade audit missing'; end if;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+do $$ begin
+ if public.work_can_manage('30000000-0000-0000-0000-000000000001') then raise exception 'Downgrade not enforced'; end if;
+ begin insert into public.work_membership_events(project_id,employee_id,actor_user_id,actor_employee_id,new_role) values('30000000-0000-0000-0000-000000000001',public.work_actor(),auth.uid(),public.work_actor(),'pm'); raise exception 'Audit forgery allowed'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+set role anon;
+do $$ begin
+ begin perform public.work_set_project_role(null,null,'pm'); raise exception 'Anonymous role mutation allowed'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+select 'Synthetic owner-only project membership and role audit passed' as result;
