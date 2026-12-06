@@ -180,29 +180,47 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
   }
   stage("denied project recovery and empty project scope");
   for(const width of [1280,390]){
+   stage("denied project initial state "+width);
    const restricted=await open(outsider,width,projectA);
    try{
     const page=restricted.page;
-    await page.getByRole("alert").filter({hasText:"ไม่สามารถยืนยันสิทธิ์ของโปรเจกต์ได้"}).waitFor();
+    const denied=page.getByRole("alert").filter({hasText:"ไม่สามารถยืนยันสิทธิ์ของโปรเจกต์ได้"});
+    await denied.waitFor();
     assert.equal(await page.locator("select[name=project]").count(),0);
     assert.equal(await page.getByRole("button",{name:"สร้างงาน",exact:true}).count(),0);
+    stage("denied project explicit recovery navigation "+width);
     await page.getByRole("link",{name:"กลับไปยังโปรเจกต์ที่มีสิทธิ์"}).click();
     await ready(page,"งานของฉัน",width);
+    stage("recovered project picker authorization "+width);
     const picker=page.getByRole("navigation",{name:"เลือกโปรเจกต์และสัปดาห์"}).locator("select[name=project]");
+    await picker.waitFor({state:"visible"});
     assert.equal(await picker.inputValue(),projectB);
     assert.equal(await picker.locator("option[value='"+projectA+"']").count(),0);
+    stage("remove last scoped membership "+width);
     sql("delete from public.work_project_members where project_id="+uuid(projectB)+" and employee_id="+uuid(outsider.employee)+";");
     try{
      await page.goto(origin+"/work");
-     await page.getByRole("status").filter({hasText:"ยังไม่มีโปรเจกต์ในขอบเขตสิทธิ์ของคุณ"}).waitFor();
-     assert.equal(await page.getByRole("alert").count(),0);
+     stage("empty project status "+width);
+     const empty=page.getByRole("status").filter({hasText:"ยังไม่มีโปรเจกต์ในขอบเขตสิทธิ์ของคุณ"});
+     await empty.waitFor();
+     // Next's framework route announcer can have an alert role unrelated to
+     // the Work state. Assert against the application section and known denial.
+     stage("empty project absence of denial and commands "+width);
+     const emptySection=page.locator("section").filter({has:empty});
+     assert.equal(await emptySection.getByRole("alert").count(),0);
+     assert.equal(await denied.count(),0);
      assert.equal(await page.locator("select[name=project]").count(),0);
      assert.equal(await page.getByRole("button",{name:"สร้างงาน",exact:true}).count(),0);
+     assert.equal(await page.getByRole("heading",{name:"ตารางงานรายสัปดาห์"}).count(),0);
     }finally{
      sql("insert into public.work_project_members values ("+uuid(projectB)+","+uuid(outsider.employee)+",'member');");
     }
+    stage("restored project after membership reinsert "+width);
     await page.goto(origin+"/work");
     await ready(page,"งานของฉัน",width);
+    assert.equal(await picker.inputValue(),projectB);
+    assert.equal(await picker.locator("option[value='"+projectA+"']").count(),0);
+    stage("recovery browser error check "+width);
     assert.deepEqual(restricted.errors,[]);
    }finally{await restricted.context.close();}
   }
