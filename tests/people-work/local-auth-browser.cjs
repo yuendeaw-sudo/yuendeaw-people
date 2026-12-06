@@ -2,9 +2,11 @@
 const assert=require("node:assert/strict");
 module.exports=async function browserActions({actors,cookies,projectA,projectB,week,reportedDate,workspace,ok,sql,uuid}){
  const [pm,member,outsider,owner,disabled]=actors;
+ const stage=(label)=>console.log("Local browser QA stage: "+label);
  const {chromium}=require(process.env.WORK_BROWSER_DRIVER+"/node_modules/playwright");
  const origin="http://127.0.0.1:4174";
  const url=(project)=>origin+"/?project="+encodeURIComponent(project)+"&week="+week;
+ stage("launch Chromium");
  const browser=await chromium.launch({channel:"chrome",headless:true});
  const open=async(actor,width,project)=>{
   const context=await browser.newContext({viewport:{width,height:900}});
@@ -13,7 +15,9 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
   }));
   const page=await context.newPage();page.setDefaultTimeout(30000);
   const errors=[];page.on("pageerror",()=>errors.push("browser runtime error"));
-  await page.goto(url(project));return {page,context,errors};
+  await page.goto(url(project));
+  await page.locator('body[data-work-hydrated="true"]').waitFor({state:"attached"});
+  return {page,context,errors};
  };
  const ready=async(page,role,width)=>{
   await page.getByRole("heading",{name:role,exact:true}).waitFor();
@@ -49,27 +53,35 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
  const tasks=async(actor)=> (await ok(workspace(actor.c,projectA),"browser database readback")).work;
  try{
   for(const width of [1280,390]){
+   stage("PM open and hydrate "+width);
    const manager=await open(pm,width,projectA);
    await ready(manager.page,"PM Traffic Board",width);
    const title="Action PM "+width;
+   stage("PM create "+width);
    await create(manager.page,title);
    const saved=(await tasks(pm)).tasks.find(t=>t.title===title);
    assert.ok(saved,"PM create must persist");
+   stage("PM assign "+width);
    await cmd(manager.page,"assign","มอบหมายงาน",title,{employee:member.employee,minutes:"120"});
+   stage("PM plan "+width);
    await cmd(manager.page,"plan","จัดสรรเวลารายวัน",title,{employee:member.employee,date:week,minutes:"90"});
    const data=await tasks(pm);
    assert.ok(data.assignments.some(a=>a.task_id===saved.id&&a.employee_id===member.employee));
    assert.ok(data.days.some(d=>d.task_id===saved.id&&d.planned_minutes===90));
    assert.deepEqual(manager.errors,[]);await manager.context.close();
+   stage("employee open and hydrate "+width);
    const employee=await open(member,width,projectA);
    await ready(employee.page,"งานของฉัน",width);
    assert.equal(await employee.page.getByRole("option",{name:"มอบหมายงาน",exact:true}).count(),0);
    const ownTitle="Action employee "+width;
+   stage("employee create "+width);
    await create(employee.page,ownTitle);
    const self=(await tasks(member)).tasks.find(t=>t.title===ownTitle);
    assert.ok(self,"employee create must persist");
+   stage("employee status "+width);
    await cmd(employee.page,"status","เปลี่ยนสถานะ",ownTitle,{status:"ready"});
    await cmd(employee.page,"status","เปลี่ยนสถานะ",ownTitle,{status:"in_progress"});
+   stage("employee report "+width);
    await cmd(employee.page,"report","บันทึกเวลาทำงาน",ownTitle,{date:reportedDate,minutes:"75"});
    const ownData=await tasks(member);
    assert.ok(ownData.assignments.some(a=>a.task_id===self.id&&a.employee_id===member.employee));
@@ -77,14 +89,17 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
    assert.deepEqual(employee.errors,[]);await employee.context.close();
    console.log("Actual Server Action PM create/assign/plan and employee self-create/report passed at "+width+"px");
   }
+  stage("anonymous outsider disabled denial");
   for(const actor of [null,outsider,disabled]){
    const denied=await open(actor,390,projectA);
    await denied.page.getByRole("alert").filter({hasText:"ไม่สามารถยืนยันสิทธิ์ของโปรเจกต์ได้"}).waitFor();
    assert.equal(await denied.page.getByRole("heading",{name:"PM Traffic Board"}).count(),0);
    await denied.context.close();
   }
+  stage("owner workspace");
   const ownerPage=await open(owner,1280,projectB);
   await ready(ownerPage.page,"PM Traffic Board",1280);await ownerPage.context.close();
+  stage("stale PM downgrade and readback");
   const stale=await open(pm,390,projectA);
   await ready(stale.page,"PM Traffic Board",390);
   try{
