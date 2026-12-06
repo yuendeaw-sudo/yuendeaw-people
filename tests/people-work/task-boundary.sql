@@ -11,10 +11,16 @@ grant usage on schema auth to authenticated,anon;
 grant execute on function auth.uid() to authenticated,anon;
 create table public.employees(id uuid primary key,user_id uuid,status text not null,first_name text,nickname text);
 create table public.app_users(id uuid primary key,is_owner boolean not null);
+-- Minimal legacy leave contract; no real staff or evidence.
+create table public.leave_types(id uuid primary key,key text not null);
+create table public.leave_requests(id uuid primary key default gen_random_uuid(),employee_id uuid not null references public.employees(id),
+ leave_type_id uuid not null references public.leave_types(id),start_date date not null,end_date date not null,is_half_day boolean not null default false,
+ total_days numeric(5,1) not null,status text not null,reason text);
 \ir ../../db/people-work/draft-001-task-boundary.sql
 \ir ../../db/people-work/draft-002-daily-plan.sql
 \ir ../../db/people-work/draft-003-reported-time.sql
 \ir ../../db/people-work/draft-004-project-snapshot.sql
+\ir ../../db/people-work/draft-005-capacity.sql
 -- IDs are invented exclusively for this test; they do not represent staff.
 insert into auth.users select ('10000000-0000-0000-0000-00000000000'||i)::uuid from generate_series(1,5) i;
 insert into public.employees(id,user_id,status) select ('20000000-0000-0000-0000-00000000000'||i)::uuid,
@@ -327,3 +333,47 @@ do $$ begin
 end $$;
 reset role;
 select 'Synthetic Work scoped roster assertions passed' as result;
+
+-- Scoped capacity: only net minutes, explicit schedule, no historical HR details.
+insert into public.work_capacity_schedule(employee_id,work_date,scheduled_minutes)
+ select '20000000-0000-0000-0000-000000000002',date '2027-01-04'+i,case when i=5 then 0 else 480 end from generate_series(0,5) i;
+insert into public.work_capacity_schedule values ('20000000-0000-0000-0000-000000000005','2027-01-04',480),
+ ('20000000-0000-0000-0000-000000000003','2027-01-04',480);
+insert into public.leave_types values ('40000000-0000-0000-0000-000000000001','annual'),('40000000-0000-0000-0000-000000000002','wfh'),('40000000-0000-0000-0000-000000000003','event');
+insert into public.leave_requests(employee_id,leave_type_id,start_date,end_date,is_half_day,total_days,status,reason) values
+ ('20000000-0000-0000-0000-000000000002','40000000-0000-0000-0000-000000000001','2027-01-04','2027-01-04',false,1,'approved','private fixture'),
+ ('20000000-0000-0000-0000-000000000002','40000000-0000-0000-0000-000000000001','2027-01-05','2027-01-05',true,0.5,'approved','private fixture'),
+ ('20000000-0000-0000-0000-000000000002','40000000-0000-0000-0000-000000000002','2027-01-05','2027-01-05',false,1,'approved','private fixture'),
+ ('20000000-0000-0000-0000-000000000002','40000000-0000-0000-0000-000000000001','2027-01-06','2027-01-07',false,1,'approved','private fixture'),
+ ('20000000-0000-0000-0000-000000000002','40000000-0000-0000-0000-000000000003','2027-01-08','2027-01-08',false,1,'approved','private fixture'),
+ ('20000000-0000-0000-0000-000000000002','40000000-0000-0000-0000-000000000001','2027-01-08','2027-01-08',false,1,'pending','private fixture');
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+do $$ declare s jsonb:=public.work_project_week_capacity('30000000-0000-0000-0000-000000000001','2027-01-04'); vals jsonb;
+begin
+ if s is null or jsonb_array_length(s->'rows')<>21 or s->>'complete'<>'true' then raise exception 'Manager capacity missing'; end if;
+ select jsonb_agg(x->'net_minutes' order by x->>'work_date') into vals from jsonb_array_elements(s->'rows') x where x->>'employee_id'='20000000-0000-0000-0000-000000000002';
+ if vals<>'[0,240,null,null,480,0,null]'::jsonb then raise exception 'Capacity calculation incorrect: %',vals; end if;
+ if exists(select 1 from jsonb_array_elements(s->'rows') x where x->>'employee_id'='20000000-0000-0000-0000-000000000005' and x->'net_minutes'<>'null'::jsonb) then raise exception 'Disabled capacity leaked'; end if;
+ if s::text like '%private fixture%' or s::text like '%leave_type%' or s::text like '%scheduled_minutes%' then raise exception 'HR details leaked'; end if;
+ if public.work_project_week_capacity('30000000-0000-0000-0000-000000000002','2027-01-04') is not null then raise exception 'Cross-project capacity leaked'; end if;
+ if public.work_project_week_capacity('30000000-0000-0000-0000-000000000001','2027-01-05') is not null then raise exception 'Invalid week accepted'; end if;
+ begin perform count(*) from public.work_capacity_schedule; raise exception 'Direct capacity read allowed'; exception when insufficient_privilege then null; end;
+ begin update public.work_capacity_schedule set scheduled_minutes=0; raise exception 'Direct capacity write allowed'; exception when insufficient_privilege then null; end;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+do $$ declare s jsonb:=public.work_project_week_capacity('30000000-0000-0000-0000-000000000001','2027-01-04');
+begin
+ if s is null or jsonb_array_length(s->'rows')<>7 or exists(select 1 from jsonb_array_elements(s->'rows') x where x->>'employee_id'<>s->>'actorId') then raise exception 'Employee capacity scope failed'; end if;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000005',false);
+do $$ begin
+ if public.work_project_week_capacity('30000000-0000-0000-0000-000000000001','2027-01-04') is not null then raise exception 'Disabled actor capacity leaked'; end if;
+end $$;
+reset role;
+set role anon;
+do $$ begin
+ begin perform public.work_project_week_capacity(gen_random_uuid(),'2027-01-04'); raise exception 'Anonymous capacity RPC allowed'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+select 'Synthetic Work scoped capacity assertions passed' as result;
