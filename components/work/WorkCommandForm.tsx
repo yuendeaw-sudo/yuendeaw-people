@@ -37,11 +37,14 @@ export function WorkCommandForm({mode,projects,tasks,today,submit,refresh}:Props
   const existingMinutes=op==="editOwn"?selected?.minutes:op==="assign"?selectedEmployee?.allocationMinutes:
     op==="plan"?selectedEmployee?.planned.find(d=>d.date===date)?.minutes:
     op==="report"?selected?.reported.find(d=>d.date===date)?.minutes:undefined;
+  const cleanupOnly=op==="plan"&&selectedEmployee?.cleanupOnly===true;
+  const minuteLimit=cleanupOnly?(existingMinutes??0):op==="report"?1440:100800;
   const canSubmit=op==="create"?projects.length>0:!!selected&&(!employeeOp||!!selectedEmployee);
   async function send(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
     if(pending.current||needsRefresh||!canSubmit)return;
     const input=Object.fromEntries(new FormData(event.currentTarget));
+    if(cleanupOnly&&Number(input.minutes)>minuteLimit){setResult({ok:false,message:"ผู้รับผิดชอบไม่พร้อมรับงานเพิ่ม ลดหรือล้างเวลาเดิมเท่านั้น"});return;}
     try{buildWorkRpc(mode,op,input);}catch{setResult({ok:false,message:"ข้อมูลไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง"});return;}
     pending.current=true;setBusy(true);setResult(null);
     try{
@@ -62,11 +65,12 @@ export function WorkCommandForm({mode,projects,tasks,today,submit,refresh}:Props
         {op==="create"?<Choice name="project" label="โปรเจกต์" options={projects}/>:<Choice name="task" label="งาน" options={eligibleTasks} value={taskId} onChange={value=>{setTaskId(value);setEmployeeId("");setDate(today);}}/>}
         {employeeOp&&<Choice key={taskId} name="employee" label="ผู้รับผิดชอบ" options={employeeOptions} value={employeeId} onChange={setEmployeeId}/>}
         {details&&<label className="block space-y-1 text-sm"><span>ชื่องาน</span><input className={field} key={taskId+"title"} name="title" required maxLength={200} defaultValue={op==="editOwn"?selected?.title??"":""}/></label>}
-        {(details||op==="assign"||time)&&<label className="block space-y-1 text-sm"><span>{op==="report"?"เวลาที่รายงาน (นาที)":op==="plan"?"เวลาที่จัดสรร (นาที)":"เวลาประมาณการหรือจัดสรร (นาที)"}</span><input className={field} key={[taskId,employeeId,time?date:"","minutes"].join(":")} type="number" name="minutes" defaultValue={existingMinutes} required min={time?0:1} max={op==="report"?1440:100800} step={1}/></label>}
+        {(details||op==="assign"||time)&&<label className="block space-y-1 text-sm"><span>{op==="report"?"เวลาที่รายงาน (นาที)":op==="plan"?"เวลาที่จัดสรร (นาที)":"เวลาประมาณการหรือจัดสรร (นาที)"}</span><input className={field} key={[taskId,employeeId,time?date:"","minutes"].join(":")} type="number" name="minutes" defaultValue={cleanupOnly?(existingMinutes??0):existingMinutes} required min={time?0:1} max={minuteLimit} step={1}/></label>}
         {schedule&&<><label className="block space-y-1 text-sm"><span>เริ่ม (เวลาไทย)</span><input className={field} key={taskId+"start"} type="datetime-local" name="start" defaultValue={selected?.start??""}/></label><label className="block space-y-1 text-sm"><span>กำหนดส่ง (เวลาไทย)</span><input className={field} key={taskId+"due"} type="datetime-local" name="due" defaultValue={selected?.due??""}/></label><p className="text-sm text-muted sm:col-span-2">เว้นว่างเพื่อล้างวันที่ — ตรวจสอบทั้งสองช่องก่อนบันทึก</p></>}
         {time&&<label className="block space-y-1 text-sm"><span>วันที่ (เวลาไทย)</span><input className={field} type="date" name="date" value={date} onChange={e=>setDate(e.target.value)} min="1900-01-01" max={op==="report"?today:"9998-12-31"} required/></label>}
         {time&&<p className="text-sm text-muted sm:col-span-2">ระบุยอดรวมของวันสำหรับงานนี้ ไม่ใช่เวลาที่เพิ่มจากเดิม · 0 นาทีจะลบรายการของวัน</p>}
         {op==="status"&&<Choice key={taskId} name="status" label="สถานะใหม่" options={statuses.filter(([id])=>selected&&nextWorkStatuses(mode,selected.status).includes(id)).map(([id,label])=>({id,label}))}/>}
+        {cleanupOnly&&<p className="text-sm text-muted sm:col-span-2">ผู้รับผิดชอบไม่พร้อมรับงานเพิ่ม ลดหรือล้างเวลาเดิมเท่านั้น (สูงสุด {minuteLimit} นาทีสำหรับวันที่เลือก)</p>}
         {op==="unassign"&&<p className="text-sm text-muted sm:col-span-2">แสดงเฉพาะผู้รับผิดชอบที่ไม่มีเวลาจัดสรรค้างอยู่ หากต้องการถอนคนอื่นให้ล้างเวลารายวันก่อน</p>}
         <button type="submit" disabled={!canSubmit||needsRefresh} className="rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2">{busy?"กำลังบันทึก…":labels[op]}</button>
       </fieldset>
