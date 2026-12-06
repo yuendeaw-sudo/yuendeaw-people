@@ -23,6 +23,27 @@ async function command(page,op,label,task,fields={}){
  await page.getByRole("button",{name:"โหลดข้อมูลล่าสุด",exact:true}).click();
  await page.getByRole("button",{name:"สร้างงาน",exact:true}).waitFor();
 }
+async function statusIs(page,task,status){
+ const card=page.getByRole("region",{name:"รายการงาน"}).locator("details").filter({hasText:task});
+ await card.locator("summary").filter({hasText:task+" · "+status}).waitFor();
+}
+async function rejectPlan(page,task){
+ const label="จัดสรรเวลารายวัน";
+ await page.locator("select").filter({has:page.getByRole("option",{name:label,exact:true})}).selectOption("plan");
+ const form=page.locator("form").filter({has:page.getByRole("button",{name:label,exact:true})});
+ await form.locator("[name=task]").selectOption({label:task});
+ await form.locator("[name=employee]").selectOption({label:"Fixture A"});
+ await form.locator("[name=date]").fill("2026-12-08");
+ await form.locator("[name=minutes]").fill("31");
+ await form.getByRole("button",{name:label,exact:true}).click();
+ await page.getByRole("alert").filter({hasText:"Fixture only"}).waitFor();
+ assert.equal(await form.getByRole("button",{name:label,exact:true}).isDisabled(),true);
+ await page.getByRole("button",{name:"โหลดข้อมูลล่าสุด",exact:true}).click();
+ await page.getByRole("button",{name:"สร้างงาน",exact:true}).waitFor();
+ const card=page.getByRole("region",{name:"รายการงาน"}).locator("details").filter({hasText:task});
+ if(await card.getAttribute("open")===null)await card.locator("summary").click();
+ assert.equal(await card.locator("dd").nth(3).innerText(),"1.5 ชม.");
+}
 async function ready(page){
  await page.locator('[data-fixture-ready=true]').waitFor();
  await page.getByRole("heading",{name:"ตารางงานรายสัปดาห์"}).waitFor();
@@ -65,6 +86,15 @@ async function ready(page){
     await row.getByText(name,{exact:true}).waitFor();
    }
    console.log("Synthetic browser PM assign and daily plan passed at "+width+"px");
+   await rejectPlan(page,name);
+   await status.selectOption("");
+   for(const [choice,visible] of [["ส่งตรวจ","ส่งตรวจ"],["ส่งกลับแก้ไข","แก้ไข"],["กำลังทำ","กำลังทำ"],["ส่งตรวจ","ส่งตรวจ"],["อนุมัติ","อนุมัติ"],["เสร็จ","เสร็จ"]]){
+    await command(page,"status","เปลี่ยนสถานะ","Fixture task",{status:choice});
+    await statusIs(page,"Fixture task",visible);
+   }
+   await page.locator("select").filter({has:page.getByRole("option",{name:"เปลี่ยนสถานะ",exact:true})}).selectOption("status");
+   assert.equal(await page.locator("form [name=task] option").filter({hasText:"Fixture task"}).count(),0);
+   console.log("Synthetic browser PM review/revision/approval/close and rejected plan passed at "+width+"px");
    await page.getByRole("link",{name:"สัปดาห์ถัดไป"}).click();
    await page.waitForURL(/week=2026-12-14/);
    await ready(page);
@@ -106,6 +136,14 @@ async function ready(page){
   assert.equal(await reported.locator("dd").nth(4).innerText(),"1.25 ชม.");
   assert.equal(await own.getByRole("option",{name:"มอบหมายงาน"}).count(),0);
   console.log("Synthetic browser employee edit and report passed at 390px");
+  await own.locator("select").filter({has:own.getByRole("option",{name:"เปลี่ยนสถานะ",exact:true})}).selectOption("status");
+  await own.locator("form [name=task]").selectOption({label:"Fixture task"});
+  for(const label of ["อนุมัติ","เสร็จ","ส่งกลับแก้ไข"])assert.equal(await own.locator("form [name=status] option").filter({hasText:label}).count(),0);
+  await command(own,"status","เปลี่ยนสถานะ","Fixture task",{status:"ส่งตรวจ"});
+  await statusIs(own,"Fixture task","ส่งตรวจ");
+  await own.locator("select").filter({has:own.getByRole("option",{name:"เปลี่ยนสถานะ",exact:true})}).selectOption("status");
+  assert.equal(await own.locator("form [name=task] option").filter({hasText:"Fixture task"}).count(),0);
+  console.log("Synthetic browser employee review and restricted status passed at 390px");
   await own.close();
   console.log("Synthetic browser denied refresh and employee scope passed");
  }finally{await browser.close();}
