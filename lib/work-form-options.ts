@@ -1,0 +1,60 @@
+import { nextWorkStatuses, type WorkCommandMode, type WorkOperation } from "./work-commands";
+import type { ProjectSnapshot } from "./work-project-snapshot";
+
+export type WorkOption = {id:string;label:string};
+type DayMinutes = {date:string;minutes:number};
+export type WorkEmployeeOption = WorkOption & {allocationMinutes?:number;planned:readonly DayMinutes[]};
+export type WorkTaskOption = WorkOption & {
+  status:string;title:string;minutes:number;start:string;due:string;
+  allowed:readonly WorkOperation[];
+  employees:Record<"assign"|"unassign"|"plan",readonly WorkEmployeeOption[]>;
+  reported:readonly DayMinutes[];
+};
+export type WorkFormOptions = {mode:WorkCommandMode;projects:readonly WorkOption[];tasks:readonly WorkTaskOption[];today:string};
+
+function bangkok(value:string):string{
+  const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bangkok",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(value));
+  const get=(key:string)=>parts.find(p=>p.type===key)!.value;
+  return get("year")+"-"+get("month")+"-"+get("day")+"T"+get("hour")+":"+get("minute");
+}
+/** Presentation-only options from the validated, authorized server snapshot.
+ * SQL rechecks every mutation; options are not an authorization boundary.
+ * Do not mount on a hosted route before QA and role acceptance.
+ */
+export function buildWorkFormOptions(snapshot:ProjectSnapshot,now:string):WorkFormOptions|null{
+  if(snapshot.state!=="ready"||!Number.isFinite(Date.parse(now)))return null;
+  const {scope,model,memberIds,taskDetails,roster,assignments,days,reported}=snapshot;
+  const manager=scope.mode==="manager",actor=scope.actorId,member=memberIds.includes(actor);
+  const byTask=new Map<string,typeof assignments[number][]>();
+  const plannedByTask=new Map<string,Map<string,DayMinutes[]>>();
+  const reportedByTask=new Map<string,DayMinutes[]>();
+  for(const a of assignments){const rows=byTask.get(a.task_id)??[];rows.push(a);byTask.set(a.task_id,rows);}
+  for(const d of days){const people=plannedByTask.get(d.task_id)??new Map<string,DayMinutes[]>();const rows=people.get(d.employee_id)??[];rows.push({date:d.work_date,minutes:d.planned_minutes});people.set(d.employee_id,rows);plannedByTask.set(d.task_id,people);}
+  for(const d of reported){if(d.employee_id!==actor)continue;const rows=reportedByTask.get(d.task_id)??[];rows.push({date:d.work_date,minutes:d.reported_minutes});reportedByTask.set(d.task_id,rows);}
+  const tasks=taskDetails.map(t=>{
+    const rows=byTask.get(t.id)??[], own=rows.find(a=>a.employee_id===actor);
+    const open=t.status!=="approved"&&t.status!=="done";
+    const selfEditable=member&&t.created_by===actor&&t.self_editable&&rows.length===1&&!!own&&["backlog","ready"].includes(t.status);
+    const byEmployee=new Map(rows.map(a=>[a.employee_id,a]));
+    const options=roster.map(p=>({id:p.employeeId,label:p.label,allocationMinutes:byEmployee.get(p.employeeId)?.allocation_minutes,planned:plannedByTask.get(t.id)?.get(p.employeeId)??[]}));
+    const assigned=options.filter(p=>p.allocationMinutes!==undefined);
+    const eligible=manager&&open?options.filter(p=>roster.find(r=>r.employeeId===p.id)?.assignable):[];
+    const employees={
+      assign:eligible,
+      unassign:manager&&open?assigned.filter(p=>p.planned.length===0):[],
+      plan:open?(manager?assigned:selfEditable?assigned.filter(p=>p.id===actor):[]):[],
+    };
+    const allowed:WorkOperation[]=[];
+    if(selfEditable)allowed.push("editOwn");
+    if(nextWorkStatuses(scope.mode,t.status).length)allowed.push("status");
+    if(manager)allowed.push("reschedule");
+    if(employees.assign.length)allowed.push("assign");
+    if(employees.unassign.length)allowed.push("unassign");
+    if(employees.plan.length)allowed.push("plan");
+    if(member&&own&&["in_progress","review","revision","blocked"].includes(t.status))allowed.push("report");
+    return {id:t.id,label:t.title,title:t.title,status:t.status,minutes:t.estimate_minutes,
+      start:t.start_at===null?"":bangkok(t.start_at),due:t.due_at===null?"":bangkok(t.due_at),
+      allowed,employees,reported:reportedByTask.get(t.id)??[]};
+  });
+  return {mode:scope.mode,projects:model.projects.map(p=>({id:p.id,label:p.name})),tasks,today:bangkok(now).slice(0,10)};
+}

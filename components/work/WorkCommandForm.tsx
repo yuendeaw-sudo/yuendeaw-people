@@ -1,22 +1,10 @@
 "use client";
 import { useRef, useState, type FormEvent, type ChangeEvent } from "react";
-import { buildWorkRpc, operationsFor, nextWorkStatuses, type WorkCommandMode, type WorkCommandResult, type WorkOperation } from "@/lib/work-commands";
+import { buildWorkRpc, operationsFor, nextWorkStatuses, type WorkCommandResult, type WorkOperation } from "@/lib/work-commands";
 
-type Option = {id:string;label:string};
-type TaskOption = Option & {
-  status:string;
-  title:string;
-  minutes:number;
-  // Already converted to Bangkok YYYY-MM-DDTHH:mm by the trusted adapter.
-  start:string;
-  due:string;
-  allowed:readonly WorkOperation[];
-  employees:readonly Option[];
-};
-type Props = {
-  mode:WorkCommandMode;
-  projects:readonly Option[];
-  tasks:readonly TaskOption[];
+import type { WorkOption as Option, WorkFormOptions } from "@/lib/work-form-options";
+
+type Props = WorkFormOptions & {
   // Options and callback must be supplied by a scoped, verified server integration.
   // This component alone provides no authorization and is not mounted on live routes.
   submit:(op:WorkOperation,input:Record<string,unknown>)=>Promise<WorkCommandResult>;
@@ -27,20 +15,27 @@ const field="w-full rounded-lg border border-sand bg-white p-2 text-sm";
 function Choice({name,label,options,value,onChange}:{name:string;label:string;options:readonly Option[];value?:string;onChange?:(value:string)=>void}){
   return <label className="block space-y-1 text-sm"><span>{label}</span><select className={field} name={name} required {...(value===undefined?{defaultValue:""}:{value,onChange:(e:ChangeEvent<HTMLSelectElement>)=>onChange?.(e.target.value)})}><option value="" disabled>เลือก{label}</option>{options.map(o=><option key={o.id} value={o.id}>{o.label}</option>)}</select></label>;
 }
-export function WorkCommandForm({mode,projects,tasks,submit}:Props){
+export function WorkCommandForm({mode,projects,tasks,today,submit}:Props){
   const [op,setOp]=useState<WorkOperation>("create");
   const [busy,setBusy]=useState(false);
   const [taskId,setTaskId]=useState("");
+  const [employeeId,setEmployeeId]=useState("");
+  const [date,setDate]=useState(today);
   const [needsRefresh,setNeedsRefresh]=useState(false);
   const [result,setResult]=useState<WorkCommandResult|null>(null);
   const pending=useRef(false);
   const details=op==="create"||op==="editOwn";
   const schedule=details||op==="reschedule";
   const time=op==="plan"||op==="report";
-  const employee=op==="assign"||op==="unassign"||op==="plan";
+  const employeeOp=op==="assign"||op==="unassign"||op==="plan"?op:null;
   const eligibleTasks=tasks.filter(t=>t.allowed.includes(op)&&(op!=="status"||nextWorkStatuses(mode,t.status).length>0));
   const selected=eligibleTasks.find(t=>t.id===taskId);
-  const canSubmit=op==="create"?projects.length>0:!!selected&&(!employee||selected.employees.length>0);
+  const employeeOptions=employeeOp&&selected?selected.employees[employeeOp]:[];
+  const selectedEmployee=employeeOptions.find(p=>p.id===employeeId);
+  const existingMinutes=op==="editOwn"?selected?.minutes:op==="assign"?selectedEmployee?.allocationMinutes:
+    op==="plan"?selectedEmployee?.planned.find(d=>d.date===date)?.minutes:
+    op==="report"?selected?.reported.find(d=>d.date===date)?.minutes:undefined;
+  const canSubmit=op==="create"?projects.length>0:!!selected&&(!employeeOp||!!selectedEmployee);
   async function send(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
     if(pending.current||needsRefresh||!canSubmit)return;
@@ -58,18 +53,19 @@ export function WorkCommandForm({mode,projects,tasks,submit}:Props){
   }
   return <section className="space-y-3 rounded-xl border border-sand p-4">
     <h2 className="font-semibold">{mode==="employee"?"จัดการงานของฉัน":"จัดคิวและจัดสรรงาน"}</h2>
-    <label className="block space-y-1 text-sm"><span>การทำงาน</span><select className={field} value={op} disabled={busy||needsRefresh} onChange={e=>{setOp(e.target.value as WorkOperation);setTaskId("");setResult(null);}}>{operationsFor(mode).map(o=><option key={o} value={o}>{labels[o]}</option>)}</select></label>
+    <label className="block space-y-1 text-sm"><span>การทำงาน</span><select className={field} value={op} disabled={busy||needsRefresh} onChange={e=>{setOp(e.target.value as WorkOperation);setTaskId("");setEmployeeId("");setDate(today);setResult(null);}}>{operationsFor(mode).map(o=><option key={o} value={o}>{labels[o]}</option>)}</select></label>
+    {op!=="create"&&!eligibleTasks.length&&<p className="text-sm text-muted">ไม่มีงานที่ทำรายการนี้ได้ในขอบเขตปัจจุบัน</p>}
     <form key={op} onSubmit={send}>
       <fieldset disabled={busy||needsRefresh} className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-        {op==="create"?<Choice name="project" label="โปรเจกต์" options={projects}/>:<Choice name="task" label="งาน" options={eligibleTasks} value={taskId} onChange={setTaskId}/>}
-        {employee&&<Choice key={taskId} name="employee" label="ผู้รับผิดชอบ" options={selected?.employees??[]}/>}
+        {op==="create"?<Choice name="project" label="โปรเจกต์" options={projects}/>:<Choice name="task" label="งาน" options={eligibleTasks} value={taskId} onChange={value=>{setTaskId(value);setEmployeeId("");setDate(today);}}/>}
+        {employeeOp&&<Choice key={taskId} name="employee" label="ผู้รับผิดชอบ" options={employeeOptions} value={employeeId} onChange={setEmployeeId}/>}
         {details&&<label className="block space-y-1 text-sm"><span>ชื่องาน</span><input className={field} key={taskId+"title"} name="title" required maxLength={200} defaultValue={op==="editOwn"?selected?.title??"":""}/></label>}
-        {(details||op==="assign"||time)&&<label className="block space-y-1 text-sm"><span>{op==="report"?"เวลาที่รายงาน (นาที)":op==="plan"?"เวลาที่จัดสรร (นาที)":"เวลาประมาณการหรือจัดสรร (นาที)"}</span><input className={field} key={taskId+"minutes"} type="number" name="minutes" defaultValue={op==="editOwn"?selected?.minutes:undefined} required min={time?0:1} max={op==="report"?1440:100800} step={1}/></label>}
+        {(details||op==="assign"||time)&&<label className="block space-y-1 text-sm"><span>{op==="report"?"เวลาที่รายงาน (นาที)":op==="plan"?"เวลาที่จัดสรร (นาที)":"เวลาประมาณการหรือจัดสรร (นาที)"}</span><input className={field} key={[taskId,employeeId,time?date:"","minutes"].join(":")} type="number" name="minutes" defaultValue={existingMinutes} required min={time?0:1} max={op==="report"?1440:100800} step={1}/></label>}
         {schedule&&<><label className="block space-y-1 text-sm"><span>เริ่ม (เวลาไทย)</span><input className={field} key={taskId+"start"} type="datetime-local" name="start" defaultValue={selected?.start??""}/></label><label className="block space-y-1 text-sm"><span>กำหนดส่ง (เวลาไทย)</span><input className={field} key={taskId+"due"} type="datetime-local" name="due" defaultValue={selected?.due??""}/></label><p className="text-sm text-muted sm:col-span-2">เว้นว่างเพื่อล้างวันที่ — ตรวจสอบทั้งสองช่องก่อนบันทึก</p></>}
-        {time&&<label className="block space-y-1 text-sm"><span>วันที่ (เวลาไทย)</span><input className={field} type="date" name="date" required/></label>}
+        {time&&<label className="block space-y-1 text-sm"><span>วันที่ (เวลาไทย)</span><input className={field} type="date" name="date" value={date} onChange={e=>setDate(e.target.value)} min="1900-01-01" max={op==="report"?today:"9998-12-31"} required/></label>}
         {time&&<p className="text-sm text-muted sm:col-span-2">ระบุยอดรวมของวันสำหรับงานนี้ ไม่ใช่เวลาที่เพิ่มจากเดิม · 0 นาทีจะลบรายการของวัน</p>}
         {op==="status"&&<Choice key={taskId} name="status" label="สถานะใหม่" options={statuses.filter(([id])=>selected&&nextWorkStatuses(mode,selected.status).includes(id)).map(([id,label])=>({id,label}))}/>}
-        {op==="unassign"&&<p className="text-sm text-muted sm:col-span-2">ต้องล้างเวลาที่จัดสรรไว้ก่อนถอนผู้รับผิดชอบ</p>}
+        {op==="unassign"&&<p className="text-sm text-muted sm:col-span-2">แสดงเฉพาะผู้รับผิดชอบที่ไม่มีเวลาจัดสรรค้างอยู่ หากต้องการถอนคนอื่นให้ล้างเวลารายวันก่อน</p>}
         <button type="submit" disabled={!canSubmit||needsRefresh} className="rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2">{busy?"กำลังบันทึก…":labels[op]}</button>
       </fieldset>
     </form>

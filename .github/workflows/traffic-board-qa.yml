@@ -9,6 +9,8 @@ on:
       - 'lib/work-read-model.ts'
       - 'lib/work-capacity.ts'
       - 'lib/work-commands.ts'
+      - 'lib/work-form-options.ts'
+      - 'tests/work-form-options.test.cjs'
       - 'lib/work-session-command.ts'
       - 'lib/work-command-server.ts'
       - 'lib/work-project-snapshot.ts'
@@ -37,7 +39,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Lint Traffic Board files
-        run: npx eslint 'app/(app)/traffic-board/page.tsx' components/work/WeekNavigator.tsx components/work/WorkloadMatrix.tsx components/work/TrafficBoardView.tsx lib/traffic-week.ts lib/traffic-workload.ts lib/work-read-model.ts lib/work-capacity.ts components/work/WorkTaskOverview.tsx lib/work-commands.ts lib/work-session-command.ts lib/work-command-server.ts lib/work-project-snapshot.ts lib/work-project-read-server.ts components/work/WorkCommandForm.tsx
+        run: npx eslint 'app/(app)/traffic-board/page.tsx' components/work/WeekNavigator.tsx components/work/WorkloadMatrix.tsx components/work/TrafficBoardView.tsx lib/traffic-week.ts lib/traffic-workload.ts lib/work-read-model.ts lib/work-capacity.ts components/work/WorkTaskOverview.tsx lib/work-commands.ts lib/work-session-command.ts lib/work-command-server.ts lib/work-project-snapshot.ts lib/work-project-read-server.ts components/work/WorkCommandForm.tsx lib/work-form-options.ts
       - name: Traffic Board regression tests
         run: npm run test:traffic
       - name: Type check

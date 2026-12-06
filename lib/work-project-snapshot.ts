@@ -4,7 +4,7 @@ export type WorkRosterEntry = {employeeId:string;label:string;assignable:boolean
 type TaskDetails = WorkSource["tasks"][number] & {start_at:string|null; created_by:string; self_editable:boolean};
 export type ProjectSnapshot =
   | {state:"unavailable"}
-  | {state:"ready"; scope:WorkScope; model:Extract<WorkReadModel,{state:"ready"}>; memberIds:string[]; taskDetails:TaskDetails[]; roster:WorkRosterEntry[]; assignments:WorkSource["assignments"]; days:WorkSource["days"]};
+  | {state:"ready"; scope:WorkScope; model:Extract<WorkReadModel,{state:"ready"}>; memberIds:string[]; taskDetails:TaskDetails[]; roster:WorkRosterEntry[]; assignments:WorkSource["assignments"]; days:WorkSource["days"]; reported:WorkSource["reported"]};
 const unavailable=():ProjectSnapshot=>({state:"unavailable"});
 function check(condition:unknown):asserts condition {if(!condition)throw new Error("Invalid Work project snapshot");}
 function record(x:unknown):Record<string,unknown>{check(x!==null&&typeof x==="object"&&!Array.isArray(x));return x as Record<string,unknown>;}
@@ -53,6 +53,6 @@ export function decodeProjectSnapshot(raw:unknown,projectId:string,actorId:strin
     const model=buildWorkReadModel(weekStart,now,scope,peopleIds.map(employeeId=>({employeeId,capacity:[]})),
       {complete:true,projects,tasks:taskDetails,assignments,days,reported});
     check(model.state==="ready");
-    return {state:"ready",scope,model,memberIds,taskDetails,roster,assignments,days};
+    return {state:"ready",scope,model,memberIds,taskDetails,roster,assignments,days,reported};
   }catch{return unavailable();}
 }
