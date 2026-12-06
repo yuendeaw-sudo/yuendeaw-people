@@ -178,6 +178,34 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
    assert.equal(await denied.page.getByRole("heading",{name:"PM Traffic Board"}).count(),0);
    await denied.context.close();
   }
+  stage("denied project recovery and empty project scope");
+  for(const width of [1280,390]){
+   const restricted=await open(outsider,width,projectA);
+   try{
+    const page=restricted.page;
+    await page.getByRole("alert").filter({hasText:"ไม่สามารถยืนยันสิทธิ์ของโปรเจกต์ได้"}).waitFor();
+    assert.equal(await page.locator("select[name=project]").count(),0);
+    assert.equal(await page.getByRole("button",{name:"สร้างงาน",exact:true}).count(),0);
+    await page.getByRole("link",{name:"กลับไปยังโปรเจกต์ที่มีสิทธิ์"}).click();
+    await ready(page,"งานของฉัน",width);
+    assert.equal(await page.locator("select[name=project]").inputValue(),projectB);
+    assert.equal(await page.locator("select[name=project] option[value='"+projectA+"']").count(),0);
+    sql("delete from public.work_project_members where project_id="+uuid(projectB)+" and employee_id="+uuid(outsider.employee)+";");
+    try{
+     await page.goto(origin+"/work");
+     await page.getByRole("status").filter({hasText:"ยังไม่มีโปรเจกต์ในขอบเขตสิทธิ์ของคุณ"}).waitFor();
+     assert.equal(await page.getByRole("alert").count(),0);
+     assert.equal(await page.locator("select[name=project]").count(),0);
+     assert.equal(await page.getByRole("button",{name:"สร้างงาน",exact:true}).count(),0);
+    }finally{
+     sql("insert into public.work_project_members values ("+uuid(projectB)+","+uuid(outsider.employee)+",'member');");
+    }
+    await page.goto(origin+"/work");
+    await ready(page,"งานของฉัน",width);
+    assert.deepEqual(restricted.errors,[]);
+   }finally{await restricted.context.close();}
+  }
+  console.log("Actual Work route: denied project recovery and empty scope/restoration passed on desktop and mobile");
   stage("owner workspace");
   const ownerPage=await open(owner,1280,projectB);
   await ready(ownerPage.page,"PM Traffic Board",1280);await ownerPage.context.close();
