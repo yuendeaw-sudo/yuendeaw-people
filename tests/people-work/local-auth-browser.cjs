@@ -5,7 +5,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
  const stage=(label)=>console.log("Local browser QA stage: "+label);
  const {chromium}=require(process.env.WORK_BROWSER_DRIVER+"/node_modules/playwright");
  const origin="http://127.0.0.1:4174";
- const url=(project)=>origin+"/?project="+encodeURIComponent(project)+"&week="+week;
+ const url=(project)=>origin+"/work?project="+encodeURIComponent(project)+"&week="+week;
  stage("launch Chromium");
  const browser=await chromium.launch({channel:"chrome",headless:true});
  const open=async(actor,width,project)=>{
