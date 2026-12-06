@@ -9,7 +9,7 @@ create function auth.uid() returns uuid language sql stable as $$
 $$;
 grant usage on schema auth to authenticated,anon;
 grant execute on function auth.uid() to authenticated,anon;
-create table public.employees(id uuid primary key,user_id uuid,status text not null);
+create table public.employees(id uuid primary key,user_id uuid,status text not null,first_name text,nickname text);
 create table public.app_users(id uuid primary key,is_owner boolean not null);
 \ir ../../db/people-work/draft-001-task-boundary.sql
 \ir ../../db/people-work/draft-002-daily-plan.sql
@@ -17,8 +17,9 @@ create table public.app_users(id uuid primary key,is_owner boolean not null);
 \ir ../../db/people-work/draft-004-project-snapshot.sql
 -- IDs are invented exclusively for this test; they do not represent staff.
 insert into auth.users select ('10000000-0000-0000-0000-00000000000'||i)::uuid from generate_series(1,5) i;
-insert into public.employees select ('20000000-0000-0000-0000-00000000000'||i)::uuid,
+insert into public.employees(id,user_id,status) select ('20000000-0000-0000-0000-00000000000'||i)::uuid,
  ('10000000-0000-0000-0000-00000000000'||i)::uuid,'active' from generate_series(1,5) i;
+update public.employees set first_name='Fixture person '||right(id::text,1),nickname='Fixture nickname '||right(id::text,1);
 insert into public.app_users select id,true from auth.users; -- deliberately untrusted legacy owner flags
 insert into public.work_principals(user_id,employee_id,enabled,is_work_owner)
  select user_id,id,right(id::text,1)<>'5',right(id::text,1)='4' from public.employees;
@@ -299,3 +300,30 @@ do $$ begin
 end $$;
 reset role;
 select 'Synthetic Work atomic snapshot/RLS assertions passed' as result;
+
+-- Roster only returns minimal display labels inside the selected project.
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+do $$ declare s jsonb:=public.work_project_snapshot('30000000-0000-0000-0000-000000000001');
+begin
+ if jsonb_array_length(s->'roster')<>3 then raise exception 'Manager roster incomplete'; end if;
+ if not exists(select 1 from jsonb_array_elements(s->'roster') x where x->>'label'='Fixture nickname 2' and x->>'assignable'='true') then raise exception 'Eligible member missing'; end if;
+ if exists(select 1 from jsonb_array_elements(s->'roster') x where x->>'employee_id'='20000000-0000-0000-0000-000000000005' and x->>'assignable'='true') then raise exception 'Disabled member eligible'; end if;
+ if exists(select 1 from public.work_project_roster('30000000-0000-0000-0000-000000000002')) then raise exception 'Cross-project roster leaked'; end if;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+do $$ declare s jsonb:=public.work_project_snapshot('30000000-0000-0000-0000-000000000001');
+begin
+ if jsonb_array_length(s->'roster')<>1 or exists(select 1 from jsonb_array_elements(s->'roster') x where x->>'employee_id'<>s->>'actorId' or x->>'assignable'='true') then raise exception 'Employee roster leaked'; end if;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000005',false);
+do $$ begin
+ if exists(select 1 from public.work_project_roster('30000000-0000-0000-0000-000000000001')) then raise exception 'Disabled actor roster leaked'; end if;
+end $$;
+reset role;
+set role anon;
+do $$ begin
+ begin perform public.work_project_roster(gen_random_uuid()); raise exception 'Anonymous roster allowed'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+select 'Synthetic Work scoped roster assertions passed' as result;

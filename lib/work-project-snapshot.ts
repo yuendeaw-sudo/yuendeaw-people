@@ -1,9 +1,10 @@
 import { buildWorkReadModel, workStatuses, type WorkSource, type WorkScope, type WorkReadModel, type WorkStatus } from "./work-read-model";
 
+export type WorkRosterEntry = {employeeId:string;label:string;assignable:boolean};
 type TaskDetails = WorkSource["tasks"][number] & {start_at:string|null; created_by:string; self_editable:boolean};
 export type ProjectSnapshot =
   | {state:"unavailable"}
-  | {state:"ready"; scope:WorkScope; model:Extract<WorkReadModel,{state:"ready"}>; memberIds:string[]; taskDetails:TaskDetails[]};
+  | {state:"ready"; scope:WorkScope; model:Extract<WorkReadModel,{state:"ready"}>; memberIds:string[]; taskDetails:TaskDetails[]; roster:WorkRosterEntry[]; assignments:WorkSource["assignments"]; days:WorkSource["days"]};
 const unavailable=():ProjectSnapshot=>({state:"unavailable"});
 function check(condition:unknown):asserts condition {if(!condition)throw new Error("Invalid Work project snapshot");}
 function record(x:unknown):Record<string,unknown>{check(x!==null&&typeof x==="object"&&!Array.isArray(x));return x as Record<string,unknown>;}
@@ -15,7 +16,7 @@ function timestamp(x:unknown):string{const s=str(x);check(/T.*(?:Z|[+-]\d{2}:\d{
 function nullableTimestamp(x:unknown):string|null{return x===null?null:timestamp(x);}
 function unique(ids:readonly string[]){check(new Set(ids).size===ids.length);}
 /** Decode only a snapshot from an authenticated server RPC; this is not an authorization boundary.
- * No employee directory or schedule is assumed. Unknown capacity stays unknown.
+ * The directory is minimal and scoped; no employee schedule is assumed. Unknown capacity stays unknown.
  * Do not expose raw snapshot JSON or mount on a route before hosted QA.
  */
 export function decodeProjectSnapshot(raw:unknown,projectId:string,actorId:string,weekStart:string,now:string):ProjectSnapshot{
@@ -27,6 +28,8 @@ export function decodeProjectSnapshot(raw:unknown,projectId:string,actorId:strin
     check(projects.length===1&&projects[0].id===projectId);
     const memberIds=arr(s.memberIds).map(uuid);unique(memberIds);
     if(s.mode==="employee")check(memberIds.length===1&&memberIds[0]===actorId);
+    const roster=arr(s.roster).map(x=>{const p=record(x);check(typeof p.assignable==="boolean");return {employeeId:uuid(p.employee_id),label:str(p.label),assignable:p.assignable};});
+    unique(roster.map(p=>p.employeeId));
     const taskDetails=arr(s.tasks).map(x=>{
       const t=record(x),status=str(t.status);check(workStatuses.includes(status as WorkStatus)&&typeof t.self_editable==="boolean");
       const start=nullableTimestamp(t.start_at),due=nullableTimestamp(t.due_at);
@@ -38,15 +41,18 @@ export function decodeProjectSnapshot(raw:unknown,projectId:string,actorId:strin
     const assignments=arr(s.assignments).map(x=>{const a=record(x);return {task_id:uuid(a.task_id),employee_id:uuid(a.employee_id),allocation_minutes:num(a.allocation_minutes)};});
     const days=arr(s.days).map(x=>{const d=record(x);return {task_id:uuid(d.task_id),employee_id:uuid(d.employee_id),work_date:str(d.work_date),planned_minutes:num(d.planned_minutes)};});
     const reported=arr(s.reported).map(x=>{const d=record(x);return {task_id:uuid(d.task_id),employee_id:uuid(d.employee_id),work_date:str(d.work_date),reported_minutes:num(d.reported_minutes)};});
-    check(taskDetails.length+assignments.length+days.length+reported.length+memberIds.length<=20000);
+    check(taskDetails.length+assignments.length+days.length+reported.length+memberIds.length+roster.length<=20000);
     const members=new Set(memberIds);
     // Current assignment FK requires project membership. Historical reported hours may outlive membership.
     check(assignments.every(a=>members.has(a.employee_id)));
     const peopleIds=s.mode==="employee"?[actorId]:[...new Set([...memberIds,...reported.map(d=>d.employee_id)])];
+    const rosterIds=new Set(roster.map(p=>p.employeeId));
+    check(rosterIds.size===peopleIds.length&&peopleIds.every(id=>rosterIds.has(id)));
+    check(roster.every(p=>!p.assignable||(s.mode==="manager"&&members.has(p.employeeId))));
     const scope:WorkScope={mode:s.mode,actorId,projectIds:[projectId]};
     const model=buildWorkReadModel(weekStart,now,scope,peopleIds.map(employeeId=>({employeeId,capacity:[]})),
       {complete:true,projects,tasks:taskDetails,assignments,days,reported});
     check(model.state==="ready");
-    return {state:"ready",scope,model,memberIds,taskDetails};
+    return {state:"ready",scope,model,memberIds,taskDetails,roster,assignments,days};
   }catch{return unavailable();}
 }
