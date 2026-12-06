@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'db/people-work/**'
+      - 'app/(app)/work/**'
       - 'tests/people-work/local-auth-*.cjs'
       - 'components/work/**'
       - 'tests/fixtures/work-browser/layout.tsx'
@@ -19,6 +20,7 @@ on:
     branches: [feat/people-work-traffic-board]
     paths:
       - 'db/people-work/**'
+      - 'app/(app)/work/**'
       - 'tests/people-work/local-auth-*.cjs'
       - 'components/work/**'
       - 'tests/fixtures/work-browser/layout.tsx'
@@ -69,11 +71,12 @@ jobs:
           fi
           supabase status -o json > "$fixture/local.json" 2> /dev/null
           cd "$root"
-          # Copy only the isolated harness and source libraries, never a live route or .env.
+          # Copy the gated Work route source and isolated harness, never .env or the People shell.
           app="$fixture/next-app"
-          mkdir -p "$app/app/api/work-qa" "$app/components"
+          mkdir -p "$app/app/api/work-qa" "$app/app/work" "$app/components"
           cp -R components/work "$app/components/"
-          cp tests/fixtures/work-auth/page.tsx tests/fixtures/work-browser/layout.tsx "$app/app/"
+          cp 'app/(app)/work/page.tsx' "$app/app/work/page.tsx"
+          cp tests/fixtures/work-browser/layout.tsx "$app/app/"
           cp app/globals.css "$app/app/"
           cp tailwind.config.ts postcss.config.mjs "$app/"
           cp -R lib "$app/"
