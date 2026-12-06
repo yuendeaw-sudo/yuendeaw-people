@@ -188,6 +188,9 @@ jobs:
           console.log(JSON.stringify({disposableOverrides:proposed},null,2));
           NODE
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          # Existing nested Next lock entry survived the scoped override in the prior run.
+          # Re-resolve PostCSS only, in the disposable candidate, before assessing it.
+          npm update postcss --package-lock-only --ignore-scripts --no-audit --no-fund
           sha256sum package.json package-lock.json
           node <<'NODE'
           const fs=require('node:fs');
@@ -210,6 +213,13 @@ jobs:
           NODE
           done
           npm ci --ignore-scripts --no-audit --no-fund
+          node <<'NODE'
+          const {createRequire}=require('node:module');
+          const fromNext=createRequire(require.resolve('next/package.json'));
+          const resolved=fromNext.resolve('postcss/package.json');
+          const version=fromNext('postcss/package.json').version;
+          console.log(JSON.stringify({nextPostcssInstalled:version,relativePath:require('node:path').relative(process.cwd(),resolved)}));
+          NODE
           npm run test:traffic
           npx eslint 'app/(app)/traffic-board/page.tsx' components/work/WeekNavigator.tsx components/work/WorkloadMatrix.tsx components/work/TrafficBoardView.tsx lib/traffic-week.ts lib/traffic-workload.ts lib/work-read-model.ts lib/work-capacity.ts components/work/WorkTaskOverview.tsx lib/work-commands.ts lib/work-session-command.ts lib/work-command-server.ts lib/work-project-snapshot.ts lib/work-project-read-server.ts components/work/WorkCommandForm.tsx lib/work-form-options.ts lib/work-workspace.ts components/work/WorkWeeklyGrid.tsx components/work/WorkProjectWorkspace.tsx lib/work-capacity-snapshot.ts lib/work-directory.ts lib/work-navigation.ts components/work/WorkWorkspaceNavigation.tsx
           npx tsc --noEmit
