@@ -54,7 +54,7 @@ jobs:
         run: npx tsc --noEmit
   dependency-inventory:
     # Inventory only: a successful job means the registry responded, not that release is safe.
-    # No dependency updates, production credentials, or audit fix.
+    # No updates to tracked dependencies or production credentials.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -95,3 +95,50 @@ jobs:
           console.log('Inventory only; manual impact review and release security gate remain required.');
           NODE
           done
+      - name: Preview compatible remediation in disposable copy (not a release gate)
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          candidate="$(mktemp -d "$RUNNER_TEMP/work-dependency-candidate.XXXXXX")"
+          trap 'rm -rf "$candidate"' EXIT
+          cp package.json package-lock.json "$candidate/"
+          cd "$candidate"
+          fix_result=0
+          npm audit fix --package-lock-only --ignore-scripts --no-fund --json > "$candidate/fix.json" || fix_result=$?
+          node - "$candidate/fix.json" "$fix_result" <<'NODE'
+          const fs=require('node:fs');
+          const report=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          if(report.error || ![0,1].includes(Number(process.argv[3]))){
+            console.error('Compatible candidate unavailable; release security remains unverified');
+            process.exit(1);
+          }
+          NODE
+          for scope in runtime all; do
+            result=0
+            if [ "$scope" = runtime ]; then
+              npm audit --omit=dev --json > "$candidate/$scope.json" || result=$?
+            else
+              npm audit --json > "$candidate/$scope.json" || result=$?
+            fi
+            node - "$candidate/$scope.json" "$scope" "$result" <<'NODE'
+          const fs=require('node:fs');
+          const [path,scope,result]=process.argv.slice(2);
+          const audit=JSON.parse(fs.readFileSync(path,'utf8'));
+          if(audit.error || !audit.metadata?.vulnerabilities || !audit.vulnerabilities ||
+             ![0,1].includes(Number(result))) process.exit(1);
+          console.log(JSON.stringify({candidate:scope,counts:audit.metadata.vulnerabilities,
+            residual:Object.entries(audit.vulnerabilities).map(([name,v])=>({name,severity:v.severity,direct:v.isDirect}))},null,2));
+          NODE
+          done
+          node - "$root/package-lock.json" "$candidate/package-lock.json" <<'NODE'
+          const fs=require('node:fs');
+          const [before,after]=process.argv.slice(2).map(p=>JSON.parse(fs.readFileSync(p,'utf8')).packages);
+          const changes=[...new Set([...Object.keys(before),...Object.keys(after)])].sort()
+            .filter(p=>before[p]?.version!==after[p]?.version)
+            .map(p=>({path:p,before:before[p]?.version??null,after:after[p]?.version??null}));
+          console.log(JSON.stringify({candidateVersionChanges:changes},null,2));
+          console.log('Disposable resolution only; not installed or tested, not release clearance.');
+          NODE
+          cd "$root"
+          git diff --exit-code -- package.json package-lock.json
