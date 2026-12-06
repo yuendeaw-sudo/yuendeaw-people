@@ -18,12 +18,24 @@ export function acceptWorkNavigationWorkspace(nav:WorkNavigation,workspace:WorkW
  return workspace;
 }
 
+export type WorkNavigationState={directory:WorkDirectory;navigation:WorkNavigation;initial:WorkWorkspace};
+
+/** A refresh must reauthorize the entire project directory, not only the open workspace. */
+export function acceptWorkNavigationRefresh(expected:WorkNavigation,next:WorkNavigationState):WorkNavigationState|null{
+  if(expected.state!=="ready"||!next||next.directory.state!=="ready"||next.navigation.state!=="ready")return null;
+  const nav=next.navigation,directory=next.directory;
+  if(directory.actorId!==expected.actorId||nav.actorId!==expected.actorId||nav.project.id!==expected.project.id||nav.project.mode!==expected.project.mode||nav.week!==expected.week)return null;
+  const selected=directory.projects.find(p=>p.id===nav.project.id&&p.mode===nav.project.mode);
+  if(!selected||acceptWorkNavigationWorkspace(nav,next.initial).state!=="ready")return null;
+  return next;
+}
+
 /** Only a freshly resolved directory may determine the requested workspace. */
 export async function loadWorkNavigationState(
   loadDirectory:()=>Promise<WorkDirectory>,
   loadWorkspace:(projectId:string,week:string)=>Promise<WorkWorkspace>,
   project:unknown,week:unknown,now=new Date()
-):Promise<{directory:WorkDirectory;navigation:WorkNavigation;initial:WorkWorkspace}>{
+):Promise<WorkNavigationState>{
   const unavailable:WorkWorkspace={state:"unavailable"};
   try{
     const directory=await loadDirectory();

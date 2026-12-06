@@ -1,13 +1,14 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { WorkProjectWorkspace } from "./WorkProjectWorkspace";
-import { acceptWorkNavigationWorkspace, workNavigationHref, type WorkNavigation } from "@/lib/work-navigation";
+import { acceptWorkNavigationWorkspace, acceptWorkNavigationRefresh, workNavigationHref, type WorkNavigation, type WorkNavigationState } from "@/lib/work-navigation";
 import type { WorkDirectory } from "@/lib/work-directory";
 import type { WorkWorkspace } from "@/lib/work-workspace";
 import type { WorkOperation, WorkCommandResult } from "@/lib/work-commands";
-type Props={directory:WorkDirectory;navigation:WorkNavigation;initial:WorkWorkspace;submit:(op:WorkOperation,input:Record<string,unknown>)=>Promise<WorkCommandResult>;reload:()=>Promise<WorkWorkspace>};
+type Props={directory:WorkDirectory;navigation:WorkNavigation;initial:WorkWorkspace;submit:(op:WorkOperation,input:Record<string,unknown>)=>Promise<WorkCommandResult>;reload:()=>Promise<WorkNavigationState>};
 /** Unmounted shell; callbacks must independently reauthorize. Native GET navigation clears prior workspace. */
-export function WorkWorkspaceNavigation({directory,navigation:nav,initial,submit,reload}:Props){
+export function WorkWorkspaceNavigation({directory:initialDirectory,navigation:nav,initial,submit,reload}:Props){
+ const [directory,setDirectory]=useState(initialDirectory);
  const [locked,setLocked]=useState(false);
  const [invalidated,setInvalidated]=useState(false);
  const lock=useRef(false);
@@ -40,10 +41,11 @@ export function WorkWorkspaceNavigation({directory,navigation:nav,initial,submit
     return submit(op,input);
   }} reload={async()=>{
     try{
-      const next=acceptWorkNavigationWorkspace(nav,await reload());
-      if(next.state!=="ready")setInvalidated(true);
-      return next;
-    }catch{setInvalidated(true);return {state:"unavailable"};}
+      const next=acceptWorkNavigationRefresh(nav,await reload());
+      if(!next){setDirectory({state:"unavailable"});setInvalidated(true);return {state:"unavailable"};}
+      setDirectory(next.directory);
+      return next.initial;
+    }catch{setDirectory({state:"unavailable"});setInvalidated(true);return {state:"unavailable"};}
     finally{updateLock(false);}
   }}/>
  </section>;

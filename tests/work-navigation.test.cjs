@@ -30,3 +30,23 @@ test("navigation boundary clears directory on mismatched or denied workspace",as
   assert.equal(result.directory.state,"unavailable");assert.equal(result.navigation.state,"unavailable");assert.equal(result.initial.state,"unavailable");
  }
 });
+
+test("refresh uses fresh authorized directory and rejects stale scope or missing selection",()=>{
+ const n=resolve(directory,p.id,undefined,now);
+ const w={state:"ready",actorId:id(8),projectId:p.id,weekStart:n.week,model:{mode:"manager"}};
+ const fresh={...directory,projects:[p]};
+ const next={directory:fresh,navigation:n,initial:w};
+ assert.equal(navLib.acceptWorkNavigationRefresh(n,next),next);
+ assert.equal(navLib.acceptWorkNavigationRefresh(n,next).directory.projects.length,1);
+ for(const candidate of [
+  {...next,directory:{state:"unavailable"}},
+  {...next,directory:{...fresh,actorId:id(9)}},
+  {...next,directory:{...fresh,projects:[q]}},
+  {...next,directory:{...fresh,projects:[{...p,mode:"employee"}]}},
+  {...next,navigation:{...n,actorId:id(9)}},
+  {...next,navigation:{...n,week:n.next}},
+  {...next,navigation:{...n,project:q}},
+  {...next,initial:{...w,actorId:id(9)}},
+  {...next,initial:{state:"unavailable"}}
+ ]) assert.equal(navLib.acceptWorkNavigationRefresh(n,candidate),null);
+});

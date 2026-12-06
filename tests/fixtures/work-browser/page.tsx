@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from "react";
 import {WorkWorkspaceNavigation} from "@/components/work/WorkWorkspaceNavigation";
 import {decodeProjectSnapshot} from "@/lib/work-project-snapshot";
 import {buildWorkWorkspace,type WorkWorkspace} from "@/lib/work-workspace";
-import {resolveWorkNavigation} from "@/lib/work-navigation";
+import {resolveWorkNavigation,type WorkNavigationState} from "@/lib/work-navigation";
 import type {WorkDirectory} from "@/lib/work-directory";
 import {buildWorkRpc,nextWorkStatuses,type WorkOperation,type WorkCommandResult} from "@/lib/work-commands";
 
@@ -24,7 +24,7 @@ export default function FixturePage(){
  if(query===null)return <p>Loading fixture…</p>;
  const params=new URLSearchParams(query),mode=params.get("mode")==="employee"?"employee":"manager";
  const actor=mode==="manager"?manager:employee;
- const directory:WorkDirectory={state:"ready",actorId:actor,projects:[{id:project,name:"Fixture only project",mode}]};
+ const directory:WorkDirectory={state:"ready",actorId:actor,projects:[{id:project,name:"Fixture only project",mode},...(params.get("revoke")==="1"?[{id:id(5),name:"Fixture revoked project",mode}]:[])]};
  const nav=resolveWorkNavigation(directory,params.get("project")??undefined,params.get("week")??undefined,new Date(now));
  if(nav.state!=="ready")return <p>Fixture navigation invalid</p>;
  const week=nav.week;
@@ -90,9 +90,10 @@ export default function FixturePage(){
   }else return fail;
   return {ok:true};
  }
- async function reload():Promise<WorkWorkspace>{
-  if(params.get("deny")==="1")return {state:"unavailable"};
-  return getWorkspace();
+ async function reload():Promise<WorkNavigationState>{
+  if(params.get("deny")==="1")return {directory:{state:"unavailable"},navigation:{state:"unavailable"},initial:{state:"unavailable"}};
+  const fresh:WorkDirectory={state:"ready",actorId:actor,projects:[{id:project,name:"Fixture only project",mode}]};
+  return {directory:fresh,navigation:resolveWorkNavigation(fresh,project,week,new Date(now)),initial:getWorkspace()};
  }
  return <main className="mx-auto max-w-6xl p-4" data-fixture-ready="true"><p>Browser QA fixture — synthetic only</p><WorkWorkspaceNavigation directory={directory} navigation={nav} initial={getWorkspace()} submit={submit} reload={reload}/></main>;
 }

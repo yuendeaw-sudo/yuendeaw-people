@@ -129,6 +129,23 @@ async function ready(page){
    await page.close();
    console.log("Synthetic browser manager flow passed at "+width+"px");
   }
+  for(const width of [1280,390]){
+   const revoked=await browser.newPage({viewport:{width,height:900}});
+   const errors=[];revoked.on("pageerror",e=>errors.push(String(e)));
+   await revoked.goto(url+"?revoke=1");await ready(revoked);
+   const choices=revoked.getByLabel("โปรเจกต์",{exact:true});
+   assert.equal(await choices.getByRole("option",{name:"Fixture revoked project"}).count(),1);
+   await revoked.getByLabel("สถานะงาน",{exact:true}).selectOption("backlog");
+   await fillCreate(revoked,"Fixture scope refresh");
+   await revoked.getByRole("button",{name:"โหลดข้อมูลล่าสุด",exact:true}).click();
+   await revoked.getByRole("region",{name:"รายการงาน"}).getByText("Fixture scope refresh",{exact:false}).waitFor();
+   assert.equal(await choices.getByRole("option",{name:"Fixture revoked project"}).count(),0);
+   assert.equal(await choices.getByRole("option",{name:"Fixture only project"}).count(),1);
+   assert.equal(await revoked.getByLabel("สถานะงาน",{exact:true}).inputValue(),"backlog");
+   assert.deepEqual(errors,[]);
+   await revoked.close();
+   console.log("Synthetic browser refreshed directory removes revoked project at "+width+"px");
+  }
   const denied=await browser.newPage();
   await denied.goto(url+"?deny=1");await ready(denied);await fillCreate(denied,"Fixture denied");
   await denied.getByRole("button",{name:"โหลดข้อมูลล่าสุด",exact:true}).click();
@@ -174,7 +191,7 @@ async function ready(page){
   await statusIs(own,"Fixture task","ส่งตรวจ");
   await own.locator("select").filter({has:own.getByRole("option",{name:"เปลี่ยนสถานะ",exact:true})}).selectOption("status");
   assert.equal(await own.locator("form [name=task] option").filter({hasText:"Fixture task"}).count(),0);
-  console.log("Synthetic browser employee review and restricted status passed at 390px");
+  console.log("Synthetic browser employee review and restricted status passed at "+width+"px");
   assert.deepEqual(errors,[]);
   await own.close();
   }
