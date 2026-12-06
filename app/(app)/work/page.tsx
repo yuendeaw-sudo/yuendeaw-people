@@ -12,6 +12,12 @@ export default async function Page({searchParams}:{searchParams:Promise<{project
   const params=await searchParams;
   const state=await loadSessionWorkNavigation(params.project,params.week);
   const nav=state.navigation;
+  // A valid actor with no projects is not an authentication failure. Do not
+  // serialize any directory or bind write actions until the workspace is ready.
+  if(nav.state==="empty")
+    return <section className="space-y-2 p-3 sm:p-6"><h1 className="text-xl font-semibold">งานของฉัน</h1><p role="status">ยังไม่มีโปรเจกต์ในขอบเขตสิทธิ์ของคุณ</p></section>;
+  if(nav.state==="invalid")
+    return <section className="space-y-2 p-3 sm:p-6"><p role="alert">ไม่สามารถยืนยันสิทธิ์ของโปรเจกต์ได้</p><a href="/work" className="underline">กลับไปยังโปรเจกต์ที่มีสิทธิ์</a></section>;
   if(nav.state!=="ready"||state.initial.state!=="ready")
     return <p role="alert">ไม่สามารถยืนยันสิทธิ์ของโปรเจกต์ได้</p>;
   const scope={actorId:nav.actorId,projectId:nav.project.id,mode:nav.project.mode};
@@ -26,5 +32,5 @@ export default async function Page({searchParams}:{searchParams:Promise<{project
     if(!enabled())return {directory:{state:"unavailable" as const},navigation:{state:"unavailable" as const},initial:{state:"unavailable" as const}};
     return loadSessionWorkNavigation(scope.projectId,week);
   }
-  return <main className="mx-auto max-w-7xl p-3 sm:p-6"><WorkWorkspaceNavigation {...state} submit={submit} reload={reload}/></main>;
+  return <section className="mx-auto max-w-7xl p-3 sm:p-6"><WorkWorkspaceNavigation {...state} submit={submit} reload={reload}/></section>;
 }
