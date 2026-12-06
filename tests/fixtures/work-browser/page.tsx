@@ -5,7 +5,7 @@ import {decodeProjectSnapshot} from "@/lib/work-project-snapshot";
 import {buildWorkWorkspace,type WorkWorkspace} from "@/lib/work-workspace";
 import {resolveWorkNavigation} from "@/lib/work-navigation";
 import type {WorkDirectory} from "@/lib/work-directory";
-import type {WorkOperation,WorkCommandResult} from "@/lib/work-commands";
+import {buildWorkRpc,type WorkOperation,type WorkCommandResult} from "@/lib/work-commands";
 
 // Synthetic, disposable fixture. No Supabase, no network calls, no employee data.
 const id=(n:number)=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
@@ -17,6 +17,9 @@ export default function FixturePage(){
  const [query,setQuery]=useState<string|null>(null);
  const tasks=useRef([base]);
  const assignments=useRef([{task_id:task,employee_id:employee,allocation_minutes:180}]);
+ const days=useRef<{task_id:string;employee_id:string;work_date:string;planned_minutes:number}[]>([]);
+ const reported=useRef<{task_id:string;employee_id:string;work_date:string;reported_minutes:number}[]>([]);
+ const initialized=useRef(false);
  useEffect(()=>setQuery(window.location.search),[]);
  if(query===null)return <p>Loading fixture…</p>;
  const params=new URLSearchParams(query),mode=params.get("mode")==="employee"?"employee":"manager";
@@ -25,18 +28,52 @@ export default function FixturePage(){
  const nav=resolveWorkNavigation(directory,params.get("project")??undefined,params.get("week")??undefined,new Date(now));
  if(nav.state!=="ready")return <p>Fixture navigation invalid</p>;
  const week=nav.week;
+ if(!initialized.current){days.current=[{task_id:task,employee_id:employee,work_date:week,planned_minutes:120}];initialized.current=true;}
  const roster=mode==="manager"?[{employee_id:manager,label:"Fixture A",assignable:true},{employee_id:employee,label:"Fixture B",assignable:true}]:[{employee_id:employee,label:"Fixture B",assignable:false}];
  const getWorkspace=():WorkWorkspace=>{
-  const raw={complete:true,actorId:actor,mode,projects:[{id:project,name:"Fixture only project"}],tasks:tasks.current,memberIds:roster.map(r=>r.employee_id),roster,assignments:assignments.current,days:[{task_id:task,employee_id:employee,work_date:week,planned_minutes:120}],reported:[]};
+  const raw={complete:true,actorId:actor,mode,projects:[{id:project,name:"Fixture only project"}],tasks:tasks.current,memberIds:roster.map(r=>r.employee_id),roster,assignments:assignments.current,days:days.current,reported:reported.current};
   return buildWorkWorkspace(decodeProjectSnapshot(raw,project,actor,week,now),week,now,null);
  };
  async function submit(op:WorkOperation,input:Record<string,unknown>):Promise<WorkCommandResult>{
   await pause();
-  if(op!=="create"||typeof input.title!=="string")return {ok:false,message:"Fixture only"};
-  const minutes=Number(input.minutes),created=id(10+tasks.current.length);
-  if(!Number.isSafeInteger(minutes)||minutes<1||minutes>100800)return {ok:false,message:"Fixture only"};
-  tasks.current=[...tasks.current,{...base,id:created,title:input.title,estimate_minutes:minutes,status:"backlog",created_by:actor,self_editable:mode==="employee"}];
-  if(mode==="employee")assignments.current=[...assignments.current,{task_id:created,employee_id:actor,allocation_minutes:minutes}];
+  const fail={ok:false as const,message:"Fixture only"};
+  try{buildWorkRpc(mode,op,input);}catch{return fail;}
+  const minutes=Number(input.minutes);
+  if(op==="create"){
+   if(input.project!==project||typeof input.title!=="string")return fail;
+   const created=id(10+tasks.current.length);
+   tasks.current=[...tasks.current,{...base,id:created,title:input.title,estimate_minutes:minutes,status:"backlog",created_by:actor,self_editable:mode==="employee"}];
+   if(mode==="employee")assignments.current=[...assignments.current,{task_id:created,employee_id:actor,allocation_minutes:minutes}];
+   return {ok:true};
+  }
+  const workspace=getWorkspace();
+  if(workspace.state!=="ready")return fail;
+  const selected=workspace.form.tasks.find(t=>t.id===input.task);
+  if(!selected||!selected.allowed.includes(op))return fail;
+  const taskId=selected.id;
+  if(op==="editOwn"){
+   if(typeof input.title!=="string"||input.start||input.due)return fail;
+   tasks.current=tasks.current.map(t=>t.id===taskId?{...t,title:String(input.title),estimate_minutes:minutes}:t);
+   assignments.current=assignments.current.map(a=>a.task_id===taskId&&a.employee_id===actor?{...a,allocation_minutes:minutes}:a);
+  }else if(op==="assign"){
+   const person=selected.employees.assign.find(p=>p.id===input.employee);
+   if(!person)return fail;
+   if(days.current.filter(d=>d.task_id===taskId&&d.employee_id===person.id).reduce((sum,d)=>sum+d.planned_minutes,0)>minutes)return fail;
+   assignments.current=[...assignments.current.filter(a=>!(a.task_id===taskId&&a.employee_id===person.id)),{task_id:taskId,employee_id:person.id,allocation_minutes:minutes}];
+   tasks.current=tasks.current.map(t=>t.id===taskId?{...t,self_editable:false}:t);
+  }else if(op==="plan"){
+   const person=selected.employees.plan.find(p=>p.id===input.employee),date=String(input.date);
+   if(!person)return fail;
+   const other=days.current.filter(d=>!(d.task_id===taskId&&d.employee_id===person.id&&d.work_date===date));
+   if(other.filter(d=>d.task_id===taskId&&d.employee_id===person.id).reduce((sum,d)=>sum+d.planned_minutes,0)+minutes>(person.allocationMinutes??0))return fail;
+   days.current=minutes===0?other:[...other,{task_id:taskId,employee_id:person.id,work_date:date,planned_minutes:minutes}];
+  }else if(op==="report"){
+   const date=String(input.date);
+   if(date>workspace.form.today)return fail;
+   const other=reported.current.filter(d=>!(d.task_id===taskId&&d.employee_id===actor&&d.work_date===date));
+   if(other.filter(d=>d.employee_id===actor&&d.work_date===date).reduce((sum,d)=>sum+d.reported_minutes,0)+minutes>1440)return fail;
+   reported.current=minutes===0?other:[...other,{task_id:taskId,employee_id:actor,work_date:date,reported_minutes:minutes}];
+  }else return fail;
   return {ok:true};
  }
  async function reload():Promise<WorkWorkspace>{
