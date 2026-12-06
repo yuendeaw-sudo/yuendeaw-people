@@ -8,6 +8,21 @@ async function fillCreate(page,title){
  await form.locator('[name=minutes]').fill("120");
  await form.getByRole("button",{name:"สร้างงาน",exact:true}).click();
 }
+async function command(page,op,label,task,fields={}){
+ const operation=page.locator("select").filter({has:page.getByRole("option",{name:label,exact:true})});
+ await operation.selectOption(op);
+ const form=page.locator("form").filter({has:page.getByRole("button",{name:label,exact:true})});
+ await form.locator("[name=task]").selectOption({label:task});
+ for(const [name,value] of Object.entries(fields)){
+  const field=form.locator("[name="+name+"]");
+  if(name==="employee"||name==="status")await field.selectOption({label:value});
+  else await field.fill(value);
+ }
+ await form.getByRole("button",{name:label,exact:true}).click();
+ await page.getByText("บันทึกสำเร็จ กรุณาตรวจสอบข้อมูลล่าสุด",{exact:true}).waitFor();
+ await page.getByRole("button",{name:"โหลดข้อมูลล่าสุด",exact:true}).click();
+ await page.getByRole("button",{name:"สร้างงาน",exact:true}).waitFor();
+}
 async function ready(page){
  await page.locator('[data-fixture-ready=true]').waitFor();
  await page.getByRole("heading",{name:"ตารางงานรายสัปดาห์"}).waitFor();
@@ -33,6 +48,23 @@ async function ready(page){
    await page.waitForFunction(()=>Array.from(document.querySelectorAll("button")).some(b=>b.textContent==="เปิดโปรเจกต์"&&!b.disabled));
    assert.equal(await status.inputValue(),"backlog");
    await page.getByRole("region",{name:"รายการงาน"}).getByText("Fixture created "+width,{exact:false}).waitFor();
+   const name="Fixture created "+width;
+   const queue=page.getByRole("region",{name:"คิวงานรอมอบหมาย"});
+   await queue.getByText(name,{exact:false}).waitFor();
+   await command(page,"assign","มอบหมายงาน",name,{employee:"Fixture A",minutes:"120"});
+   await queue.getByText("ไม่มีงานรอมอบหมายตรงกับตัวกรอง",{exact:true}).waitFor();
+   await command(page,"plan","จัดสรรเวลารายวัน",name,{employee:"Fixture A",date:"2026-12-07",minutes:"90"});
+   const card=page.getByRole("region",{name:"รายการงาน"}).locator("details").filter({hasText:name});
+   await card.locator("summary").click();
+   assert.equal(await card.locator("dd").nth(3).innerText(),"1.5 ชม.");
+   assert.equal(await card.locator("dd").nth(5).innerText(),"1 คน");
+   if(width>=1024)await page.locator("table").getByText(name,{exact:true}).waitFor();
+   else{
+    const row=page.locator("article").filter({hasText:"Fixture A"});
+    await row.locator("summary").first().click();
+    await row.getByText(name,{exact:true}).waitFor();
+   }
+   console.log("Synthetic browser PM assign and daily plan passed at "+width+"px");
    await page.getByRole("link",{name:"สัปดาห์ถัดไป"}).click();
    await page.waitForURL(/week=2026-12-14/);
    await ready(page);
@@ -60,6 +92,20 @@ async function ready(page){
   await ownForm.locator("[name=task]").selectOption({label:"Fixture employee created"});
   assert.equal(await ownForm.locator("[name=minutes]").inputValue(),"120");
   assert.equal(await own.getByRole("option",{name:"มอบหมายงาน"}).count(),0);
+  await ownForm.locator("[name=title]").fill("Fixture employee edited");
+  await ownForm.locator("[name=minutes]").fill("150");
+  await ownForm.getByRole("button",{name:"แก้ไขงานของตัวเอง",exact:true}).click();
+  await own.getByText("บันทึกสำเร็จ กรุณาตรวจสอบข้อมูลล่าสุด",{exact:true}).waitFor();
+  await own.getByRole("button",{name:"โหลดข้อมูลล่าสุด",exact:true}).click();
+  const edited=own.getByRole("region",{name:"รายการงาน"}).locator("details").filter({hasText:"Fixture employee edited"});
+  await edited.locator("summary").click();
+  assert.equal(await edited.locator("dd").nth(2).innerText(),"2.5 ชม.");
+  await command(own,"report","บันทึกเวลาทำงาน","Fixture task",{date:"2026-12-07",minutes:"75"});
+  const reported=own.getByRole("region",{name:"รายการงาน"}).locator("details").filter({hasText:"Fixture task"});
+  if(!(await reported.getAttribute("open")!==null))await reported.locator("summary").click();
+  assert.equal(await reported.locator("dd").nth(4).innerText(),"1.25 ชม.");
+  assert.equal(await own.getByRole("option",{name:"มอบหมายงาน"}).count(),0);
+  console.log("Synthetic browser employee edit and report passed at 390px");
   await own.close();
   console.log("Synthetic browser denied refresh and employee scope passed");
  }finally{await browser.close();}
