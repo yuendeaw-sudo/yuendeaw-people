@@ -5,12 +5,20 @@ on:
     paths:
       - 'db/people-work/**'
       - 'tests/people-work/local-auth-api.cjs'
+      - 'tests/fixtures/work-auth/**'
+      - 'lib/work-*.ts'
+      - 'lib/supabase/server.ts'
+      - 'lib/company-calendar.ts'
       - '.github/workflows/traffic-board-local-auth-qa.yml'
   push:
     branches: [feat/people-work-traffic-board]
     paths:
       - 'db/people-work/**'
       - 'tests/people-work/local-auth-api.cjs'
+      - 'tests/fixtures/work-auth/**'
+      - 'lib/work-*.ts'
+      - 'lib/supabase/server.ts'
+      - 'lib/company-calendar.ts'
       - '.github/workflows/traffic-board-local-auth-qa.yml'
 permissions:
   contents: read
@@ -48,5 +56,12 @@ jobs:
           fi
           supabase status -o json > "$fixture/local.json" 2> /dev/null
           cd "$root"
-          node tests/people-work/local-auth-api.cjs "$fixture/local.json"
+          # Copy only the isolated harness and source libraries, never a live route or .env.
+          app="$fixture/next-app"
+          mkdir -p "$app/app/api/work-qa"
+          cp -R lib "$app/"
+          cp package.json package-lock.json tsconfig.json "$app/"
+          cp tests/fixtures/work-auth/route.ts "$app/app/api/work-qa/route.ts"
+          ln -s "$root/node_modules" "$app/node_modules"
+          node tests/people-work/local-auth-api.cjs "$fixture/local.json" "$app"
           cd "$fixture"
