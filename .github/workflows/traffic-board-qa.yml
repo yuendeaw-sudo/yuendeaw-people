@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'app/(app)/traffic-board/**'
+      - 'app/(app)/work/**'
+      - 'lib/work-preview-gate.ts'
       - 'components/work/**'
       - 'lib/traffic-week.ts'
       - 'lib/traffic-workload.ts'
@@ -48,7 +50,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Lint Traffic Board files
-        run: npx eslint 'app/(app)/traffic-board/page.tsx' components/work/WeekNavigator.tsx components/work/WorkloadMatrix.tsx components/work/TrafficBoardView.tsx lib/traffic-week.ts lib/traffic-workload.ts lib/work-read-model.ts lib/work-capacity.ts components/work/WorkTaskOverview.tsx lib/work-commands.ts lib/work-session-command.ts lib/work-command-server.ts lib/work-project-snapshot.ts lib/work-project-read-server.ts components/work/WorkCommandForm.tsx lib/work-form-options.ts lib/work-workspace.ts components/work/WorkWeeklyGrid.tsx components/work/WorkProjectWorkspace.tsx lib/work-capacity-snapshot.ts lib/work-directory.ts lib/work-navigation.ts components/work/WorkWorkspaceNavigation.tsx
+        run: npx eslint 'app/(app)/traffic-board/page.tsx' 'app/(app)/work/page.tsx' lib/work-preview-gate.ts components/work/WeekNavigator.tsx components/work/WorkloadMatrix.tsx components/work/TrafficBoardView.tsx lib/traffic-week.ts lib/traffic-workload.ts lib/work-read-model.ts lib/work-capacity.ts components/work/WorkTaskOverview.tsx lib/work-commands.ts lib/work-session-command.ts lib/work-command-server.ts lib/work-project-snapshot.ts lib/work-project-read-server.ts components/work/WorkCommandForm.tsx lib/work-form-options.ts lib/work-workspace.ts components/work/WorkWeeklyGrid.tsx components/work/WorkProjectWorkspace.tsx lib/work-capacity-snapshot.ts lib/work-directory.ts lib/work-navigation.ts components/work/WorkWorkspaceNavigation.tsx
       - name: Traffic Board regression tests
         run: npm run test:traffic
       - name: Type check
