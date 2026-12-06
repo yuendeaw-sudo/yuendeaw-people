@@ -11,7 +11,7 @@ import {buildWorkRpc,nextWorkStatuses,type WorkOperation,type WorkCommandResult}
 const id=(n:number)=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const manager=id(1),employee=id(2),project=id(3),task=id(4);
 const now="2026-12-10T12:00:00Z";
-const base={id:task,project_id:project,title:"Fixture task",status:"in_progress",estimate_minutes:180,start_at:null,due_at:null,updated_at:now,created_by:employee,self_editable:false};
+const base={id:task,project_id:project,title:"Fixture task",status:"in_progress",estimate_minutes:180,start_at:null as string|null,due_at:null as string|null,updated_at:now,created_by:employee,self_editable:false};
 const pause=()=>new Promise<void>(resolve=>setTimeout(resolve,900));
 export default function FixturePage(){
  const [query,setQuery]=useState<string|null>(null);
@@ -37,12 +37,14 @@ export default function FixturePage(){
  async function submit(op:WorkOperation,input:Record<string,unknown>):Promise<WorkCommandResult>{
   await pause();
   const fail={ok:false as const,message:"Fixture only"};
-  try{buildWorkRpc(mode,op,input);}catch{return fail;}
+  let rpc:ReturnType<typeof buildWorkRpc>;
+  try{rpc=buildWorkRpc(mode,op,input);}catch{return fail;}
+  const schedule={start_at:rpc.args.p_start as string|null,due_at:rpc.args.p_due as string|null};
   const minutes=Number(input.minutes);
   if(op==="create"){
    if(input.project!==project||typeof input.title!=="string")return fail;
    const created=id(10+tasks.current.length);
-   tasks.current=[...tasks.current,{...base,id:created,title:input.title,estimate_minutes:minutes,status:"backlog",created_by:actor,self_editable:mode==="employee"}];
+   tasks.current=[...tasks.current,{...base,id:created,title:input.title,estimate_minutes:minutes,status:"backlog",...schedule,created_by:actor,self_editable:mode==="employee"}];
    if(mode==="employee")assignments.current=[...assignments.current,{task_id:created,employee_id:actor,allocation_minutes:minutes}];
    return {ok:true};
   }
@@ -56,8 +58,9 @@ export default function FixturePage(){
    if(!nextWorkStatuses(mode,selected.status).includes(status))return fail;
    tasks.current=tasks.current.map(t=>t.id===taskId?{...t,status,updated_at:now,self_editable:t.self_editable&&["backlog","ready"].includes(status)}:t);
   }else if(op==="editOwn"){
-   if(typeof input.title!=="string"||input.start||input.due)return fail;
-   tasks.current=tasks.current.map(t=>t.id===taskId?{...t,title:String(input.title),estimate_minutes:minutes}:t);
+   if(typeof input.title!=="string")return fail;
+   if(days.current.filter(d=>d.task_id===taskId&&d.employee_id===actor).reduce((sum,d)=>sum+d.planned_minutes,0)>minutes)return fail;
+   tasks.current=tasks.current.map(t=>t.id===taskId?{...t,title:String(input.title),estimate_minutes:minutes,...schedule,updated_at:now}:t);
    assignments.current=assignments.current.map(a=>a.task_id===taskId&&a.employee_id===actor?{...a,allocation_minutes:minutes}:a);
   }else if(op==="assign"){
    const person=selected.employees.assign.find(p=>p.id===input.employee);
@@ -65,6 +68,13 @@ export default function FixturePage(){
    if(days.current.filter(d=>d.task_id===taskId&&d.employee_id===person.id).reduce((sum,d)=>sum+d.planned_minutes,0)>minutes)return fail;
    assignments.current=[...assignments.current.filter(a=>!(a.task_id===taskId&&a.employee_id===person.id)),{task_id:taskId,employee_id:person.id,allocation_minutes:minutes}];
    tasks.current=tasks.current.map(t=>t.id===taskId?{...t,self_editable:false}:t);
+  }else if(op==="reschedule"){
+   tasks.current=tasks.current.map(t=>t.id===taskId?{...t,...schedule,updated_at:now,self_editable:false}:t);
+  }else if(op==="unassign"){
+   const person=selected.employees.unassign.find(p=>p.id===input.employee);
+   if(!person||days.current.some(d=>d.task_id===taskId&&d.employee_id===person.id))return fail;
+   assignments.current=assignments.current.filter(a=>!(a.task_id===taskId&&a.employee_id===person.id));
+   tasks.current=tasks.current.map(t=>t.id===taskId?{...t,updated_at:now,self_editable:false}:t);
   }else if(op==="plan"){
    const person=selected.employees.plan.find(p=>p.id===input.employee),date=String(input.date);
    if(!person)return fail;
