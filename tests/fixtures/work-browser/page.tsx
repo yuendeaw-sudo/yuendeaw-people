@@ -4,7 +4,7 @@ import {WorkWorkspaceNavigation} from "@/components/work/WorkWorkspaceNavigation
 import {decodeProjectSnapshot} from "@/lib/work-project-snapshot";
 import {buildWorkWorkspace,type WorkWorkspace} from "@/lib/work-workspace";
 import {resolveWorkNavigation,type WorkNavigationState} from "@/lib/work-navigation";
-import type {WorkDirectory} from "@/lib/work-directory";
+import type {WorkDirectory,WorkProjectChoice} from "@/lib/work-directory";
 import {buildWorkRpc,nextWorkStatuses,type WorkOperation,type WorkCommandResult} from "@/lib/work-commands";
 
 // Synthetic, disposable fixture. No Supabase, no network calls, no employee data.
@@ -24,7 +24,9 @@ export default function FixturePage(){
  if(query===null)return <p>Loading fixture…</p>;
  const params=new URLSearchParams(query),mode=params.get("mode")==="employee"?"employee":"manager";
  const actor=mode==="manager"?manager:employee;
- const directory:WorkDirectory={state:"ready",actorId:actor,projects:[{id:project,name:"Fixture only project",mode},...(params.get("revoke")==="1"?[{id:id(5),name:"Fixture revoked project",mode}]:[])]};
+ const projects:WorkProjectChoice[]=[{id:project,name:"Fixture only project",mode}];
+ if(params.get("revoke")==="1")projects.push({id:id(5),name:"Fixture revoked project",mode});
+ const directory:WorkDirectory={state:"ready",actorId:actor,projects};
  const nav=resolveWorkNavigation(directory,params.get("project")??undefined,params.get("week")??undefined,new Date(now));
  if(nav.state!=="ready")return <p>Fixture navigation invalid</p>;
  const week=nav.week;
