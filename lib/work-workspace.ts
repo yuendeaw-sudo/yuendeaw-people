@@ -6,7 +6,7 @@ import type { ProjectSnapshot } from "./work-project-snapshot";
 type TaskBlock={id:string;title:string;status:WorkStatus;minutes:number};
 export type WorkspaceDay={date:string;availableMinutes:number|null;plannedMinutes:number|null;reportedMinutes:number;overloaded:boolean|null;blocks:TaskBlock[]};
 export type WorkspaceRow={employeeId:string;label:string;availableMinutes:number|null;plannedMinutes:number|null;reportedMinutes:number;unplannedMinutes:number|null;overloaded:boolean|null;days:WorkspaceDay[]};
-export type WorkWorkspace={state:"unavailable"}|{state:"ready";projectId:string;weekStart:string;model:Extract<WorkReadModel,{state:"ready"}>;form:WorkFormOptions;rows:WorkspaceRow[];taskPeople:Record<string,string[]>};
+export type WorkWorkspace={state:"unavailable"}|{state:"ready";actorId:string;projectId:string;weekStart:string;model:Extract<WorkReadModel,{state:"ready"}>;form:WorkFormOptions;rows:WorkspaceRow[];taskPeople:Record<string,string[]>};
 const unavailable=():WorkWorkspace=>({state:"unavailable"});
 const key=(...parts:string[])=>JSON.stringify(parts);
 /** Build only on the server from already scoped data. No raw snapshot or HR leave rows are returned.
@@ -41,7 +41,7 @@ export function buildWorkWorkspace(snapshot:ProjectSnapshot,weekStart:string,now
     const rows=model.workload.map(w=>({employeeId:w.employeeId,label:labels.get(w.employeeId)??"พนักงาน",availableMinutes:w.availableMinutes,plannedMinutes:w.plannedMinutes,unplannedMinutes:w.unplannedMinutes,overloaded:w.overloaded,
       reportedMinutes:weeklyReported.get(w.employeeId)??0,days:w.days.map(d=>({...d,reportedMinutes:dailyReported.get(key(w.employeeId,d.date))??0,blocks:blocks.get(key(w.employeeId,d.date))??[]}))}));
     rows.sort((a,b)=>Number(b.overloaded===true)-Number(a.overloaded===true)||a.label.localeCompare(b.label,"th")||a.employeeId.localeCompare(b.employeeId));
-    return {state:"ready",projectId:snapshot.scope.projectIds[0],weekStart,model,form,rows,taskPeople};
+    return {state:"ready",actorId:snapshot.scope.actorId,projectId:snapshot.scope.projectIds[0],weekStart,model,form,rows,taskPeople};
   }catch{return unavailable();}
 }
 export function filterWorkspaceTasks(workspace:Extract<WorkWorkspace,{state:"ready"}>,status:string,employee:string):string[]{

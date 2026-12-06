@@ -2,7 +2,7 @@ import { selectedMonday, shift, weekKey, mondayOf } from "./traffic-week";
 import { selectWorkProject, type WorkDirectory, type WorkProjectChoice } from "./work-directory";
 import type { WorkWorkspace } from "./work-workspace";
 function bounded(date:Date):string|null{const k=weekKey(date);return k>="1900-01-01"&&k<="9998-12-25"?k:null;}
-export type WorkNavigation={state:"unavailable"|"empty"|"invalid"}|{state:"ready";project:WorkProjectChoice;week:string;previous:string|null;next:string|null;today:string|null};
+export type WorkNavigation={state:"unavailable"|"empty"|"invalid"}|{state:"ready";actorId:string;project:WorkProjectChoice;week:string;previous:string|null;next:string|null;today:string|null};
 export function resolveWorkNavigation(directory:WorkDirectory,project:unknown,week:unknown,now=new Date()):WorkNavigation{
  if(directory.state!=="ready")return {state:"unavailable"};
  if(!directory.projects.length)return {state:"empty"};
@@ -10,10 +10,10 @@ export function resolveWorkNavigation(directory:WorkDirectory,project:unknown,we
  if(!selected)return {state:"invalid"};
  const date=selectedMonday(typeof week==="string"?week:undefined,now),key=bounded(date);
  if(!key)return {state:"invalid"};
- return {state:"ready",project:selected,week:key,previous:bounded(shift(date,-7)),next:bounded(shift(date,7)),today:bounded(mondayOf(now))};
+ return {state:"ready",actorId:directory.actorId,project:selected,week:key,previous:bounded(shift(date,-7)),next:bounded(shift(date,7)),today:bounded(mondayOf(now))};
 }
 export function workNavigationHref(project:string,week:string):string{return "?project="+encodeURIComponent(project)+"&week="+encodeURIComponent(week);}
 export function acceptWorkNavigationWorkspace(nav:WorkNavigation,workspace:WorkWorkspace):WorkWorkspace{
- if(nav.state!=="ready"||workspace.state!=="ready"||workspace.projectId!==nav.project.id||workspace.weekStart!==nav.week||workspace.model.mode!==nav.project.mode)return {state:"unavailable"};
+ if(nav.state!=="ready"||workspace.state!=="ready"||workspace.actorId!==nav.actorId||workspace.projectId!==nav.project.id||workspace.weekStart!==nav.week||workspace.model.mode!==nav.project.mode)return {state:"unavailable"};
  return workspace;
 }
