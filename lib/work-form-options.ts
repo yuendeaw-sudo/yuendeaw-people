@@ -3,7 +3,7 @@ import type { ProjectSnapshot } from "./work-project-snapshot";
 
 export type WorkOption = {id:string;label:string};
 type DayMinutes = {date:string;minutes:number};
-export type WorkEmployeeOption = WorkOption & {allocationMinutes?:number;planned:readonly DayMinutes[]};
+export type WorkEmployeeOption = WorkOption & {allocationMinutes?:number;planned:readonly DayMinutes[];cleanupOnly?:boolean};
 export type WorkTaskOption = WorkOption & {
   status:string;title:string;minutes:number;start:string;due:string;
   allowed:readonly WorkOperation[];
@@ -45,7 +45,7 @@ export function buildWorkFormOptions(snapshot:ProjectSnapshot,now:string):WorkFo
     const employees={
       assign:eligible,
       unassign:manager&&open?assigned.filter(p=>p.planned.length===0):[],
-      plan:open?(manager?assigned:selfEditable?assigned.filter(p=>p.id===actor):[]):[],
+      plan:open?(manager?assigned.map(p=>eligibleIds.has(p.id)?p:{...p,label:p.label+" (ลดหรือล้างเวลาเดิมเท่านั้น)",cleanupOnly:true}):selfEditable?assigned.filter(p=>p.id===actor):[]):[],
     };
     const allowed:WorkOperation[]=[];
     if(selfEditable)allowed.push("editOwn");
