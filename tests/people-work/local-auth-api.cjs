@@ -121,6 +121,7 @@ async function cookieBoundary(actors, task, own, fixture) {
     await bad(pm,"create",{project:projectB,title:"Forbidden",minutes:"30",start:"",due:""},scope(pm));
     await bad(pm,"assign",{task:created.id,employee:member.employee,minutes:"60"},scope(member));
     await bad(null,"assign",{task:created.id,employee:member.employee,minutes:"60"},scope(pm));
+      console.log("Local cookie API read/write and pre-browser denial assertions passed");
     if(process.env.WORK_BROWSER_DRIVER) await require("./local-auth-browser.cjs")({actors,cookies,projectA,projectB,week,reportedDate,workspace,ok,sql,uuid});
     // Real existing-token role change: same cookie string, no sign-in or token refresh.
     sql("update public.work_project_members set role='member' where project_id="+uuid(projectA)+" and employee_id="+uuid(pm.employee)+";");
@@ -227,6 +228,7 @@ async function main() {
   assert.equal(await ok(workspace(outsider.c,projectA),"cross-project workspace"),null);
   assert.deepEqual(await ok(outsider.c.from("work_tasks").select("id").eq("project_id",projectA),"cross-project table read"),[]);
   await denied(create(disabled.c,projectA,"Forbidden"),"disabled creation");
+  console.log("Local Auth/API baseline read/write, scope and privacy assertions passed");
   if(process.argv[3]){
     await cookieBoundary(actors,task,own,process.argv[3]);
     // Restore synthetic role for independent API same-token controls below.
@@ -242,4 +244,9 @@ async function main() {
   assert.equal(await ok(workspace(pm.c,projectA),"same-token disabled workspace"),null);
   console.log("Local genuine Auth + PostgREST: PM, employee, outsider, Work owner, disabled, anonymous, role downgrade and revocation passed");
 }
-main().catch(error=>{ console.error("Local Auth/API QA failed:",error instanceof assert.AssertionError ? (error.message.split("\n")[0] || "assertion failed") : "test setup or API assertion failed");process.exitCode=1; });
+main().catch(error=>{
+  // Do not emit browser call logs, URLs, headers, credentials, or arbitrary exception text.
+  const kind=error instanceof assert.AssertionError?"assertion":error?.name==="TimeoutError"?"timeout":error instanceof TypeError?"type error":"setup/runtime error";
+  console.error("Local Auth/API QA failed ("+kind+"); see last fixed stage label");
+  process.exitCode=1;
+});
