@@ -167,7 +167,7 @@ async function main() {
   const [pm,member,outsider,owner,disabled] = actors;
   sql(actors.map(a => `
     insert into public.employees values (${uuid(a.employee)},${uuid(a.id)},'active','Fixture ${a.label}',null);
-    insert into public.app_users values (${uuid(a.id)},true);
+    insert into public.app_users(id,is_owner,is_active) values (${uuid(a.id)},${a===owner},true);
     insert into public.work_principals(user_id,employee_id,enabled,is_work_owner)
       values (${uuid(a.id)},${uuid(a.employee)},${a!==disabled},${a===owner});
   `).join("\n") + `
@@ -271,20 +271,43 @@ async function main() {
     // independently and use a trusted server path.
     sql(`
       update public.app_users set is_active=false where id=${uuid(pm.id)};
-      revoke update on public.app_users from authenticated;
+      revoke update on public.app_users from public,anon,authenticated;
+      revoke update(id,is_active,is_owner,full_name) on public.app_users from public,anon,authenticated;
       grant update(full_name) on public.app_users to authenticated;
+      do $check$
+      begin
+        if has_column_privilege('authenticated','public.app_users','is_active','UPDATE')
+          or has_column_privilege('authenticated','public.app_users','is_owner','UPDATE')
+          or has_column_privilege('authenticated','public.app_users','id','UPDATE')
+          or not has_column_privilege('authenticated','public.app_users','full_name','UPDATE') then
+          raise exception 'Unexpected effective candidate column privileges';
+        end if;
+      end $check$;
       notify pgrst, 'reload schema';
     `);
-    await denied(pm.c.from("app_users").update({is_active:true}).eq("id",pm.id),"protected active field write");
-    await denied(pm.c.from("app_users").update({is_owner:true}).eq("id",pm.id),"protected owner field write");
+    console.log("Local legacy candidate: effective SQL column privileges verified");
+    const permissionDenied = async (request) => {
+      const {error} = await request;
+      assert.equal(error?.code,"42501","expected database permission denial");
+    };
+    console.log("Local legacy candidate: protected active field");
+    await permissionDenied(pm.c.from("app_users").update({is_active:true}).eq("id",pm.id).select("is_active").single());
+    console.log("Local legacy candidate: protected owner field");
+    await permissionDenied(pm.c.from("app_users").update({is_owner:true}).eq("id",pm.id).select("is_owner").single());
+    console.log("Local legacy candidate: safe profile edit");
     const profile=await ok(pm.c.from("app_users").update({full_name:"Fixture profile"}).eq("id",pm.id).select("full_name").single(),"safe profile write candidate");
     assert.equal(profile.full_name,"Fixture profile");
+    console.log("Local legacy candidate: account readback");
+    const account=await ok(pm.c.from("app_users").select("is_active,is_owner,full_name").eq("id",pm.id).single(),"protected account readback");
+    assert.deepEqual(account,{is_active:false,is_owner:false,full_name:"Fixture profile"});
+    console.log("Local legacy candidate: Work suspension read and write");
     assert.equal(await ok(directory(pm.c),"candidate preserves Work suspension"),null);
     await denied(create(pm.c,projectA,"Forbidden"),"candidate suspended Work write");
     console.log("Local legacy candidate: protected fields denied, safe profile update and Work suspension preserved");
   } finally {
     sql(`
       revoke all on public.app_users from authenticated;
+      revoke update(full_name) on public.app_users from authenticated;
       drop policy fixture_self_read on public.app_users;
       drop policy fixture_self_update on public.app_users;
       alter table public.app_users disable row level security;
