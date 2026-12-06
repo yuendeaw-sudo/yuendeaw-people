@@ -51,8 +51,15 @@ test("executor makes one validated RPC only and sanitizes failures",async()=>{
 test("rendered command form distinguishes employee and manager operations",()=>{
  const {WorkCommandForm}=load("components/work/WorkCommandForm.tsx",{"@/lib/work-commands":api});
  const React=require("react"),{renderToStaticMarkup}=require("react-dom/server");
- const render=mode=>renderToStaticMarkup(React.createElement(WorkCommandForm,{mode,projects:[{id,label:"Fixture project"}],tasks:[],employees:[],submit:async()=>({ok:true})}));
+ const render=mode=>renderToStaticMarkup(React.createElement(WorkCommandForm,{mode,projects:[{id,label:"Fixture project"}],tasks:[],submit:async()=>({ok:true})}));
  const own=render("employee"),manager=render("manager");
  assert.match(own,/จัดการงานของฉัน/);assert.doesNotMatch(own,/มอบหมายงาน/);assert.match(manager,/มอบหมายงาน/);
  assert.match(own,/Fixture project/);assert.match(own,/datetime-local/);assert.match(own,/required/);
+});
+
+test("next statuses mirror SQL and do not permit employee approval",()=>{
+ assert.equal(Array.from(api.nextWorkStatuses("employee","review")).length,0);
+ assert.equal(Array.from(api.nextWorkStatuses("manager","review")).join(","),"revision,approved");
+ assert.equal(Array.from(api.nextWorkStatuses("employee","in_progress")).join(","),"review,blocked");
+ assert.equal(Array.from(api.nextWorkStatuses("manager","done")).length,0);
 });

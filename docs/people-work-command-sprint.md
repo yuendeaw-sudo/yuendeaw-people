@@ -7,3 +7,5 @@ Acceptance defined before implementation:
 - Tests cover command mapping, malformed inputs, role boundary, safe failure messages and static HTML. Targeted lint, typecheck, build required.
 - No mounted live UI, real data adapter, hosted migration or production writes until hosted QA and identity gate. Options and authenticated execution callback are required from a future trusted integration; static rendering is not browser acceptance.
 - Known follow-up: task-specific valid status transitions, scoped employee options and current-value prefill, readback/revalidation after successful writes, actual user-session server actions, browser/runtime tests. Do not claim end-to-end readiness.
+
+Follow-up review hardening: task-specific allowed operations and employee choices supplied by trusted adapter; edit/schedule inputs prefill existing values, valid next statuses are filtered by SQL transition graph, and every dispatched attempt requires a fresh snapshot before another write. These are UX safeguards, not authorization. Browser and actual server integration remain unverified.

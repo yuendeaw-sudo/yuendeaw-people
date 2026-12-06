@@ -7,6 +7,14 @@ type Args = Record<string, string | number | null>;
 export type WorkRpc = { name: string; args: Args };
 const managerOnly = new Set<WorkOperation>(["assign","unassign","reschedule"]);
 const statuses = ["backlog","ready","in_progress","review","revision","approved","done","blocked"];
+const transitions: Record<string, readonly string[]> = {
+  backlog:["ready","blocked"],ready:["in_progress","blocked"],in_progress:["review","blocked"],
+  review:["revision","approved"],revision:["in_progress","blocked"],approved:["done","revision"],
+  blocked:["ready","in_progress"],done:[],
+};
+export function nextWorkStatuses(mode: WorkCommandMode, current: string): string[] {
+  return [...(transitions[current] ?? [])].filter(s=>mode==="manager"||!["approved","done","revision"].includes(s));
+}
 export function operationsFor(mode: WorkCommandMode): WorkOperation[] {
   return workOperations.filter(op => mode === "manager" || !managerOnly.has(op));
 }
@@ -81,7 +89,7 @@ export async function executeWorkCommand(mode: WorkCommandMode, op: WorkOperatio
   catch { return {ok:false,message:"ข้อมูลไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง"}; }
   try {
     const result=await execute(rpc);
-    if (result.error) return {ok:false,message:"บันทึกไม่สำเร็จ กรุณาตรวจสอบสิทธิ์ สถานะงาน และข้อมูลล่าสุด"};
+    if (result.error !== null) return {ok:false,message:"บันทึกไม่สำเร็จ กรุณาตรวจสอบสิทธิ์ สถานะงาน และข้อมูลล่าสุด"};
     return {ok:true};
   } catch {
     return {ok:false,message:"ยังยืนยันผลไม่ได้ กรุณาโหลดข้อมูลล่าสุดก่อนลองอีกครั้ง"};
