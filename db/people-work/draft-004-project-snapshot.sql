@@ -4,7 +4,7 @@ begin;
 -- Explicit project/actor predicates are mandatory; never expose login IDs or HR fields.
 create function public.work_project_roster(p_project uuid)
 returns table(employee_id uuid,label text,assignable boolean)
-language sql stable security definer set search_path = '' as $
+language sql stable security definer set search_path = '' as $$
   with scope as materialized (
     select p.id,public.work_actor() as actor,public.work_can_manage(p.id) as manager
     from public.work_projects p
@@ -26,7 +26,7 @@ language sql stable security definer set search_path = '' as $
   from visible v cross join scope s
   join public.work_principals p on p.employee_id=v.employee_id
   left join public.employees e on e.id=p.employee_id and e.user_id=p.user_id
-$;
+$$;
 revoke all on function public.work_project_roster(uuid) from public,anon,authenticated;
 grant execute on function public.work_project_roster(uuid) to authenticated;
 
