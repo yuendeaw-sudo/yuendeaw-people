@@ -141,7 +141,7 @@ async function main() {
   // Use the actual local auth schema, not the synthetic auth.uid() shim.
   sql(`
     create table public.employees(id uuid primary key,user_id uuid,status text not null,first_name text,nickname text);
-    create table public.app_users(id uuid primary key,is_owner boolean not null);
+    create table public.app_users(id uuid primary key,is_owner boolean not null,is_active boolean not null default true);
     create table public.leave_types(id uuid primary key,key text not null);
     create table public.leave_requests(id uuid primary key default gen_random_uuid(),employee_id uuid not null references public.employees(id),
       leave_type_id uuid not null references public.leave_types(id),start_date date not null,end_date date not null,
@@ -228,7 +228,19 @@ async function main() {
   assert.equal(await ok(workspace(outsider.c,projectA),"cross-project workspace"),null);
   assert.deepEqual(await ok(outsider.c.from("work_tasks").select("id").eq("project_id",projectA),"cross-project table read"),[]);
   await denied(create(disabled.c,projectA,"Forbidden"),"disabled creation");
-  console.log("Local Auth/API baseline read/write, scope and privacy assertions passed");
+  // Disable at the People account layer while retaining the exact existing Auth sessions.
+  for(const actor of [pm,member,owner]){
+    sql("update public.app_users set is_active=false where id="+uuid(actor.id)+";");
+    try{
+      assert.equal(await ok(directory(actor.c),"same-token People account suspension"),null);
+      assert.equal(await ok(workspace(actor.c,projectA),"suspended People workspace"),null);
+      assert.deepEqual(await ok(actor.c.from("work_tasks").select("id"),"suspended People table read"),[]);
+      await denied(create(actor.c,projectA,"Forbidden"),"suspended People account write");
+    }finally{sql("update public.app_users set is_active=true where id="+uuid(actor.id)+";");}
+    assert.ok(await ok(directory(actor.c),"same-token People account restored"));
+  }
+  assert.equal(await ok(directory(disabled.c),"active People account cannot grant disabled Work"),null);
+  console.log("Local Auth/API baseline read/write, scope, privacy and People suspension assertions passed");
   if(process.argv[3]){
     await cookieBoundary(actors,task,own,process.argv[3]);
     // Restore synthetic role for independent API same-token controls below.

@@ -62,7 +62,8 @@ create function public.work_actor() returns uuid
 language sql stable security definer set search_path = '' as $$
   select p.employee_id from public.work_principals p
   join public.employees e on e.id = p.employee_id and e.user_id = p.user_id
-  where p.user_id = auth.uid() and p.enabled and e.status = 'active'
+  join public.app_users u on u.id = p.user_id
+  where p.user_id = auth.uid() and p.enabled and e.status = 'active' and u.is_active is true
 $$;
 create function public.work_can_manage(p_project uuid) returns boolean
 language sql stable security definer set search_path = '' as $$

@@ -10,7 +10,7 @@ $$;
 grant usage on schema auth to authenticated,anon;
 grant execute on function auth.uid() to authenticated,anon;
 create table public.employees(id uuid primary key,user_id uuid,status text not null,first_name text,nickname text);
-create table public.app_users(id uuid primary key,is_owner boolean not null);
+create table public.app_users(id uuid primary key,is_owner boolean not null,is_active boolean not null default true);
 -- Minimal legacy leave contract; no real staff or evidence.
 create table public.leave_types(id uuid primary key,key text not null);
 create table public.leave_requests(id uuid primary key default gen_random_uuid(),employee_id uuid not null references public.employees(id),
@@ -432,3 +432,32 @@ do $$ begin
 end $$;
 reset role;
 select 'Synthetic Work project directory assertions passed' as result;
+
+-- People account disable is an additional deny condition, never a Work grant.
+-- This fixture cannot establish legacy app_users column-write privileges.
+update public.app_users set is_active=false where id in (
+ '10000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000004');
+set role authenticated;
+do $$ declare actor_id uuid; begin
+ foreach actor_id in array array['10000000-0000-0000-0000-000000000001'::uuid,'10000000-0000-0000-0000-000000000002'::uuid,'10000000-0000-0000-0000-000000000004'::uuid] loop
+   perform set_config('request.jwt.claim.sub',actor_id::text,false);
+   if public.work_actor() is not null or public.work_project_directory() is not null
+     or public.work_project_workspace_snapshot('30000000-0000-0000-0000-000000000001','2027-01-04') is not null
+     or exists(select 1 from public.work_tasks) then raise exception 'Suspended People account retained Work reads'; end if;
+   begin perform public.work_create_task('30000000-0000-0000-0000-000000000001','Denied HR account',30);
+     raise exception 'Suspended People account retained Work writes'; exception when insufficient_privilege then null; end;
+ end loop;
+end $$;
+reset role;
+update public.app_users set is_active=true;
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+do $$ begin
+ if public.work_actor() is null or not public.work_can_manage('30000000-0000-0000-0000-000000000001') then raise exception 'Restored PM access missing'; end if;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000005',false);
+do $$ begin
+ if public.work_actor() is not null then raise exception 'Active legacy account granted disabled Work access'; end if;
+end $$;
+reset role;
+select 'Synthetic People account suspension boundary passed' as result;
