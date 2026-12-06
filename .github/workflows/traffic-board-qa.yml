@@ -304,3 +304,94 @@ jobs:
             ${{ runner.temp }}/work-tested-dependency-candidate/evidence.json
           if-no-files-found: error
           retention-days: 7
+
+  candidate-role-runtime:
+    # Same-run artifact only: test the exact audited manifests in a disposable
+    # checkout with genuine local Auth/Server Actions. Never deploy or write refs.
+    needs: candidate-compatibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: work-tested-dependency-candidate
+          path: ${{ runner.temp }}/work-candidate-manifests
+      - name: Verify provenance and install exact audited manifests
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          candidate="$RUNNER_TEMP/work-candidate-source"
+          mkdir "$candidate"
+          git archive HEAD | tar -x -C "$candidate"
+          node - "$RUNNER_TEMP/work-candidate-manifests" "$candidate" "$(git rev-parse HEAD)" <<'NODE'
+          const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+          const [artifact,dest,source]=process.argv.slice(2);
+          const evidence=JSON.parse(fs.readFileSync(path.join(artifact,'evidence.json'),'utf8'));
+          if(evidence.source!==source||evidence.releaseApproved!==false||
+             evidence.auditCounts?.runtime?.total!==0||evidence.auditCounts?.all?.total!==0)
+            throw Error('Candidate provenance or audit evidence mismatch');
+          for(const name of ['package.json','package-lock.json']){
+            const bytes=fs.readFileSync(path.join(artifact,name));
+            if(crypto.createHash('sha256').update(bytes).digest('hex')!==evidence.files?.[name])
+              throw Error('Candidate file integrity mismatch');
+            if(name==='package.json'){
+              const original=JSON.parse(fs.readFileSync(path.join(dest,name),'utf8'));
+              const proposed=JSON.parse(bytes);
+              if(JSON.stringify(original.scripts)!==JSON.stringify(proposed.scripts))
+                throw Error('Candidate unexpectedly changes npm scripts');
+            }
+            fs.writeFileSync(path.join(dest,name),bytes);
+          }
+          console.log('Same-run candidate provenance and manifest hashes verified.');
+          NODE
+          cd "$candidate"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm audit --omit=dev --audit-level=low
+          npm audit --audit-level=low
+      - name: Install isolated browser driver
+        run: npm install --prefix "$RUNNER_TEMP/work-auth-driver" --no-audit --no-fund --ignore-scripts playwright@1.56.1
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 2.84.2
+      - name: Run exact candidate local Auth and Browser QA
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/work-candidate-source"
+          cd "$root"
+          node --check tests/people-work/local-auth-api.cjs
+          node --check tests/people-work/local-auth-browser.cjs
+          fixture="$(mktemp -d "$RUNNER_TEMP/work-auth.XXXXXX")"
+          cd "$fixture"
+          trap 'cd "$fixture" && supabase stop --no-backup > /dev/null 2>&1 || true; rm -rf "$fixture"' EXIT
+          # Fresh directory; never link, read hosted credentials or use repo migrations.
+          supabase init > /dev/null
+          if ! supabase start > "$fixture/start.log" 2>&1; then
+            echo "Local Supabase startup failed; no hosted fallback."
+            exit 1
+          fi
+          supabase status -o json > "$fixture/local.json" 2> /dev/null
+          cd "$root"
+          # Copy the gated Work route source and isolated harness, never .env or the People shell.
+          app="$fixture/next-app"
+          mkdir -p "$app/app/api/work-qa" "$app/app/work" "$app/components"
+          cp -R components/work "$app/components/"
+          cp 'app/(app)/work/page.tsx' "$app/app/work/page.tsx"
+          cp tests/fixtures/work-browser/layout.tsx "$app/app/"
+          cp app/globals.css "$app/app/"
+          cp tailwind.config.ts postcss.config.mjs "$app/"
+          cp -R lib "$app/"
+          cp package.json package-lock.json tsconfig.json "$app/"
+          cp tests/fixtures/work-auth/route.ts "$app/app/api/work-qa/route.ts"
+          ln -s "$root/node_modules" "$app/node_modules"
+          WORK_BROWSER_DRIVER="$RUNNER_TEMP/work-auth-driver" node tests/people-work/local-auth-api.cjs "$fixture/local.json" "$app"
+          cd "$fixture"
+
