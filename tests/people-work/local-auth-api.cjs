@@ -1,0 +1,136 @@
+// Real local Supabase Auth + PostgREST, synthetic users only. Never use against hosted People.
+const assert = require("node:assert/strict");
+const { readFileSync, readdirSync } = require("node:fs");
+const { spawnSync } = require("node:child_process");
+const { randomUUID } = require("node:crypto");
+const path = require("node:path");
+const { createClient } = require("@supabase/supabase-js");
+const config = JSON.parse(readFileSync(process.argv[2], "utf8"));
+const api = new URL(config.API_URL);
+const db = new URL(config.DB_URL);
+assert.equal(api.origin, "http://127.0.0.1:54321", "local API required");
+assert.equal(api.pathname, "/");
+assert.equal(db.hostname, "127.0.0.1", "local database required");
+assert.equal(db.port, "54322");
+assert.equal(db.pathname, "/postgres");
+assert.ok(["postgres:", "postgresql:"].includes(db.protocol));
+assert.ok(config.ANON_KEY && config.SERVICE_ROLE_KEY, "local test keys required");
+const options = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } };
+const client = () => createClient(api.origin, config.ANON_KEY, options);
+const admin = createClient(api.origin, config.SERVICE_ROLE_KEY, options);
+const sql = (input, file) => {
+  const args = [config.DB_URL, "-X", "-v", "ON_ERROR_STOP=1", ...(file ? ["-f", file] : ["-f", "-"])];
+  const result = spawnSync("psql", args, { input, encoding: "utf8" });
+  if (result.status !== 0) throw Error("Disposable schema/seed SQL failed");
+};
+const uuid = value => {
+  assert.match(value, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  return "'" + value + "'::uuid";
+};
+const ok = async (request, label) => {
+  const { data, error } = await request;
+  assert.ok(!error, label + " failed (" + (error?.code || "auth/api") + ")");
+  return data;
+};
+const denied = async (request, label) => {
+  const { error } = await request;
+  assert.ok(error, label + " unexpectedly succeeded");
+};
+const projectA = "30000000-0000-0000-0000-000000000001";
+const projectB = "30000000-0000-0000-0000-000000000002";
+const week = "2026-12-07";
+const directory = c => c.rpc("work_project_directory");
+const workspace = (c, p) => c.rpc("work_project_workspace_snapshot", { p_project: p, p_week_start: week });
+const create = (c,p,title) => c.rpc("work_create_task", { p_project:p,p_title:title,p_minutes:120 });
+async function main() {
+  // Use the actual local auth schema, not the synthetic auth.uid() shim.
+  sql(`
+    create table public.employees(id uuid primary key,user_id uuid,status text not null,first_name text,nickname text);
+    create table public.app_users(id uuid primary key,is_owner boolean not null);
+    create table public.leave_types(id uuid primary key,key text not null);
+    create table public.leave_requests(id uuid primary key default gen_random_uuid(),employee_id uuid not null references public.employees(id),
+      leave_type_id uuid not null references public.leave_types(id),start_date date not null,end_date date not null,
+      is_half_day boolean not null default false,total_days numeric(5,1) not null,status text not null,reason text);
+    revoke all on public.employees,public.app_users,public.leave_types,public.leave_requests from public,anon,authenticated;
+  `);
+  const root = path.resolve(__dirname, "../../db/people-work");
+  const drafts = readdirSync(root).filter(f => /^draft-00[1-6]-.*\.sql$/.test(f)).sort();
+  assert.equal(drafts.length,6);
+  for (const file of drafts) sql(undefined,path.join(root,file));
+  sql("notify pgrst, 'reload schema';");
+  const actors = [];
+  for (const label of ["pm","member","outsider","owner","disabled"]) {
+    const email = label + "-" + randomUUID() + "@example.invalid";
+    const password = randomUUID() + "Aa1!";
+    const created = await ok(admin.auth.admin.createUser({email,password,email_confirm:true}), "fixture account creation");
+    const id = created.user.id, employee = randomUUID(), c = client();
+    await ok(c.auth.signInWithPassword({email,password}), "password login");
+    const user = await ok(c.auth.getUser(), "verified auth user");
+    assert.equal(user.user.id,id);
+    actors.push({c,id,employee,label});
+  }
+  const [pm,member,outsider,owner,disabled] = actors;
+  sql(actors.map(a => `
+    insert into public.employees values (${uuid(a.employee)},${uuid(a.id)},'active','Fixture ${a.label}',null);
+    insert into public.app_users values (${uuid(a.id)},true);
+    insert into public.work_principals(user_id,employee_id,enabled,is_work_owner)
+      values (${uuid(a.id)},${uuid(a.employee)},${a!==disabled},${a===owner});
+  `).join("\n") + `
+    insert into public.work_projects(id,name) values (${uuid(projectA)},'Fixture A'),(${uuid(projectB)},'Fixture B');
+    insert into public.work_project_members values
+      (${uuid(projectA)},${uuid(pm.employee)},'pm'),(${uuid(projectA)},${uuid(member.employee)},'member'),
+      (${uuid(projectB)},${uuid(outsider.employee)},'member'),(${uuid(projectA)},${uuid(disabled.employee)},'member');
+    insert into public.work_capacity_schedule values (${uuid(member.employee)},'${week}',480);
+    notify pgrst, 'reload schema';
+  `);
+  // Wait for PostgREST schema cache after the local-only DDL.
+  for (let i=0;i<30;i++) {
+    const probe=await directory(pm.c);
+    if (!probe.error) break;
+    if(i===29) throw Error("Local PostgREST schema cache not ready");
+    await new Promise(resolve=>setTimeout(resolve,1000));
+  }
+  const pmDir=await ok(directory(pm.c),"PM directory");
+  assert.equal(pmDir.actorId,pm.employee);
+  assert.deepEqual(pmDir.projects.map(p=>[p.id,p.mode]),[[projectA,"manager"]]);
+  assert.deepEqual((await ok(directory(member.c),"employee directory")).projects.map(p=>[p.id,p.mode]),[[projectA,"employee"]]);
+  assert.deepEqual((await ok(directory(outsider.c),"other project directory")).projects.map(p=>p.id),[projectB]);
+  assert.deepEqual((await ok(directory(owner.c),"work owner directory")).projects.map(p=>p.id),[projectA,projectB]);
+  assert.equal(await ok(directory(disabled.c),"disabled directory"),null);
+  await denied(directory(client()),"anonymous directory");
+  await denied(create(pm.c,projectB,"Forbidden"),"PM cross-project creation");
+  const task=await ok(create(pm.c,projectA,"Fixture PM task"),"PM create");
+  await denied(pm.c.rpc("work_assign_task",{p_task:task,p_employee:outsider.employee,p_minutes:120}),"cross-project assignment");
+  await ok(pm.c.rpc("work_assign_task",{p_task:task,p_employee:member.employee,p_minutes:120}),"PM assign");
+  await ok(pm.c.rpc("work_set_assignment_day",{p_task:task,p_employee:member.employee,p_date:week,p_minutes:90}),"PM allocate day");
+  const own=await ok(create(member.c,projectA,"Fixture employee task"),"employee create");
+  await denied(member.c.rpc("work_assign_task",{p_task:own,p_employee:pm.employee,p_minutes:120}),"employee reassignment");
+  for(const status of ["ready","in_progress","review"])
+    await ok(member.c.rpc("work_set_task_status",{p_task:own,p_status:status}),"employee status");
+  await denied(member.c.rpc("work_set_task_status",{p_task:own,p_status:"approved"}),"employee approval");
+  await denied(member.c.from("work_tasks").update({title:"Forbidden"}).eq("id",own),"direct task update");
+  await ok(owner.c.rpc("work_set_task_status",{p_task:own,p_status:"approved"}),"work owner approval");
+  const employeeView=await ok(workspace(member.c,projectA),"employee workspace");
+  assert.equal(employeeView.work.mode,"employee");
+  assert.equal(employeeView.work.actorId,member.employee);
+  assert.ok(employeeView.work.tasks.some(t=>t.id===own));
+  assert.ok(employeeView.work.assignments.some(a=>a.task_id===own&&a.employee_id===member.employee));
+  assert.ok(employeeView.capacity.rows.length>0);
+  assert.ok(employeeView.capacity.rows.every(row=>row.employee_id===member.employee));
+  assert.ok(employeeView.capacity.rows.some(row=>row.work_date===week&&row.net_minutes===480));
+  const managerView=await ok(workspace(pm.c,projectA),"manager workspace");
+  assert.equal(managerView.work.mode,"manager");
+  assert.ok(managerView.work.days.some(d=>d.task_id===task&&d.planned_minutes===90));
+  assert.equal(await ok(workspace(outsider.c,projectA),"cross-project workspace"),null);
+  assert.deepEqual(await ok(outsider.c.from("work_tasks").select("id").eq("project_id",projectA),"cross-project table read"),[]);
+  await denied(create(disabled.c,projectA,"Forbidden"),"disabled creation");
+  sql("update public.work_project_members set role='member' where project_id="+uuid(projectA)+" and employee_id="+uuid(pm.employee)+";");
+  const downgraded=await ok(directory(pm.c),"same-token role downgrade");
+  assert.equal(downgraded.projects[0].mode,"employee");
+  await denied(pm.c.rpc("work_assign_task",{p_task:task,p_employee:member.employee,p_minutes:120}),"downgraded PM assignment");
+  sql("update public.work_principals set enabled=false where employee_id="+uuid(pm.employee)+";");
+  assert.equal(await ok(directory(pm.c),"same-token disable"),null);
+  assert.equal(await ok(workspace(pm.c,projectA),"same-token disabled workspace"),null);
+  console.log("Local genuine Auth + PostgREST: PM, employee, outsider, Work owner, disabled, anonymous, role downgrade and revocation passed");
+}
+main().catch(error=>{ console.error("Local Auth/API QA failed:",error instanceof assert.AssertionError ? (error.message.split("\n")[0] || "assertion failed") : "test setup or API assertion failed");process.exitCode=1; });
