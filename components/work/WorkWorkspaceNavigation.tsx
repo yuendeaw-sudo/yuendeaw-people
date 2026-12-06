@@ -29,7 +29,7 @@ export function WorkWorkspaceNavigation({directory:initialDirectory,navigation:n
  return <section className="space-y-4">
   <nav aria-label="เลือกโปรเจกต์และสัปดาห์" className="space-y-3 rounded-xl border border-sand p-4">
    <form method="get" onSubmit={e=>{if(lock.current)e.preventDefault();}} className="flex flex-wrap items-end gap-2">
-    <label className="min-w-0 flex-1 space-y-1 text-sm"><span>โปรเจกต์</span><select disabled={locked} name="project" defaultValue={selected.id} className="block w-full rounded-lg border border-sand p-2">{directory.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+    <label className="min-w-0 flex-1 space-y-1 text-sm"><span id="work-navigation-project-label">โปรเจกต์</span><select aria-labelledby="work-navigation-project-label" disabled={locked} name="project" defaultValue={selected.id} className="block w-full rounded-lg border border-sand p-2">{directory.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
     <input type="hidden" name="week" value={nav.week}/><button type="submit" disabled={locked} className="rounded-lg border border-sand px-4 py-2 text-sm">เปิดโปรเจกต์</button>
    </form>
    <div className="flex flex-wrap items-center gap-2">{link(nav.previous,"สัปดาห์ก่อนหน้า")}{link(nav.today,"สัปดาห์นี้")}{link(nav.next,"สัปดาห์ถัดไป")}<span className="text-sm text-muted">เริ่ม {nav.week} · เวลาไทย</span></div>
