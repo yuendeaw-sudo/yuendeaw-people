@@ -56,3 +56,9 @@ test("employee self-edit and plan stop after PM control or work starts",()=>{
 test("unavailable and denied snapshots never supply form options",()=>{
  assert.equal(read(null),null);assert.equal(read({...base,actorId:other}),null);
 });
+
+test("expanded form options reject oversized task × roster rather than return partial data",()=>{
+ const verified=decode(base,project,actor,week,now);
+ const oversized={...verified,taskDetails:Array(40000).fill(baseTask)};
+ assert.equal(options(oversized,now),null);
+});

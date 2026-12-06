@@ -25,6 +25,9 @@ export function buildWorkFormOptions(snapshot:ProjectSnapshot,now:string):WorkFo
   if(snapshot.state!=="ready"||!Number.isFinite(Date.parse(now)))return null;
   const {scope,model,memberIds,taskDetails,roster,assignments,days,reported}=snapshot;
   const manager=scope.mode==="manager",actor=scope.actorId,member=memberIds.includes(actor);
+  // Reject an oversized expansion rather than allocate an unbounded task × roster payload.
+  if(taskDetails.length*Math.max(1,roster.length)>100000)return null;
+  const eligibleIds=new Set(roster.filter(p=>p.assignable).map(p=>p.employeeId));
   const byTask=new Map<string,typeof assignments[number][]>();
   const plannedByTask=new Map<string,Map<string,DayMinutes[]>>();
   const reportedByTask=new Map<string,DayMinutes[]>();
@@ -38,7 +41,7 @@ export function buildWorkFormOptions(snapshot:ProjectSnapshot,now:string):WorkFo
     const byEmployee=new Map(rows.map(a=>[a.employee_id,a]));
     const options=roster.map(p=>({id:p.employeeId,label:p.label,allocationMinutes:byEmployee.get(p.employeeId)?.allocation_minutes,planned:plannedByTask.get(t.id)?.get(p.employeeId)??[]}));
     const assigned=options.filter(p=>p.allocationMinutes!==undefined);
-    const eligible=manager&&open?options.filter(p=>roster.find(r=>r.employeeId===p.id)?.assignable):[];
+    const eligible=manager&&open?options.filter(p=>eligibleIds.has(p.id)):[];
     const employees={
       assign:eligible,
       unassign:manager&&open?assigned.filter(p=>p.planned.length===0):[],

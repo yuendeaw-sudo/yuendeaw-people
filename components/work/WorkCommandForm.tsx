@@ -8,6 +8,7 @@ type Props = WorkFormOptions & {
   // Options and callback must be supplied by a scoped, verified server integration.
   // This component alone provides no authorization and is not mounted on live routes.
   submit:(op:WorkOperation,input:Record<string,unknown>)=>Promise<WorkCommandResult>;
+  refresh?:()=>Promise<void>;
 };
 const labels:Record<WorkOperation,string>={create:"สร้างงาน",editOwn:"แก้ไขงานของตัวเอง",status:"เปลี่ยนสถานะ",assign:"มอบหมายงาน",unassign:"ถอนผู้รับผิดชอบ",reschedule:"เปลี่ยนกำหนดเวลา",plan:"จัดสรรเวลารายวัน",report:"บันทึกเวลาทำงาน"};
 const statuses=[["ready","พร้อมทำ"],["in_progress","กำลังทำ"],["review","ส่งตรวจ"],["blocked","ติดปัญหา"],["revision","ส่งกลับแก้ไข"],["approved","อนุมัติ"],["done","เสร็จ"]];
@@ -15,9 +16,10 @@ const field="w-full rounded-lg border border-sand bg-white p-2 text-sm";
 function Choice({name,label,options,value,onChange}:{name:string;label:string;options:readonly Option[];value?:string;onChange?:(value:string)=>void}){
   return <label className="block space-y-1 text-sm"><span>{label}</span><select className={field} name={name} required {...(value===undefined?{defaultValue:""}:{value,onChange:(e:ChangeEvent<HTMLSelectElement>)=>onChange?.(e.target.value)})}><option value="" disabled>เลือก{label}</option>{options.map(o=><option key={o.id} value={o.id}>{o.label}</option>)}</select></label>;
 }
-export function WorkCommandForm({mode,projects,tasks,today,submit}:Props){
+export function WorkCommandForm({mode,projects,tasks,today,submit,refresh}:Props){
   const [op,setOp]=useState<WorkOperation>("create");
   const [busy,setBusy]=useState(false);
+  const [refreshing,setRefreshing]=useState(false);
   const [taskId,setTaskId]=useState("");
   const [employeeId,setEmployeeId]=useState("");
   const [date,setDate]=useState(today);
@@ -70,6 +72,6 @@ export function WorkCommandForm({mode,projects,tasks,today,submit}:Props){
       </fieldset>
     </form>
     {result&&<p role={result.ok?"status":"alert"} className="text-sm">{result.ok?"บันทึกสำเร็จ กรุณาตรวจสอบข้อมูลล่าสุด":result.message}</p>}
-    {needsRefresh&&<p className="text-sm text-muted">โหลดข้อมูลล่าสุดก่อนทำรายการถัดไป เพื่อป้องกันการบันทึกซ้ำหรือแก้ข้อมูลเก่า</p>}
+    {needsRefresh&&<div className="space-y-2"><p className="text-sm text-muted">โหลดข้อมูลล่าสุดก่อนทำรายการถัดไป เพื่อป้องกันการบันทึกซ้ำหรือแก้ข้อมูลเก่า</p>{refresh&&<button type="button" disabled={refreshing} className="rounded-lg border border-sand px-4 py-2 text-sm" onClick={async()=>{if(pending.current)return;pending.current=true;setRefreshing(true);try{await refresh();}finally{pending.current=false;setRefreshing(false);}}}>{refreshing?"กำลังโหลด…":"โหลดข้อมูลล่าสุด"}</button>}</div>}
   </section>;
 }
