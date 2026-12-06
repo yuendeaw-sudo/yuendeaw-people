@@ -240,6 +240,60 @@ async function main() {
     assert.ok(await ok(directory(actor.c),"same-token People account restored"));
   }
   assert.equal(await ok(directory(disabled.c),"active People account cannot grant disabled Work"),null);
+  // Reproduce only the observed legacy own-row policy branch in a disposable database.
+  // A row policy is not a column authorization boundary. This experiment is not a
+  // production migration and deliberately does not model all HR/admin profile flows.
+  console.log("Local legacy account authority candidate QA");
+  sql(`
+    alter table public.app_users add column full_name text;
+    alter table public.app_users enable row level security;
+    create policy fixture_self_read on public.app_users for select to authenticated using (id=auth.uid());
+    create policy fixture_self_update on public.app_users for update to authenticated using (id=auth.uid()) with check (id=auth.uid());
+    grant select,update on public.app_users to authenticated;
+    update public.app_users set is_active=false where id=${uuid(pm.id)};
+    notify pgrst, 'reload schema';
+  `);
+  try {
+    // Wait for PostgREST to see the newly modeled safe profile column.
+    for(let i=0;i<30;i++){
+      const probe=await pm.c.from("app_users").select("full_name").eq("id",pm.id);
+      if(!probe.error)break;
+      if(i===29)throw Error("Legacy fixture schema cache not ready");
+      await new Promise(resolve=>setTimeout(resolve,1000));
+    }
+    assert.equal(await ok(directory(pm.c),"legacy suspended Work"),null);
+    const restored=await ok(pm.c.from("app_users").update({is_active:true}).eq("id",pm.id).select("is_active").single(),"synthetic legacy self-reactivation");
+    assert.equal(restored.is_active,true);
+    assert.ok(await ok(directory(pm.c),"synthetic legacy reactivation bypass"));
+    console.log("Local legacy own-row policy reproduction: suspension bypass confirmed in synthetic fixture");
+    // Candidate: deny direct client writes to authorization columns; preserve
+    // ordinary profile writes. Any real administrative changes must be reviewed
+    // independently and use a trusted server path.
+    sql(`
+      update public.app_users set is_active=false where id=${uuid(pm.id)};
+      revoke update on public.app_users from authenticated;
+      grant update(full_name) on public.app_users to authenticated;
+      notify pgrst, 'reload schema';
+    `);
+    await denied(pm.c.from("app_users").update({is_active:true}).eq("id",pm.id),"protected active field write");
+    await denied(pm.c.from("app_users").update({is_owner:true}).eq("id",pm.id),"protected owner field write");
+    const profile=await ok(pm.c.from("app_users").update({full_name:"Fixture profile"}).eq("id",pm.id).select("full_name").single(),"safe profile write candidate");
+    assert.equal(profile.full_name,"Fixture profile");
+    assert.equal(await ok(directory(pm.c),"candidate preserves Work suspension"),null);
+    await denied(create(pm.c,projectA,"Forbidden"),"candidate suspended Work write");
+    console.log("Local legacy candidate: protected fields denied, safe profile update and Work suspension preserved");
+  } finally {
+    sql(`
+      revoke all on public.app_users from authenticated;
+      drop policy fixture_self_read on public.app_users;
+      drop policy fixture_self_update on public.app_users;
+      alter table public.app_users disable row level security;
+      alter table public.app_users drop column full_name;
+      update public.app_users set is_active=true where id=${uuid(pm.id)};
+      notify pgrst, 'reload schema';
+    `);
+  }
+  assert.ok(await ok(directory(pm.c),"fixture restored after account authority experiment"));
   console.log("Local Auth/API baseline read/write, scope, privacy and People suspension assertions passed");
   if(process.argv[3]){
     await cookieBoundary(actors,task,own,process.argv[3]);
