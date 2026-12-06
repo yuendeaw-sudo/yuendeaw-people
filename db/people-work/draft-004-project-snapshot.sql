@@ -27,7 +27,7 @@ language sql stable security definer set search_path = '' as $$
   join public.work_principals p on p.employee_id=v.employee_id
   left join public.employees e on e.id=p.employee_id and e.user_id=p.user_id
   left join public.app_users u on u.id=p.user_id
-$;
+$$;
 revoke all on function public.work_project_roster(uuid) from public,anon,authenticated;
 grant execute on function public.work_project_roster(uuid) to authenticated;
 
