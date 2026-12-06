@@ -87,8 +87,38 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
    const ownData=await tasks(member);
    assert.ok(ownData.assignments.some(a=>a.task_id===self.id&&a.employee_id===member.employee));
    assert.ok(ownData.reported.some(r=>r.task_id===self.id&&r.reported_minutes===75));
+   const assertStatus=async(actor,status)=>{
+    assert.equal((await tasks(actor)).tasks.find(t=>t.id===self.id)?.status,status,"persisted lifecycle status");
+   };
+   stage("employee submit for review "+width);
+   await cmd(employee.page,"status","เปลี่ยนสถานะ",ownTitle,{status:"review"});
+   await assertStatus(member,"review");
    assert.deepEqual(employee.errors,[]);await employee.context.close();
-   console.log("Actual Server Action PM create/assign/plan and employee self-create/report passed at "+width+"px");
+   stage("PM return for revision "+width);
+   const reviewer=await open(pm,width,projectA);
+   await ready(reviewer.page,"PM Traffic Board",width);
+   await cmd(reviewer.page,"status","เปลี่ยนสถานะ",ownTitle,{status:"revision"});
+   await assertStatus(pm,"revision");
+   assert.deepEqual(reviewer.errors,[]);await reviewer.context.close();
+   stage("employee revise and resubmit "+width);
+   const reviser=await open(member,width,projectA);
+   await ready(reviser.page,"งานของฉัน",width);
+   await cmd(reviser.page,"status","เปลี่ยนสถานะ",ownTitle,{status:"in_progress"});
+   await assertStatus(member,"in_progress");
+   await cmd(reviser.page,"status","เปลี่ยนสถานะ",ownTitle,{status:"review"});
+   await assertStatus(member,"review");
+   assert.deepEqual(reviser.errors,[]);await reviser.context.close();
+   stage("PM approve and close "+width);
+   const closer=await open(pm,width,projectA);
+   await ready(closer.page,"PM Traffic Board",width);
+   await cmd(closer.page,"status","เปลี่ยนสถานะ",ownTitle,{status:"approved"});
+   await assertStatus(pm,"approved");
+   await cmd(closer.page,"status","เปลี่ยนสถานะ",ownTitle,{status:"done"});
+   await assertStatus(pm,"done");
+   await closer.page.locator("select").filter({has:closer.page.getByRole("option",{name:"เปลี่ยนสถานะ",exact:true})}).selectOption("status");
+   assert.equal(await form(closer.page,"เปลี่ยนสถานะ").locator("[name=task]").getByRole("option",{name:ownTitle,exact:true}).count(),0,"closed task must not be selectable for status change");
+   assert.deepEqual(closer.errors,[]);await closer.context.close();
+   console.log("Actual Server Action PM create/assign/plan and employee self-create/report and review lifecycle passed at "+width+"px");
   }
   stage("anonymous outsider disabled denial");
   for(const actor of [null,outsider,disabled]){
@@ -120,6 +150,38 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
    sql("update public.work_project_members set role='pm' where project_id="+uuid(projectA)+" and employee_id="+uuid(pm.employee)+";");
    await stale.context.close();
   }
+  // Retain the browser session while disabling only the legacy People account.
+  // Re-enable in finally even when a test assertion fails.
+  for(const [actor,width,heading] of [[pm,390,"PM Traffic Board"],[member,1280,"งานของฉัน"],[owner,390,"PM Traffic Board"]]){
+   stage("People account suspension "+actor.label);
+   const suspended=await open(actor,width,projectA);
+   const title="Denied suspended account "+actor.label;
+   try{
+    await ready(suspended.page,heading,width);
+    const f=form(suspended.page,"สร้างงาน");
+    await f.locator("[name=project]").selectOption(projectA);
+    await f.locator("[name=title]").fill(title);
+    await f.locator("[name=minutes]").fill("120");
+    sql("update public.app_users set is_active=false where id="+uuid(actor.id)+";");
+    await f.getByRole("button",{name:"สร้างงาน",exact:true}).click();
+    await suspended.page.getByRole("alert").waitFor();
+    await suspended.page.getByRole("button",{name:"โหลดข้อมูลล่าสุด",exact:true}).click();
+    await suspended.page.getByRole("alert").filter({hasText:"ไม่สามารถยืนยันสิทธิ์ล่าสุดได้"}).waitFor();
+    assert.equal(await suspended.page.getByRole("heading",{name:heading,exact:true,level:1}).count(),0);
+    await suspended.page.goto(url(projectA));
+    await suspended.page.getByRole("alert").filter({hasText:"ไม่สามารถยืนยันสิทธิ์ของโปรเจกต์ได้"}).waitFor();
+    assert.equal(await suspended.page.getByRole("button",{name:"สร้างงาน",exact:true}).count(),0);
+   }finally{
+    sql("update public.app_users set is_active=true where id="+uuid(actor.id)+";");
+   }
+   try{
+    assert.ok(!(await tasks(owner)).tasks.some(t=>t.title===title),"suspended write must not persist");
+    await suspended.page.goto(url(projectA));
+    await ready(suspended.page,heading,width);
+    assert.deepEqual(suspended.errors,[]);
+   }finally{await suspended.context.close();}
+  }
+  console.log("Actual Server Action browser: same-session People account suspension and restoration passed");
   console.log("Actual Server Action browser: owner, anonymous, outsider, disabled and stale PM denial/readback passed");
  }finally{await browser.close();}
 };
