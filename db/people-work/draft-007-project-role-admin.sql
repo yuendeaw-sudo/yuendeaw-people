@@ -15,7 +15,8 @@ alter table public.work_membership_events enable row level security;
 revoke all on public.work_membership_events from public,anon,authenticated;
 grant select on public.work_membership_events to authenticated;
 create policy work_membership_event_read on public.work_membership_events for select to authenticated
-  using (exists(select 1 from public.work_principals p where p.employee_id=public.work_actor() and p.is_work_owner));
+  -- NULL project can never match a membership; only the verified Work owner passes.
+  using (public.work_can_manage(null::uuid));
 
 create function public.work_set_project_role(p_project uuid,p_employee uuid,p_role text) returns void
 language plpgsql security definer set search_path = '' as $$
@@ -40,7 +41,7 @@ begin
     where project_id=p_project and employee_id=p_employee for update;
   if previous_role is not distinct from p_role then return; end if;
   -- A downgrade is safe even for a suspended principal; new grants require active identity.
-  if not (previous_role='pm' and p_role='member') or previous_role is null then
+  if previous_role is distinct from 'pm' or p_role <> 'member' then
     if not exists(select 1 from public.work_principals p
       join public.employees e on e.id=p.employee_id and e.user_id=p.user_id
       join public.app_users u on u.id=p.user_id
