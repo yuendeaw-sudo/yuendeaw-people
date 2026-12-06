@@ -64,6 +64,8 @@ async function cookieBoundary(actors, task, own, fixture) {
     cookies.set(actor, [...jar].map(([name,value])=>name+"="+encodeURIComponent(value)).join("; "));
   }
   const env = Object.fromEntries(["PATH","HOME","TMPDIR","LANG"].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
+  const shellQA=process.env.WORK_BROWSER_DRIVER?require("./local-auth-shell.cjs"):null;
+  if(shellQA)shellQA.prepare(fixture);
   const child = spawn(process.execPath,[require.resolve("next/dist/bin/next"),"dev","--hostname","127.0.0.1","--port","4174"],{
     cwd:fixture,env:{...env,NEXT_TELEMETRY_DISABLED:"1",WORK_COOKIE_QA:"1",NEXT_PUBLIC_SUPABASE_URL:api.origin,NEXT_PUBLIC_SUPABASE_ANON_KEY:config.ANON_KEY},
     stdio:"ignore",detached:true
@@ -122,7 +124,10 @@ async function cookieBoundary(actors, task, own, fixture) {
     await bad(pm,"assign",{task:created.id,employee:member.employee,minutes:"60"},scope(member));
     await bad(null,"assign",{task:created.id,employee:member.employee,minutes:"60"},scope(pm));
       console.log("Local cookie API read/write and pre-browser denial assertions passed");
-    if(process.env.WORK_BROWSER_DRIVER) await require("./local-auth-browser.cjs")({actors,cookies,projectA,projectB,week,reportedDate,workspace,ok,sql,uuid});
+    if(process.env.WORK_BROWSER_DRIVER){
+      await require("./local-auth-browser.cjs")({actors,cookies,projectA,projectB,week,reportedDate,workspace,ok,sql,uuid});
+      await shellQA.run({actors,cookies,projectA,projectB,week,sql,uuid});
+    }
     // Real existing-token role change: same cookie string, no sign-in or token refresh.
     sql("update public.work_project_members set role='member' where project_id="+uuid(projectA)+" and employee_id="+uuid(pm.employee)+";");
     await ready(pm,projectA,"employee");
