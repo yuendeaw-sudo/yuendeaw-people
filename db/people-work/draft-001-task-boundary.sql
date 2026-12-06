@@ -139,7 +139,8 @@ begin
   if t.status in ('approved','done') then raise exception 'Closed Work allocation cannot be changed' using errcode='22023'; end if;
   if not exists(select 1 from public.work_project_members m join public.work_principals p using(employee_id)
     join public.employees e on e.id=p.employee_id and e.user_id=p.user_id
-    where m.project_id=t.project_id and m.employee_id=p_employee and p.enabled and e.status='active') then
+    join public.app_users u on u.id=p.user_id
+    where m.project_id=t.project_id and m.employee_id=p_employee and p.enabled and e.status='active' and u.is_active is true) then
     raise exception 'Work access denied' using errcode='42501';
   end if;
   select allocation_minutes into old_minutes from public.work_task_assignments where task_id=p_task and employee_id=p_employee;

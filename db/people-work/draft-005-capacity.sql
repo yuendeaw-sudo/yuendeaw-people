@@ -28,8 +28,9 @@ language sql stable security definer set search_path = '' as $$
     select m.employee_id from public.work_project_members m join scope s on s.id=m.project_id
     join public.work_principals p using(employee_id)
     join public.employees e on e.id=p.employee_id and e.user_id=p.user_id
+    join public.app_users u on u.id=p.user_id
     join roster r on r.employee_id=m.employee_id
-    where p.enabled and e.status='active'
+    where p.enabled and e.status='active' and u.is_active is true
   ), person_days as materialized (
     select r.employee_id,p_week_start+g.n as work_date,(e.employee_id is not null) as eligible
     from roster r cross join generate_series(0,6) g(n) left join eligible e using(employee_id)

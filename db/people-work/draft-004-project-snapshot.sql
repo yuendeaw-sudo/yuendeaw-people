@@ -20,13 +20,14 @@ language sql stable security definer set search_path = '' as $$
   )
   select v.employee_id,
     coalesce(nullif(btrim(e.nickname),''),nullif(btrim(e.first_name),''),'พนักงาน') as label,
-    coalesce(s.manager and p.enabled and e.status='active' and
+    coalesce(s.manager and p.enabled and e.status='active' and u.is_active is true and
       exists(select 1 from public.work_project_members m
         where m.project_id=s.id and m.employee_id=v.employee_id),false) as assignable
   from visible v cross join scope s
   join public.work_principals p on p.employee_id=v.employee_id
   left join public.employees e on e.id=p.employee_id and e.user_id=p.user_id
-$$;
+  left join public.app_users u on u.id=p.user_id
+$;
 revoke all on function public.work_project_roster(uuid) from public,anon,authenticated;
 grant execute on function public.work_project_roster(uuid) to authenticated;
 

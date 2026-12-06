@@ -67,6 +67,14 @@ begin
   select planned_minutes into old_minutes from public.work_assignment_days
     where task_id=p_task and employee_id=p_employee and work_date=p_date;
   if coalesce(old_minutes,0)=p_minutes then return; end if;
+  -- A manager can reduce/clear existing work for an unavailable assignee, never add more.
+  if p_minutes>coalesce(old_minutes,0) and not exists(
+    select 1 from public.work_project_members m join public.work_principals p using(employee_id)
+    join public.employees e on e.id=p.employee_id and e.user_id=p.user_id
+    join public.app_users u on u.id=p.user_id
+    where m.project_id=t.project_id and m.employee_id=p_employee
+      and p.enabled and e.status='active' and u.is_active is true
+  ) then raise exception 'Work access denied' using errcode='42501'; end if;
   select coalesce(sum(planned_minutes),0) into other_minutes from public.work_assignment_days
     where task_id=p_task and employee_id=p_employee and work_date<>p_date;
   if other_minutes+p_minutes>a.allocation_minutes then

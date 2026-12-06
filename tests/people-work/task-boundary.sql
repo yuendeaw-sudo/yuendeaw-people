@@ -461,3 +461,49 @@ do $$ begin
 end $$;
 reset role;
 select 'Synthetic People account suspension boundary passed' as result;
+
+-- A suspended assignee is not eligible for new workload, but a scoped PM can clean up prior plans.
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+select public.work_create_task('30000000-0000-0000-0000-000000000001','Suspended target fixture',120) as suspended_target_task \gset
+select public.work_assign_task(:'suspended_target_task','20000000-0000-0000-0000-000000000002',120);
+select public.work_set_assignment_day(:'suspended_target_task','20000000-0000-0000-0000-000000000002','2027-01-05',60);
+select set_config('work_test.suspended_target',:'suspended_target_task',false);
+reset role;
+update public.app_users set is_active=false where id='10000000-0000-0000-0000-000000000002';
+set role authenticated;
+do $$ declare t uuid:=current_setting('work_test.suspended_target')::uuid;
+  target uuid:='20000000-0000-0000-0000-000000000002';
+  project uuid:='30000000-0000-0000-0000-000000000001';
+  s jsonb:=public.work_project_workspace_snapshot(project,'2027-01-04');
+  events_before bigint;
+begin
+  if s is null or not exists(select 1 from jsonb_array_elements(s->'work'->'roster') x where x->>'employee_id'=target::text and x->>'assignable'='false') then raise exception 'Suspended roster eligibility wrong'; end if;
+  if (select count(*) from jsonb_array_elements(s->'capacity'->'rows') x where x->>'employee_id'=target::text and x->'net_minutes'='null'::jsonb)<>7 then raise exception 'Suspended target capacity exposed'; end if;
+  select count(*) into events_before from public.work_task_events where task_id=t;
+  begin perform public.work_assign_task(t,target,120); raise exception 'Suspended target assignment allowed'; exception when insufficient_privilege then null; end;
+  begin perform public.work_set_assignment_day(t,target,'2027-01-05',61); raise exception 'Suspended target plan increase allowed'; exception when insufficient_privilege then null; end;
+  begin perform public.work_set_assignment_day(t,target,'2027-01-06',1); raise exception 'Suspended target new day allowed'; exception when insufficient_privilege then null; end;
+  if (select count(*) from public.work_task_events where task_id=t)<>events_before or
+    (select sum(planned_minutes) from public.work_assignment_days where task_id=t)<>60 then raise exception 'Denied target mutation altered data'; end if;
+  perform public.work_set_assignment_day(t,target,'2027-01-05',30);
+  perform public.work_set_assignment_day(t,target,'2027-01-05',0);
+  perform public.work_unassign_task(t,target);
+  if exists(select 1 from public.work_task_assignments where task_id=t) then raise exception 'Suspended target cleanup failed'; end if;
+end $$;
+reset role;
+update public.app_users set is_active=true where id='10000000-0000-0000-0000-000000000002';
+set role authenticated;
+do $$ declare t uuid:=current_setting('work_test.suspended_target')::uuid;
+  target uuid:='20000000-0000-0000-0000-000000000002';
+  project uuid:='30000000-0000-0000-0000-000000000001';
+  s jsonb:=public.work_project_workspace_snapshot(project,'2027-01-04');
+begin
+  if s is null or not exists(select 1 from jsonb_array_elements(s->'work'->'roster') x where x->>'employee_id'=target::text and x->>'assignable'='true') then raise exception 'Restored target eligibility wrong'; end if;
+  if not exists(select 1 from jsonb_array_elements(s->'capacity'->'rows') x where x->>'employee_id'=target::text and x->>'work_date'='2027-01-05' and x->>'net_minutes'='240') then raise exception 'Restored target capacity wrong'; end if;
+  perform public.work_assign_task(t,target,120);
+  perform public.work_set_assignment_day(t,target,'2027-01-05',60);
+  if (select sum(planned_minutes) from public.work_assignment_days where task_id=t)<>60 then raise exception 'Restored target plan failed'; end if;
+end $$;
+reset role;
+select 'Synthetic suspended Work assignee eligibility and cleanup passed' as result;
