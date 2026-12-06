@@ -9,6 +9,7 @@ type Props={directory:WorkDirectory;navigation:WorkNavigation;initial:WorkWorksp
 /** Unmounted shell; callbacks must independently reauthorize. Native GET navigation clears prior workspace. */
 export function WorkWorkspaceNavigation({directory,navigation:nav,initial,submit,reload}:Props){
  const [locked,setLocked]=useState(false);
+ const [invalidated,setInvalidated]=useState(false);
  const lock=useRef(false);
  const updateLock=(value:boolean)=>{lock.current=value;setLocked(value);};
  useEffect(()=>{
@@ -17,6 +18,7 @@ export function WorkWorkspaceNavigation({directory,navigation:nav,initial,submit
    window.addEventListener("beforeunload",warn);
    return ()=>window.removeEventListener("beforeunload",warn);
  },[locked]);
+ if(invalidated)return <section className="space-y-2"><p role="alert">ไม่สามารถยืนยันสิทธิ์ล่าสุดได้</p><button type="button" className="rounded-lg border border-sand px-4 py-2" onClick={()=>window.location.reload()}>โหลดหน้าใหม่</button></section>;
  if(directory.state!=="ready"||nav.state==="unavailable")return <p role="status">ไม่สามารถยืนยันรายการโปรเจกต์ได้</p>;
  if(nav.state==="empty")return <p role="status">ยังไม่มีโปรเจกต์ในขอบเขตสิทธิ์ของคุณ</p>;
  if(nav.state!=="ready")return <section><p role="alert">ไม่สามารถเปิดโปรเจกต์หรือสัปดาห์ที่เลือกได้</p><a href="?" className="underline">กลับไปเลือกรายการที่มีสิทธิ์</a></section>;
@@ -37,7 +39,11 @@ export function WorkWorkspaceNavigation({directory,navigation:nav,initial,submit
     updateLock(true);
     return submit(op,input);
   }} reload={async()=>{
-    try{return acceptWorkNavigationWorkspace(nav,await reload());}
+    try{
+      const next=acceptWorkNavigationWorkspace(nav,await reload());
+      if(next.state!=="ready")setInvalidated(true);
+      return next;
+    }catch{setInvalidated(true);return {state:"unavailable"};}
     finally{updateLock(false);}
   }}/>
  </section>;
