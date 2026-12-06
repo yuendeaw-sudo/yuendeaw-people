@@ -191,6 +191,37 @@ jobs:
           # Existing nested Next lock entry survived the scoped override in the prior run.
           # Re-resolve PostCSS only, in the disposable candidate, before assessing it.
           npm update postcss --package-lock-only --ignore-scripts --no-audit --no-fund
+          # If the old nested resolution survives, test a fresh disposable lock.
+          # Freeze resolved direct versions to avoid unrelated direct upgrades.
+          if node -e 'const p=require("./package-lock.json").packages;process.exit(p["node_modules/next/node_modules/postcss"]?.version==="8.4.31"?0:1)'; then
+            cp package-lock.json "$RUNNER_TEMP/work-compat-before-fresh-lock.json"
+            node <<'NODE'
+          const fs=require('node:fs');
+          const p=JSON.parse(fs.readFileSync('package.json','utf8'));
+          const {packages}=JSON.parse(fs.readFileSync('package-lock.json','utf8'));
+          for(const group of ['dependencies','devDependencies']){
+            for(const name of Object.keys(p[group]||{})){
+              const version=packages['node_modules/'+name]?.version;
+              if(!version)throw Error('Missing direct candidate resolution: '+name);
+              p[group][name]=version;
+            }
+          }
+          p.devDependencies.postcss='>=8.5.23 <9';
+          p.overrides.next.postcss='$postcss';
+          fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');
+          NODE
+            rm package-lock.json
+            npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+            node - "$RUNNER_TEMP/work-compat-before-fresh-lock.json" <<'NODE'
+          const fs=require('node:fs');
+          const before=JSON.parse(fs.readFileSync(process.argv[2],'utf8')).packages;
+          const after=JSON.parse(fs.readFileSync('package-lock.json','utf8')).packages;
+          const changes=[...new Set([...Object.keys(before),...Object.keys(after)])].sort()
+            .filter(path=>before[path]?.version!==after[path]?.version)
+            .map(path=>({path,before:before[path]?.version??null,after:after[path]?.version??null}));
+          console.log(JSON.stringify({freshDisposableLockChanges:changes},null,2));
+          NODE
+          fi
           sha256sum package.json package-lock.json
           node <<'NODE'
           const fs=require('node:fs');
