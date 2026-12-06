@@ -1,0 +1,2 @@
+# Workspace navigation sprint
+Acceptance: directory-only selection; Bangkok Mon–Sun navigation preserving project; explicit unavailable/empty/invalid states; reject mismatched project/week/mode on reload; native GET and static rendering tests. Explicit project invalid never falls back. Invalid week uses existing default. Full-page navigation resets filters/form state; preservation and browser interaction remain open. No mounted route before hosted QA.
