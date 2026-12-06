@@ -121,6 +121,7 @@ async function cookieBoundary(actors, task, own, fixture) {
     await bad(pm,"create",{project:projectB,title:"Forbidden",minutes:"30",start:"",due:""},scope(pm));
     await bad(pm,"assign",{task:created.id,employee:member.employee,minutes:"60"},scope(member));
     await bad(null,"assign",{task:created.id,employee:member.employee,minutes:"60"},scope(pm));
+    if(process.env.WORK_BROWSER_DRIVER) await require("./local-auth-browser.cjs")({actors,cookies,projectA,projectB,week,reportedDate,workspace,ok,sql,uuid});
     // Real existing-token role change: same cookie string, no sign-in or token refresh.
     sql("update public.work_project_members set role='member' where project_id="+uuid(projectA)+" and employee_id="+uuid(pm.employee)+";");
     await ready(pm,projectA,"employee");
