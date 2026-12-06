@@ -39,6 +39,7 @@ const denied = async (request, label) => {
 const projectA = "30000000-0000-0000-0000-000000000001";
 const projectB = "30000000-0000-0000-0000-000000000002";
 const week = "2026-12-07";
+const reportedDate = "2026-12-01";
 const directory = c => c.rpc("work_project_directory");
 const workspace = (c, p) => c.rpc("work_project_workspace_snapshot", { p_project: p, p_week_start: week });
 const create = (c,p,title) => c.rpc("work_create_task", { p_project:p,p_title:title,p_minutes:120 });
@@ -81,6 +82,9 @@ async function main() {
       (${uuid(projectA)},${uuid(pm.employee)},'pm'),(${uuid(projectA)},${uuid(member.employee)},'member'),
       (${uuid(projectB)},${uuid(outsider.employee)},'member'),(${uuid(projectA)},${uuid(disabled.employee)},'member');
     insert into public.work_capacity_schedule values (${uuid(member.employee)},'${week}',480);
+    insert into public.leave_types values ('40000000-0000-0000-0000-000000000001','annual');
+    insert into public.leave_requests(employee_id,leave_type_id,start_date,end_date,is_half_day,total_days,status,reason)
+      values (${uuid(member.employee)},'40000000-0000-0000-0000-000000000001','${week}','${week}',true,0.5,'approved','Fixture private reason');
     notify pgrst, 'reload schema';
   `);
   // Wait for PostgREST schema cache after the local-only DDL.
@@ -105,8 +109,11 @@ async function main() {
   await ok(pm.c.rpc("work_set_assignment_day",{p_task:task,p_employee:member.employee,p_date:week,p_minutes:90}),"PM allocate day");
   const own=await ok(create(member.c,projectA,"Fixture employee task"),"employee create");
   await denied(member.c.rpc("work_assign_task",{p_task:own,p_employee:pm.employee,p_minutes:120}),"employee reassignment");
-  for(const status of ["ready","in_progress","review"])
+  for(const status of ["ready","in_progress"])
     await ok(member.c.rpc("work_set_task_status",{p_task:own,p_status:status}),"employee status");
+  await ok(member.c.rpc("work_set_reported_time",{p_task:own,p_date:reportedDate,p_minutes:75}),"employee report time");
+  await denied(pm.c.rpc("work_set_reported_time",{p_task:own,p_date:reportedDate,p_minutes:75}),"PM reporting another employee time");
+  await ok(member.c.rpc("work_set_task_status",{p_task:own,p_status:"review"}),"employee submit");
   await denied(member.c.rpc("work_set_task_status",{p_task:own,p_status:"approved"}),"employee approval");
   await denied(member.c.from("work_tasks").update({title:"Forbidden"}).eq("id",own),"direct task update");
   await ok(owner.c.rpc("work_set_task_status",{p_task:own,p_status:"approved"}),"work owner approval");
@@ -117,8 +124,11 @@ async function main() {
   assert.ok(employeeView.work.assignments.some(a=>a.task_id===own&&a.employee_id===member.employee));
   assert.ok(employeeView.capacity.rows.length>0);
   assert.ok(employeeView.capacity.rows.every(row=>row.employee_id===member.employee));
-  assert.ok(employeeView.capacity.rows.some(row=>row.work_date===week&&row.net_minutes===480));
+  assert.ok(employeeView.capacity.rows.some(row=>row.work_date===week&&row.net_minutes===240));
+  assert.ok(employeeView.work.reported.some(row=>row.task_id===own&&row.reported_minutes===75));
   const managerView=await ok(workspace(pm.c,projectA),"manager workspace");
+  assert.ok(managerView.work.reported.some(row=>row.task_id===own&&row.reported_minutes===75));
+  assert.ok(!JSON.stringify(managerView).includes("Fixture private reason"));
   assert.equal(managerView.work.mode,"manager");
   assert.ok(managerView.work.days.some(d=>d.task_id===task&&d.planned_minutes===90));
   assert.equal(await ok(workspace(outsider.c,projectA),"cross-project workspace"),null);
