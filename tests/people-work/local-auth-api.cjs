@@ -1,7 +1,8 @@
 // Real local Supabase Auth + PostgREST, synthetic users only. Never use against hosted People.
 const assert = require("node:assert/strict");
 const { readFileSync, readdirSync } = require("node:fs");
-const { spawnSync } = require("node:child_process");
+const { spawnSync, spawn } = require("node:child_process");
+const { createServerClient } = require("@supabase/ssr");
 const { randomUUID } = require("node:crypto");
 const path = require("node:path");
 const { createClient } = require("@supabase/supabase-js");
@@ -43,6 +44,97 @@ const reportedDate = "2026-12-01";
 const directory = c => c.rpc("work_project_directory");
 const workspace = (c, p) => c.rpc("work_project_workspace_snapshot", { p_project: p, p_week_start: week });
 const create = (c,p,title) => c.rpc("work_create_task", { p_project:p,p_title:title,p_minutes:120 });
+// Browser-equivalent SSR cookies are minted from genuine local password sessions.
+// Only the anon key enters the temporary Next process. No hosted env is inherited.
+async function cookieBoundary(actors, task, own, fixture) {
+  const [pm,member,outsider,owner,disabled] = actors;
+  const cookies = new Map();
+  for (const actor of actors) {
+    const jar = new Map();
+    const ssr = createServerClient(api.origin, config.ANON_KEY, {
+      cookies: {
+        getAll: () => [...jar].map(([name,value]) => ({name,value})),
+        setAll: values => values.forEach(({name,value}) => value ? jar.set(name,value) : jar.delete(name))
+      }
+    });
+    const session = (await ok(actor.c.auth.getSession(),"source local session")).session;
+    assert.ok(session);
+    await ok(ssr.auth.setSession({access_token:session.access_token,refresh_token:session.refresh_token}),"SSR cookie session");
+    assert.ok(jar.size>0,"SSR session must emit cookies");
+    cookies.set(actor, [...jar].map(([name,value])=>name+"="+encodeURIComponent(value)).join("; "));
+  }
+  const env = Object.fromEntries(["PATH","HOME","TMPDIR","LANG"].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
+  const child = spawn(process.execPath,[require.resolve("next/dist/bin/next"),"dev","--hostname","127.0.0.1","--port","4174"],{
+    cwd:fixture,env:{...env,NEXT_TELEMETRY_DISABLED:"1",WORK_COOKIE_QA:"1",NEXT_PUBLIC_SUPABASE_URL:api.origin,NEXT_PUBLIC_SUPABASE_ANON_KEY:config.ANON_KEY},
+    stdio:"ignore",detached:true
+  });
+  let spawnFailed=false;
+  child.on("error",()=>{spawnFailed=true;});
+  const endpoint="http://127.0.0.1:4174/api/work-qa";
+  const request = async (actor,project,body) => {
+    const url=endpoint+"?project="+encodeURIComponent(project)+"&week="+week;
+    const response=await fetch(url,{method:body?"POST":"GET",headers:{...(actor?{cookie:cookies.get(actor)}:{}),...(body?{"content-type":"application/json"}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(30000)});
+    assert.equal(response.status,200,"cookie boundary HTTP status");
+    assert.equal(response.headers.get("cache-control"),"no-store");
+    return response.json();
+  };
+  const scope=(actor,mode="manager",projectId=projectA)=>({actorId:actor.employee,projectId,mode});
+  const command=(actor,op,input,expected)=>request(actor,projectA,{op,input,scope:expected});
+  const good=async(actor,op,input,expected)=>assert.equal((await command(actor,op,input,expected)).ok,true,"cookie "+op+" must succeed");
+  const bad=async(actor,op,input,expected)=>assert.equal((await command(actor,op,input,expected)).ok,false,"cookie "+op+" must fail");
+  const ready=async(actor,project,mode)=>{
+    const state=await request(actor,project);
+    assert.equal(state.navigation.state,"ready","cookie navigation ready");
+    assert.equal(state.initial.state,"ready","cookie workspace ready");
+    assert.equal(state.initial.actorId,actor.employee);
+    assert.equal(state.initial.model.mode,mode);
+    return state;
+  };
+  try {
+    for(let i=0;i<90;i++){
+      if(spawnFailed||child.exitCode!==null)throw Error("isolated Next process exited");
+      try {await request(null,projectA);break;} catch {if(i===89)throw Error("isolated Next endpoint unavailable");}
+      await new Promise(resolve=>setTimeout(resolve,1000));
+    }
+    assert.equal((await request(null,projectA)).initial.state,"unavailable");
+    assert.equal((await request(disabled,projectA)).initial.state,"unavailable");
+    assert.equal((await request(outsider,projectA)).initial.state,"unavailable");
+    await ready(outsider,projectB,"employee");
+    const managerView=await ready(pm,projectA,"manager");
+    assert.ok(!JSON.stringify(managerView).includes("Fixture private reason"));
+    assert.deepEqual(managerView.directory.projects.map(p=>p.id),[projectA]);
+    const employeeView=await ready(member,projectA,"employee");
+    assert.ok(employeeView.initial.rows.every(row=>row.employeeId===member.employee));
+    await ready(owner,projectB,"manager");
+    await good(pm,"create",{project:projectA,title:"Cookie PM task",minutes:"60",start:"",due:""},scope(pm));
+    const created=(await ready(pm,projectA,"manager")).initial.model.tasks.find(t=>t.title==="Cookie PM task");
+    assert.ok(created,"cookie command persisted in readback");
+    await good(pm,"assign",{task:created.id,employee:member.employee,minutes:"60"},scope(pm));
+    await good(pm,"plan",{task:created.id,employee:member.employee,date:week,minutes:"45"},scope(pm));
+    const planned=(await ready(pm,projectA,"manager")).initial.rows.find(row=>row.employeeId===member.employee);
+    assert.ok(planned?.days.some(d=>d.date===week&&d.blocks.some(b=>b.id===created.id&&b.minutes===45)));
+    await good(member,"create",{project:projectA,title:"Cookie employee task",minutes:"30",start:"",due:""},scope(member,"employee"));
+    const self=(await ready(member,projectA,"employee")).initial.model.tasks.find(t=>t.title==="Cookie employee task");
+    assert.ok(self);
+    await bad(member,"assign",{task:self.id,employee:pm.employee,minutes:"30"},scope(member,"employee"));
+    await bad(member,"status",{task:own,status:"approved"},scope(member,"employee"));
+    await bad(pm,"create",{project:projectB,title:"Forbidden",minutes:"30",start:"",due:""},scope(pm));
+    await bad(pm,"assign",{task:created.id,employee:member.employee,minutes:"60"},scope(member));
+    await bad(null,"assign",{task:created.id,employee:member.employee,minutes:"60"},scope(pm));
+    // Real existing-token role change: same cookie string, no sign-in or token refresh.
+    sql("update public.work_project_members set role='member' where project_id="+uuid(projectA)+" and employee_id="+uuid(pm.employee)+";");
+    await ready(pm,projectA,"employee");
+    await bad(pm,"assign",{task,employee:member.employee,minutes:"120"},scope(pm));
+    sql("update public.work_principals set enabled=false where employee_id="+uuid(pm.employee)+";");
+    assert.equal((await request(pm,projectA)).initial.state,"unavailable");
+    await bad(pm,"assign",{task,employee:member.employee,minutes:"120"},scope(pm));
+    console.log("Local Next cookie boundary: scoped reads, PM create/assign/plan, employee self-create, cross-project/stale actor/anonymous/disabled denial and same-cookie downgrade/disable passed");
+  } finally {
+    // Only the process group created by this test; never touch a hosted app.
+    if(child.pid)try{process.kill(-child.pid,"SIGTERM");}catch{}
+  }
+}
+
 async function main() {
   // Use the actual local auth schema, not the synthetic auth.uid() shim.
   sql(`
@@ -134,6 +226,12 @@ async function main() {
   assert.equal(await ok(workspace(outsider.c,projectA),"cross-project workspace"),null);
   assert.deepEqual(await ok(outsider.c.from("work_tasks").select("id").eq("project_id",projectA),"cross-project table read"),[]);
   await denied(create(disabled.c,projectA,"Forbidden"),"disabled creation");
+  if(process.argv[3]){
+    await cookieBoundary(actors,task,own,process.argv[3]);
+    // Restore synthetic role for independent API same-token controls below.
+    sql("update public.work_principals set enabled=true where employee_id="+uuid(pm.employee)+";");
+    sql("update public.work_project_members set role='pm' where project_id="+uuid(projectA)+" and employee_id="+uuid(pm.employee)+";");
+  }
   sql("update public.work_project_members set role='member' where project_id="+uuid(projectA)+" and employee_id="+uuid(pm.employee)+";");
   const downgraded=await ok(directory(pm.c),"same-token role downgrade");
   assert.equal(downgraded.projects[0].mode,"employee");
