@@ -1,0 +1,40 @@
+import "server-only";
+import { createClient } from "@/lib/supabase/server";
+import { dispatchSessionWorkCommand } from "./work-session-command";
+import type { WorkOperation, WorkCommandResult } from "./work-commands";
+
+/** Draft server integration; intentionally not a Server Action or route.
+ * Do not call from a live route until hosted schema, policies, and role runtime pass.
+ * The existing cookie-session anon client carries user authentication; no service client.
+ */
+export async function runSessionWorkCommand(op:WorkOperation,input:Record<string,unknown>):Promise<WorkCommandResult>{
+  try{
+    const supabase=await createClient();
+    return await dispatchSessionWorkCommand({
+      actor:async()=>{
+        const auth=await supabase.auth.getUser();
+        if(auth.error||!auth.data.user)return null;
+        const result=await supabase.rpc("work_actor");
+        return !result.error&&typeof result.data==="string"?result.data:null;
+      },
+      taskProject:async taskId=>{
+        const result=await supabase.from("work_tasks").select("project_id").eq("id",taskId).maybeSingle();
+        return !result.error&&typeof result.data?.project_id==="string"?result.data.project_id:null;
+      },
+      canManage:async projectId=>{
+        const result=await supabase.rpc("work_can_manage",{p_project:projectId});
+        if(result.error)throw new Error("Work permission unavailable");
+        return result.data===true;
+      },
+      isMember:async projectId=>{
+        const result=await supabase.rpc("work_is_member",{p_project:projectId});
+        if(result.error)throw new Error("Work permission unavailable");
+        return result.data===true;
+      },
+      execute:async rpc=>{
+        const result=await supabase.rpc(rpc.name,rpc.args);
+        return {error:result.error};
+      },
+    },op,input);
+  }catch{return {ok:false,message:"ไม่สามารถยืนยันสิทธิ์หรือเชื่อมระบบงานได้"};}
+}

@@ -13,7 +13,7 @@ const transitions: Record<string, readonly string[]> = {
   blocked:["ready","in_progress"],done:[],
 };
 export function nextWorkStatuses(mode: WorkCommandMode, current: string): string[] {
-  return [...(transitions[current] ?? [])].filter(s=>mode==="manager"||!["approved","done","revision"].includes(s));
+  return [...(Object.hasOwn(transitions,current)?transitions[current]:[])].filter(s=>mode==="manager"||!["approved","done","revision"].includes(s));
 }
 export function operationsFor(mode: WorkCommandMode): WorkOperation[] {
   return workOperations.filter(op => mode === "manager" || !managerOnly.has(op));

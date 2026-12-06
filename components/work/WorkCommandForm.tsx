@@ -68,7 +68,7 @@ export function WorkCommandForm({mode,projects,tasks,submit}:Props){
         {schedule&&<><label className="block space-y-1 text-sm"><span>เริ่ม (เวลาไทย)</span><input className={field} key={taskId+"start"} type="datetime-local" name="start" defaultValue={selected?.start??""}/></label><label className="block space-y-1 text-sm"><span>กำหนดส่ง (เวลาไทย)</span><input className={field} key={taskId+"due"} type="datetime-local" name="due" defaultValue={selected?.due??""}/></label><p className="text-sm text-muted sm:col-span-2">เว้นว่างเพื่อล้างวันที่ — ตรวจสอบทั้งสองช่องก่อนบันทึก</p></>}
         {time&&<label className="block space-y-1 text-sm"><span>วันที่ (เวลาไทย)</span><input className={field} type="date" name="date" required/></label>}
         {time&&<p className="text-sm text-muted sm:col-span-2">ระบุยอดรวมของวันสำหรับงานนี้ ไม่ใช่เวลาที่เพิ่มจากเดิม · 0 นาทีจะลบรายการของวัน</p>}
-        {op==="status"&&<Choice name="status" label="สถานะใหม่" options={statuses.filter(([id])=>selected&&nextWorkStatuses(mode,selected.status).includes(id)).map(([id,label])=>({id,label}))}/>}
+        {op==="status"&&<Choice key={taskId} name="status" label="สถานะใหม่" options={statuses.filter(([id])=>selected&&nextWorkStatuses(mode,selected.status).includes(id)).map(([id,label])=>({id,label}))}/>}
         {op==="unassign"&&<p className="text-sm text-muted sm:col-span-2">ต้องล้างเวลาที่จัดสรรไว้ก่อนถอนผู้รับผิดชอบ</p>}
         <button type="submit" disabled={!canSubmit||needsRefresh} className="rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2">{busy?"กำลังบันทึก…":labels[op]}</button>
       </fieldset>

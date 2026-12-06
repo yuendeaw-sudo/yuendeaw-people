@@ -63,3 +63,29 @@ test("next statuses mirror SQL and do not permit employee approval",()=>{
  assert.equal(Array.from(api.nextWorkStatuses("employee","in_progress")).join(","),"review,blocked");
  assert.equal(Array.from(api.nextWorkStatuses("manager","done")).length,0);
 });
+
+const {dispatchSessionWorkCommand:dispatch}=load("lib/work-session-command.ts",{"./work-commands":api});
+test("session dispatcher derives permission per task and never trusts browser role",async()=>{
+ let calls=0;
+ const session={actor:async()=>id,taskProject:async()=>id,canManage:async()=>false,isMember:async()=>true,execute:async()=>{calls++;return {error:null};}};
+ assert.equal((await dispatch(session,"assign",{...data,mode:"manager",role:"owner"})).ok,false);
+ assert.equal((await dispatch(session,"plan",data)).ok,false);
+ assert.equal(calls,0);
+ assert.equal((await dispatch(session,"plan",{...data,employee:id})).ok,true);
+ assert.equal((await dispatch(session,"report",data)).ok,true);
+ assert.equal(calls,2);
+ const manager={...session,canManage:async p=>p===id};
+ assert.equal((await dispatch(manager,"assign",data)).ok,true);
+ assert.equal((await dispatch({...manager,taskProject:async()=>other},"assign",data)).ok,false);
+ assert.equal(calls,3);
+});
+test("session dispatcher fails closed on missing identity, RLS row or permission error",async()=>{
+ let calls=0;
+ const session={actor:async()=>id,taskProject:async()=>id,canManage:async()=>true,isMember:async()=>true,execute:async()=>{calls++;return {error:null};}};
+ for(const s of [{...session,actor:async()=>null},{...session,taskProject:async()=>null},{...session,canManage:async()=>{throw Error("private");}}]){
+  const result=await dispatch(s,"assign",data);assert.equal(result.ok,false);assert.doesNotMatch(result.message,/private/);
+ }
+ assert.equal(calls,0);
+ assert.equal((await dispatch({...session,canManage:async()=>false,isMember:async()=>false},"create",data)).ok,false);
+ assert.equal(calls,0);
+});
