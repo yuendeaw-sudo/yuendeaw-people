@@ -141,7 +141,7 @@ async function main() {
   // Use the actual local auth schema, not the synthetic auth.uid() shim.
   sql(`
     create table public.employees(id uuid primary key,user_id uuid,status text not null,first_name text,nickname text);
-    create table public.app_users(id uuid primary key,is_owner boolean not null,is_active boolean not null default true);
+    create table public.app_users(id uuid primary key,is_owner boolean not null,is_active boolean not null default true,full_name text);
     create table public.leave_types(id uuid primary key,key text not null);
     create table public.leave_requests(id uuid primary key default gen_random_uuid(),employee_id uuid not null references public.employees(id),
       leave_type_id uuid not null references public.leave_types(id),start_date date not null,end_date date not null,
@@ -240,12 +240,18 @@ async function main() {
     assert.ok(await ok(directory(actor.c),"same-token People account restored"));
   }
   assert.equal(await ok(directory(disabled.c),"active People account cannot grant disabled Work"),null);
+  console.log("Local Auth/API baseline read/write, scope, privacy and People suspension assertions passed");
+  if(process.argv[3]){
+    await cookieBoundary(actors,task,own,process.argv[3]);
+    // Restore synthetic role for independent API same-token controls below.
+    sql("update public.work_principals set enabled=true where employee_id="+uuid(pm.employee)+";");
+    sql("update public.work_project_members set role='pm' where project_id="+uuid(projectA)+" and employee_id="+uuid(pm.employee)+";");
+  }
   // Reproduce only the observed legacy own-row policy branch in a disposable database.
   // A row policy is not a column authorization boundary. This experiment is not a
   // production migration and deliberately does not model all HR/admin profile flows.
   console.log("Local legacy account authority candidate QA");
   sql(`
-    alter table public.app_users add column full_name text;
     alter table public.app_users enable row level security;
     create policy fixture_self_read on public.app_users for select to authenticated using (id=auth.uid());
     create policy fixture_self_update on public.app_users for update to authenticated using (id=auth.uid()) with check (id=auth.uid());
@@ -254,7 +260,7 @@ async function main() {
     notify pgrst, 'reload schema';
   `);
   try {
-    // Wait for PostgREST to see the newly modeled safe profile column.
+    // Wait for PostgREST to see the fixture relation and the initial grants.
     for(let i=0;i<30;i++){
       const probe=await pm.c.from("app_users").select("full_name").eq("id",pm.id);
       if(!probe.error)break;
@@ -320,7 +326,19 @@ async function main() {
       return result.data;
     };
     console.log("Local legacy candidate: safe profile API minimal update");
-    await safeProfileResult(pm.c.from("app_users").update({full_name:"Minimal fixture profile"}).eq("id",pm.id),"safe profile minimal write");
+    // PGRST204 means PostgREST rejected the payload before a SQL write. A SELECT
+    // probe alone does not prove the PATCH schema cache is ready after GRANT/REVOKE.
+    // Retry only this pre-execution cache error, with a strict bound; all other
+    // failures and the final readback remain fatal.
+    const minimalWrite=async()=>{
+      for(let i=0;i<15;i++){
+        const result=await pm.c.from("app_users").update({full_name:"Minimal fixture profile"}).eq("id",pm.id);
+        if(result.error?.code!=="PGRST204"||i===14)return result;
+        await new Promise(resolve=>setTimeout(resolve,1000));
+      }
+      throw Error("Unreachable cache probe");
+    };
+    await safeProfileResult(minimalWrite(),"safe profile minimal write");
     const minimal=await ok(pm.c.from("app_users").select("full_name").eq("id",pm.id).single(),"safe profile minimal readback");
     assert.equal(minimal.full_name,"Minimal fixture profile");
     console.log("Local legacy candidate: safe profile API returning update");
@@ -340,19 +358,12 @@ async function main() {
       drop policy fixture_self_read on public.app_users;
       drop policy fixture_self_update on public.app_users;
       alter table public.app_users disable row level security;
-      alter table public.app_users drop column full_name;
+      update public.app_users set full_name=null where id=${uuid(pm.id)};
       update public.app_users set is_active=true where id=${uuid(pm.id)};
       notify pgrst, 'reload schema';
     `);
   }
   assert.ok(await ok(directory(pm.c),"fixture restored after account authority experiment"));
-  console.log("Local Auth/API baseline read/write, scope, privacy and People suspension assertions passed");
-  if(process.argv[3]){
-    await cookieBoundary(actors,task,own,process.argv[3]);
-    // Restore synthetic role for independent API same-token controls below.
-    sql("update public.work_principals set enabled=true where employee_id="+uuid(pm.employee)+";");
-    sql("update public.work_project_members set role='pm' where project_id="+uuid(projectA)+" and employee_id="+uuid(pm.employee)+";");
-  }
   sql("update public.work_project_members set role='member' where project_id="+uuid(projectA)+" and employee_id="+uuid(pm.employee)+";");
   const downgraded=await ok(directory(pm.c),"same-token role downgrade");
   assert.equal(downgraded.projects[0].mode,"employee");
