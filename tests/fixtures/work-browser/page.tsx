@@ -16,6 +16,7 @@ const pause=()=>new Promise<void>(resolve=>setTimeout(resolve,900));
 export default function FixturePage(){
  const [query,setQuery]=useState<string|null>(null);
  const tasks=useRef([base]);
+ const assignments=useRef([{task_id:task,employee_id:employee,allocation_minutes:180}]);
  useEffect(()=>setQuery(window.location.search),[]);
  if(query===null)return <p>Loading fixture…</p>;
  const params=new URLSearchParams(query),mode=params.get("mode")==="employee"?"employee":"manager";
@@ -26,13 +27,16 @@ export default function FixturePage(){
  const week=nav.week;
  const roster=mode==="manager"?[{employee_id:manager,label:"Fixture A",assignable:true},{employee_id:employee,label:"Fixture B",assignable:true}]:[{employee_id:employee,label:"Fixture B",assignable:false}];
  const getWorkspace=():WorkWorkspace=>{
-  const raw={complete:true,actorId:actor,mode,projects:[{id:project,name:"Fixture only project"}],tasks:tasks.current,memberIds:roster.map(r=>r.employee_id),roster,assignments:[{task_id:task,employee_id:employee,allocation_minutes:180}],days:[{task_id:task,employee_id:employee,work_date:week,planned_minutes:120}],reported:[]};
+  const raw={complete:true,actorId:actor,mode,projects:[{id:project,name:"Fixture only project"}],tasks:tasks.current,memberIds:roster.map(r=>r.employee_id),roster,assignments:assignments.current,days:[{task_id:task,employee_id:employee,work_date:week,planned_minutes:120}],reported:[]};
   return buildWorkWorkspace(decodeProjectSnapshot(raw,project,actor,week,now),week,now,null);
  };
  async function submit(op:WorkOperation,input:Record<string,unknown>):Promise<WorkCommandResult>{
   await pause();
   if(op!=="create"||typeof input.title!=="string")return {ok:false,message:"Fixture only"};
-  tasks.current=[...tasks.current,{...base,id:id(10+tasks.current.length),title:input.title,status:"backlog",created_by:actor,self_editable:mode==="employee"}];
+  const minutes=Number(input.minutes),created=id(10+tasks.current.length);
+  if(!Number.isSafeInteger(minutes)||minutes<1||minutes>100800)return {ok:false,message:"Fixture only"};
+  tasks.current=[...tasks.current,{...base,id:created,title:input.title,estimate_minutes:minutes,status:"backlog",created_by:actor,self_editable:mode==="employee"}];
+  if(mode==="employee")assignments.current=[...assignments.current,{task_id:created,employee_id:actor,allocation_minutes:minutes}];
   return {ok:true};
  }
  async function reload():Promise<WorkWorkspace>{
