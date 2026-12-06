@@ -294,8 +294,37 @@ async function main() {
     await permissionDenied(pm.c.from("app_users").update({is_active:true}).eq("id",pm.id).select("is_active").single());
     console.log("Local legacy candidate: protected owner field");
     await permissionDenied(pm.c.from("app_users").update({is_owner:true}).eq("id",pm.id).select("is_owner").single());
-    console.log("Local legacy candidate: safe profile edit");
-    const profile=await ok(pm.c.from("app_users").update({full_name:"Fixture profile"}).eq("id",pm.id).select("full_name").single(),"safe profile write candidate");
+    // Distinguish underlying PostgreSQL column policy from PostgREST request/return semantics.
+    // The SQL probe rolls back and uses the same authenticated role and synthetic identity.
+    console.log("Local legacy candidate: safe profile SQL role probe");
+    sql(`
+      begin;
+      set local role authenticated;
+      select set_config('request.jwt.claim.sub', ${uuid(pm.id)}::text, true);
+      do $probe$
+      declare edited text;
+      begin
+        update public.app_users set full_name='SQL probe' where id=auth.uid() returning full_name into edited;
+        if edited is distinct from 'SQL probe' then raise exception 'Safe profile SQL probe failed'; end if;
+      end $probe$;
+      rollback;
+    `);
+    const safeProfileResult = async (request, label) => {
+      const result=await request;
+      if(result.error){
+        const code=result.error.code;
+        const safeCode=["42501","PGRST116","PGRST204","PGRST205","PGRST301","PGRST302","23502","42703"].includes(code)?code:"other";
+        console.log("Local legacy profile API denial code: "+safeCode);
+      }
+      assert.ok(!result.error,label);
+      return result.data;
+    };
+    console.log("Local legacy candidate: safe profile API minimal update");
+    await safeProfileResult(pm.c.from("app_users").update({full_name:"Minimal fixture profile"}).eq("id",pm.id),"safe profile minimal write");
+    const minimal=await ok(pm.c.from("app_users").select("full_name").eq("id",pm.id).single(),"safe profile minimal readback");
+    assert.equal(minimal.full_name,"Minimal fixture profile");
+    console.log("Local legacy candidate: safe profile API returning update");
+    const profile=await safeProfileResult(pm.c.from("app_users").update({full_name:"Fixture profile"}).eq("id",pm.id).select("full_name").single(),"safe profile returning write");
     assert.equal(profile.full_name,"Fixture profile");
     console.log("Local legacy candidate: account readback");
     const account=await ok(pm.c.from("app_users").select("is_active,is_owner,full_name").eq("id",pm.id).single(),"protected account readback");
