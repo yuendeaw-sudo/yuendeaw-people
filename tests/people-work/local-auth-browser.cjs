@@ -70,6 +70,57 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
    assert.ok(data.assignments.some(a=>a.task_id===saved.id&&a.employee_id===member.employee));
    assert.ok(data.days.some(d=>d.task_id===saved.id&&d.planned_minutes===90));
    assert.deepEqual(manager.errors,[]);await manager.context.close();
+   stage("PM suspended assignee cleanup "+width);
+   let cleaner;
+   try{
+    sql("update public.app_users set is_active=false where id="+uuid(member.id)+";");
+    cleaner=await open(pm,width,projectA);
+    await ready(cleaner.page,"PM Traffic Board",width);
+    await cleaner.page.locator("select").filter({has:cleaner.page.getByRole("option",{name:"มอบหมายงาน",exact:true})}).selectOption("assign");
+    const assignment=form(cleaner.page,"มอบหมายงาน");
+    await assignment.locator("[name=task]").selectOption({label:title});
+    assert.equal(await assignment.locator("[name=employee] option[value='"+member.employee+"']").count(),0);
+    await cleaner.page.locator("select").filter({has:cleaner.page.getByRole("option",{name:"จัดสรรเวลารายวัน",exact:true})}).selectOption("plan");
+    const plan=form(cleaner.page,"จัดสรรเวลารายวัน");
+    await plan.locator("[name=task]").selectOption({label:title});
+    await plan.locator("[name=employee]").selectOption(member.employee);
+    await plan.locator("[name=date]").fill(week);
+    await cleaner.page.getByText("ผู้รับผิดชอบไม่พร้อมรับงานเพิ่ม ลดหรือล้างเวลาเดิมเท่านั้น (สูงสุด 90 นาทีสำหรับวันที่เลือก)",{exact:true}).waitFor();
+    const minutes=plan.locator("[name=minutes]");
+    assert.equal(await minutes.getAttribute("max"),"90");
+    await minutes.fill("91");
+    assert.equal(await minutes.evaluate(el=>el.validity.rangeOverflow),true);
+    const blocked=await pm.c.rpc("work_set_assignment_day",{p_task:saved.id,p_employee:member.employee,p_date:week,p_minutes:91});
+    assert.equal(blocked.error?.code,"42501");
+    assert.ok((await tasks(pm)).days.some(d=>d.task_id===saved.id&&d.employee_id===member.employee&&d.planned_minutes===90));
+    const nextDate=new Date(week+"T00:00:00Z");nextDate.setUTCDate(nextDate.getUTCDate()+1);
+    await plan.locator("[name=date]").fill(nextDate.toISOString().slice(0,10));
+    assert.equal(await plan.locator("[name=minutes]").getAttribute("max"),"0");
+    assert.equal(await plan.locator("[name=minutes]").inputValue(),"0");
+    await plan.locator("[name=date]").fill(week);
+    await plan.locator("[name=minutes]").fill("45");
+    await plan.getByRole("button",{name:"จัดสรรเวลารายวัน",exact:true}).click();
+    await refresh(cleaner.page);
+    assert.ok((await tasks(pm)).days.some(d=>d.task_id===saved.id&&d.employee_id===member.employee&&d.planned_minutes===45));
+    await cmd(cleaner.page,"plan","จัดสรรเวลารายวัน",title,{employee:member.employee,date:week,minutes:"0"});
+    assert.ok(!(await tasks(pm)).days.some(d=>d.task_id===saved.id&&d.employee_id===member.employee));
+    await cmd(cleaner.page,"unassign","ถอนผู้รับผิดชอบ",title,{employee:member.employee});
+    assert.ok(!(await tasks(pm)).assignments.some(a=>a.task_id===saved.id&&a.employee_id===member.employee));
+    assert.deepEqual(cleaner.errors,[]);
+   }finally{
+    sql("update public.app_users set is_active=true where id="+uuid(member.id)+";");
+    if(cleaner)await cleaner.context.close();
+   }
+   const restored=await open(pm,width,projectA);
+   try{
+    await ready(restored.page,"PM Traffic Board",width);
+    await restored.page.locator("select").filter({has:restored.page.getByRole("option",{name:"มอบหมายงาน",exact:true})}).selectOption("assign");
+    const assignment=form(restored.page,"มอบหมายงาน");
+    await assignment.locator("[name=task]").selectOption({label:title});
+    assert.equal(await assignment.locator("[name=employee] option[value='"+member.employee+"']").count(),1);
+    assert.deepEqual(restored.errors,[]);
+   }finally{await restored.context.close();}
+   console.log("Actual Server Action suspended assignee cleanup and restoration passed at "+width+"px");
    stage("employee open and hydrate "+width);
    const employee=await open(member,width,projectA);
    await ready(employee.page,"งานของฉัน",width);
