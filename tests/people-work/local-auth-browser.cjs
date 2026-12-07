@@ -56,29 +56,29 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
  try{
   for(const width of [1280,390]){
    stage("Owner first-time enrollment "+width);
-   const employee=randomUUID(),created=await ok(admin.auth.admin.createUser({email:"browser-enrollment-"+randomUUID()+"@example.invalid",password:randomUUID()+"Aa1!",email_confirm:true}),"browser enrollment synthetic account");
-   const user=created.user.id;
+   const enrollmentEmployeeId=randomUUID(),created=await ok(admin.auth.admin.createUser({email:"browser-enrollment-"+randomUUID()+"@example.invalid",password:randomUUID()+"Aa1!",email_confirm:true}),"browser enrollment synthetic account");
+   const enrollmentUserId=created.user.id;
    let enrollmentPage;
    try{
-    sql(`insert into public.employees(id,user_id,status,first_name) values (${uuid(employee)},${uuid(user)},'active','Fixture browser enrollment'); insert into public.app_users(id,is_owner,is_active) values (${uuid(user)},false,true);`);
+    sql(`insert into public.employees(id,user_id,status,first_name) values (${uuid(enrollmentEmployeeId)},${uuid(enrollmentUserId)},'active','Fixture browser enrollment'); insert into public.app_users(id,is_owner,is_active) values (${uuid(enrollmentUserId)},false,true);`);
     enrollmentPage=await open(owner,width,projectA);
     const panel=enrollmentPage.page.getByRole("region",{name:"เปิดสิทธิ์ People Work"});
-    await panel.locator("[name=enrollmentEmployee]").selectOption(employee);
+    await panel.locator("[name=enrollmentEmployee]").selectOption(enrollmentEmployeeId);
     await panel.getByRole("button",{name:"เปิดสิทธิ์พนักงาน",exact:true}).click();
     await panel.getByText("เปิดสิทธิ์ People Work สำเร็จ กรุณาโหลดหน้าใหม่",{exact:true}).waitFor();
-    const audit=await ok(owner.c.from("work_enrollment_events").select("employee_id,actor_employee_id").eq("employee_id",employee),"browser enrollment audit readback");
-    assert.equal(audit.length,1);assert.equal(audit[0].actor_employee_id,owner.employee);
+    const audit=await ok(owner.c.from("work_enrollment_events").select("employee_id,actor_employee_id").eq("employee_id",enrollmentEmployeeId),"browser enrollment audit readback");
+    assert.equal(audit.length,1);assert.equal(audit[0].actor_employee_id,owner.enrollmentEmployeeId);
     const roster=await ok(owner.c.rpc("work_owner_enrollment_candidates"),"browser enrollment roster readback");
-    assert.ok(!roster.rows.some(r=>r.employeeId===employee));
+    assert.ok(!roster.rows.some(r=>r.employeeId===enrollmentEmployeeId));
     const projectRoster=await ok(owner.c.rpc("work_owner_project_roster",{p_project:projectA}),"browser enrollment project readback");
-    assert.ok(projectRoster.rows.some(r=>r.employeeId===employee&&r.role===null));
+    assert.ok(projectRoster.rows.some(r=>r.employeeId===enrollmentEmployeeId&&r.role===null));
     assert.ok(await enrollmentPage.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"enrollment panel overflow");
     assert.deepEqual(enrollmentPage.errors,[]);
    }finally{
     if(enrollmentPage)await enrollmentPage.context.close();
     // Synthetic local fixture only, never hosted; keep later independent audit tests isolated.
-    sql(`delete from public.work_enrollment_events where employee_id=${uuid(employee)}; delete from public.work_principals where employee_id=${uuid(employee)}; delete from public.employees where id=${uuid(employee)}; delete from public.app_users where id=${uuid(user)};`);
-    await ok(admin.auth.admin.deleteUser(user),"remove synthetic enrollment fixture");
+    sql(`delete from public.work_enrollment_events where employee_id=${uuid(enrollmentEmployeeId)}; delete from public.work_principals where employee_id=${uuid(enrollmentEmployeeId)}; delete from public.employees where id=${uuid(enrollmentEmployeeId)}; delete from public.app_users where id=${uuid(enrollmentUserId)};`);
+    await ok(admin.auth.admin.deleteUser(enrollmentUserId),"remove synthetic enrollment fixture");
    }
    console.log("Owner first enrollment Server Action and database readback passed at "+width);
    stage("Owner project role administration "+width);
