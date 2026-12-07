@@ -46,7 +46,7 @@ const workspace = (c, p) => c.rpc("work_project_workspace_snapshot", { p_project
 const create = (c,p,title) => c.rpc("work_create_task", { p_project:p,p_title:title,p_minutes:120 });
 // Browser-equivalent SSR cookies are minted from genuine local password sessions.
 // Only the anon key enters the temporary Next process. No hosted env is inherited.
-async function cookieBoundary(actors, task, own, fixture) {
+async function cookieBoundary(actors, task, own, fixture, emptyOnly=false) {
   const [pm,member,outsider,owner,disabled] = actors;
   const cookies = new Map();
   for (const actor of actors) {
@@ -65,7 +65,7 @@ async function cookieBoundary(actors, task, own, fixture) {
   }
   const env = Object.fromEntries(["PATH","HOME","TMPDIR","LANG"].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
   const shellQA=process.env.WORK_BROWSER_DRIVER?require("./local-auth-shell.cjs"):null;
-  if(shellQA)shellQA.prepare(fixture);
+  if(shellQA&&!emptyOnly)shellQA.prepare(fixture);
   const child = spawn(process.execPath,[require.resolve("next/dist/bin/next"),"dev","--hostname","127.0.0.1","--port","4174"],{
     cwd:fixture,env:{...env,NEXT_TELEMETRY_DISABLED:"1",WORK_COOKIE_QA:"1",NEXT_PUBLIC_SUPABASE_URL:api.origin,NEXT_PUBLIC_SUPABASE_ANON_KEY:config.ANON_KEY},
     stdio:"ignore",detached:true
@@ -97,6 +97,12 @@ async function cookieBoundary(actors, task, own, fixture) {
       if(spawnFailed||child.exitCode!==null)throw Error("isolated Next process exited");
       try {await request(null,projectA);break;} catch {if(i===89)throw Error("isolated Next endpoint unavailable");}
       await new Promise(resolve=>setTimeout(resolve,1000));
+    }
+    if(emptyOnly){
+      assert.ok(process.env.WORK_BROWSER_DRIVER,"empty owner browser driver required");
+      await require("./local-auth-browser.cjs")({actors,cookies,week,reportedDate,workspace,ok,sql,uuid,admin,emptyOnly:true});
+      console.log("Actual Work route: zero-project owner enrollment and nonowner denial passed before any projects seeded");
+      return;
     }
     assert.equal((await request(null,projectA)).initial.state,"unavailable");
     assert.equal((await request(disabled,projectA)).initial.state,"unavailable");
@@ -138,7 +144,19 @@ async function cookieBoundary(actors, task, own, fixture) {
     console.log("Local Next cookie boundary: scoped reads, PM create/assign/plan, employee self-create, cross-project/stale actor/anonymous/disabled denial and same-cookie downgrade/disable passed");
   } finally {
     // Only the process group created by this test; never touch a hosted app.
-    if(child.pid)try{process.kill(-child.pid,"SIGTERM");}catch{}
+    if(child.pid){
+      if(child.exitCode===null&&child.signalCode===null){
+        const exited=new Promise(resolve=>{
+          const timer=setTimeout(()=>resolve(false),10000);
+          child.once("exit",()=>{clearTimeout(timer);resolve(true);});
+        });
+        try{process.kill(-child.pid,"SIGTERM");}catch{}
+        if(!await exited){
+          try{process.kill(-child.pid,"SIGKILL");}catch{}
+          throw Error("Isolated Next process did not exit");
+        }
+      }
+    }
   }
 }
 
@@ -175,7 +193,20 @@ async function main() {
     insert into public.app_users(id,is_owner,is_active) values (${uuid(a.id)},${a===owner},true);
     insert into public.work_principals(user_id,employee_id,enabled,is_work_owner)
       values (${uuid(a.id)},${uuid(a.employee)},${a!==disabled},${a===owner});
-  `).join("\n") + `
+  `).join("\n"));
+  if(process.argv[3]&&process.env.WORK_BROWSER_DRIVER){
+    for(let i=0;i<30;i++){
+      const probe=await directory(owner.c);
+      if(!probe.error&&probe.data?.actorId===owner.employee){
+        assert.deepEqual(probe.data.projects,[]);
+        break;
+      }
+      if(i===29)throw Error("Local zero-project directory not ready");
+      await new Promise(resolve=>setTimeout(resolve,1000));
+    }
+    await cookieBoundary(actors,null,null,process.argv[3],true);
+  }
+  sql(`
     insert into public.work_projects(id,name) values (${uuid(projectA)},'Fixture A'),(${uuid(projectB)},'Fixture B');
     insert into public.work_project_members values
       (${uuid(projectA)},${uuid(pm.employee)},'pm'),(${uuid(projectA)},${uuid(member.employee)},'member'),
