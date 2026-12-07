@@ -149,5 +149,6 @@ async function main() {
   assert.deepEqual(await ok(owner.c.from("work_project_members").select("employee_id").eq("project_id",request),"full HR new project membership"),[]);
   assert.ok((await ok(directory(owner),"full HR owner new project directory")).projects.some(p=>p.id===request&&p.name===projectName));
   console.log("Full HR owner project creation and idempotent audit passed");
+  await require("./full-hr-route-authority.cjs")({cfg,api,admin,owner,member,outsider,ok,root,fixture:path.dirname(process.argv[2])});
 }
 main().catch(e=>{console.error("Full HR QA failed: "+(e instanceof Error?e.message:"unknown"));process.exitCode=1;});

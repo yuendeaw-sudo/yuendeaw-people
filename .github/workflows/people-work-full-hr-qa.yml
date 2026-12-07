@@ -5,7 +5,12 @@ on:
     paths:
       - 'supabase/migrations/**'
       - 'db/people-work/**'
-      - 'tests/people-work/full-hr-compat.cjs'
+      - 'tests/people-work/full-hr-*.cjs'
+      - 'lib/auth.ts'
+      - 'lib/office-policy.ts'
+      - 'lib/supabase/**'
+      - 'app/api/profile/**'
+      - 'package*.json'
       - 'tests/people-work/account-authority-candidate.sql'
       - '.github/workflows/people-work-full-hr-qa.yml'
   push:
@@ -13,7 +18,12 @@ on:
     paths:
       - 'supabase/migrations/**'
       - 'db/people-work/**'
-      - 'tests/people-work/full-hr-compat.cjs'
+      - 'tests/people-work/full-hr-*.cjs'
+      - 'lib/auth.ts'
+      - 'lib/office-policy.ts'
+      - 'lib/supabase/**'
+      - 'app/api/profile/**'
+      - 'package*.json'
       - 'tests/people-work/account-authority-candidate.sql'
       - '.github/workflows/people-work-full-hr-qa.yml'
 permissions:
@@ -40,6 +50,7 @@ jobs:
           set -euo pipefail
           umask 077
           node --check tests/people-work/full-hr-compat.cjs
+          node --check tests/people-work/full-hr-route-authority.cjs
           root="$PWD"
           fixture="$(mktemp -d "$RUNNER_TEMP/work-full-hr.XXXXXX")"
           cd "$fixture"
