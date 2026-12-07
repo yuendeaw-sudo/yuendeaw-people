@@ -42,5 +42,6 @@ export type CreateProjectResult={ok:boolean;message:string;projectId:string|null
 export function normalizeWorkProjectName(raw:unknown):string|null{
  if(typeof raw!=="string")return null;
  const name=raw.trim();
- return name.length>=1&&name.length<=160&&!/[\u0000-\u001f\u007f]/.test(name)?name:null;
+ const hasControl=Array.from(name).some(c=>{const code=c.charCodeAt(0);return code<=31||(code>=127&&code<=159);});
+ return name.length>=1&&name.length<=160&&!hasControl?name:null;
 }

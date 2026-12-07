@@ -21,7 +21,7 @@ begin
   if actor is null or not public.work_can_manage(null::uuid) then
     raise exception 'Work access denied' using errcode='42501';
   end if;
-  if p_request is null or clean is null or length(clean) not between 1 and 160 then
+  if p_request is null or clean is null or length(clean) not between 1 and 160 or clean ~ '[[:cntrl:]]' then
     raise exception 'Invalid project' using errcode='22023';
   end if;
   insert into public.work_projects(id,name) values(p_request,clean)

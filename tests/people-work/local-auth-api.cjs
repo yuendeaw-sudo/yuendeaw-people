@@ -206,6 +206,12 @@ async function main() {
     }
     await cookieBoundary(actors,null,null,process.argv[3],true);
   }
+  for(let i=0;i<30;i++){
+    const probe=await directory(owner.c);
+    if(!probe.error&&probe.data?.actorId===owner.employee)break;
+    if(i===29)throw Error("Local project creation schema cache not ready");
+    await new Promise(resolve=>setTimeout(resolve,1000));
+  }
   const projectRequest=randomUUID();
   const createProject=(actor,name,request=projectRequest)=>actor.c.rpc("work_create_project",{p_request:request,p_name:name});
   for(const actor of [pm,member,disabled])await denied(createProject(actor,"Forbidden"),"nonowner project creation");

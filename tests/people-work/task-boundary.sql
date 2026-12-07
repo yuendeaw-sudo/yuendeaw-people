@@ -585,6 +585,8 @@ do $$ declare req uuid:=gen_random_uuid();
 begin
  begin perform public.work_create_project(req,'   '); raise exception 'Blank project accepted'; exception when invalid_parameter_value then null; end;
  begin perform public.work_create_project(req,repeat('x',161)); raise exception 'Oversize name accepted'; exception when invalid_parameter_value then null; end;
+ begin perform public.work_create_project(req,'Invalid'||chr(10)||'name'); raise exception 'Control characters accepted'; exception when invalid_parameter_value then null; end;
+ begin insert into public.work_projects(id,name) values(req,'Direct'); raise exception 'Direct project insert allowed'; exception when insufficient_privilege then null; end;
  if public.work_create_project(req,'  Fixture created  ') is distinct from req
     or public.work_create_project(req,'Fixture created') is distinct from req then raise exception 'Project retry changed ID'; end if;
  if (select count(*) from public.work_project_creation_events where project_id=req and actor_user_id=auth.uid() and actor_employee_id=public.work_actor() and project_name='Fixture created')<>1 then raise exception 'Project audit missing'; end if;
