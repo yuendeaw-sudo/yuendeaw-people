@@ -102,7 +102,8 @@ begin
   select role into previous_role from public.work_project_members
     where project_id=p_project and employee_id=p_employee;
   if previous_role is distinct from p_expected_role then
-    raise exception 'Membership changed; reload' using errcode='40001';
+    -- A stale form is a business conflict, not a retryable serialization failure.
+    raise exception 'Membership changed; reload' using errcode='PT409';
   end if;
   perform public.work_set_project_role(p_project,p_employee,p_role);
 end $$;

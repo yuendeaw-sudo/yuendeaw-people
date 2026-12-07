@@ -564,7 +564,7 @@ begin
  if public.work_owner_project_roster(gen_random_uuid()) is not null then raise exception 'Unknown project roster returned'; end if;
  select count(*) into n from public.work_membership_events;
  perform public.work_change_project_role(p,e,'pm','member');
- begin perform public.work_change_project_role(p,e,'member','member'); raise exception 'Stale change accepted'; exception when serialization_failure then null; end;
+ begin perform public.work_change_project_role(p,e,'member','member'); raise exception 'Stale change accepted'; exception when sqlstate 'PT409' then null; end;
  if (select count(*) from public.work_membership_events)<>n+1 then raise exception 'Stale audit mutation'; end if;
  perform public.work_change_project_role(p,e,'member','pm');
 end $$;
