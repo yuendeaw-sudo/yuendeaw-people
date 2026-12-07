@@ -154,8 +154,8 @@ async function main() {
     revoke all on public.employees,public.app_users,public.leave_types,public.leave_requests from public,anon,authenticated;
   `);
   const root = path.resolve(__dirname, "../../db/people-work");
-  const drafts = readdirSync(root).filter(f => /^draft-00[1-7]-.*\.sql$/.test(f)).sort();
-  assert.equal(drafts.length,7);
+  const drafts = readdirSync(root).filter(f => /^draft-00[1-8]-.*\.sql$/.test(f)).sort();
+  assert.equal(drafts.length,8);
   for (const file of drafts) sql(undefined,path.join(root,file));
   sql("notify pgrst, 'reload schema';");
   const actors = [];
@@ -421,6 +421,7 @@ async function main() {
   assert.equal(await ok(directory(pm.c),"same-token disable"),null);
   assert.equal(await ok(workspace(pm.c,projectA),"same-token disabled workspace"),null);
   console.log("Local genuine Auth + PostgREST: PM, employee, outsider, Work owner, disabled, anonymous, role downgrade and revocation passed");
+  await require("./local-auth-enrollment.cjs")({admin,client,owner,member,disabled,ok,denied,sql,uuid,directory});
 }
 main().catch(error=>{
   // Do not emit browser call logs, URLs, headers, credentials, or arbitrary exception text.
