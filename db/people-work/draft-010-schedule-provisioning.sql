@@ -20,7 +20,7 @@ create policy work_capacity_schedule_event_read on public.work_capacity_schedule
 
 -- Minimal global directory, independent of existing project membership.
 create function public.work_owner_schedule_roster() returns jsonb
-language sql stable security definer set search_path = '' as $
+language sql stable security definer set search_path = '' as $schedule_roster$
   with scope as materialized (
     select public.work_actor() as actor where public.work_can_manage(null::uuid)
   ), candidates as materialized (
@@ -36,7 +36,7 @@ language sql stable security definer set search_path = '' as $
     else jsonb_build_object('complete',true,'actorId',s.actor,'rows',
       coalesce((select jsonb_agg(to_jsonb(c) order by c.label,c."employeeId") from candidates c),'[]'::jsonb)) end
   from scope s
-$;
+$schedule_roster$;
 revoke all on function public.work_owner_schedule_roster() from public,anon,authenticated;
 grant execute on function public.work_owner_schedule_roster() to authenticated;
 

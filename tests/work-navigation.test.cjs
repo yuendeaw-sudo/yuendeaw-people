@@ -85,25 +85,26 @@ test("shell Work entry requires matching active directory, not legacy role or pr
  assert.equal(await navLib.withWorkShellLink(groups,true,id(8),async()=>{throw Error("unavailable");}),groups);
 });
 
-test("actual Work route mounts enrollment for verified zero-project owner only",async()=>{
+test("actual Work route mounts enrollment and schedule for verified zero-project owner only",async()=>{
  const React=require("react"),{renderToStaticMarkup}=require("react-dom/server");
- let state={directory:{state:"ready",actorId:id(8),projects:[]},navigation:{state:"empty"},initial:{state:"unavailable"}},roster={actorId:id(8),rows:[]},reads=0,owner=true;
+ let state={directory:{state:"ready",actorId:id(8),projects:[]},navigation:{state:"empty"},initial:{state:"unavailable"}},roster={actorId:id(8),rows:[]},reads=0,scheduleReads=0,owner=true;
  const {default:Page}=load("app/(app)/work/page.tsx",{
   "next/navigation":{notFound:()=>{throw Error("disabled");}},
   "@/lib/work-preview-gate":{workPreviewEnabled:()=>true},
   "@/components/work/WorkWorkspaceNavigation":{WorkWorkspaceNavigation:()=>null},
-  "@/components/work/WorkOwnerRoles":{WorkOwnerRoles:()=>null,WorkOwnerEnrollment:()=>React.createElement("div",null,"Enrollment panel"),WorkOwnerProjectCreate:()=>React.createElement("div",null,"Project creation panel")},
-  "@/lib/work-project-read-server":{loadSessionWorkNavigation:async()=>state,loadSessionWorkOwner:async actor=>{assert.equal(actor,id(8));return owner;},loadSessionEnrollmentRoster:async actor=>{assert.equal(actor,id(8));reads++;return roster;}},
+  "@/lib/traffic-week":load("lib/traffic-week.ts"),
+  "@/components/work/WorkOwnerRoles":{WorkOwnerRoles:()=>null,WorkOwnerEnrollment:()=>React.createElement("div",null,"Enrollment panel"),WorkOwnerProjectCreate:()=>React.createElement("div",null,"Project creation panel"),WorkOwnerSchedule:({initialWeek})=>React.createElement("div",null,"Schedule panel "+initialWeek)},
+  "@/lib/work-project-read-server":{loadSessionWorkNavigation:async()=>state,loadSessionWorkOwner:async actor=>{assert.equal(actor,id(8));return owner;},loadSessionEnrollmentRoster:async actor=>{assert.equal(actor,id(8));reads++;return roster;},loadSessionScheduleRoster:async actor=>{assert.equal(actor,id(8));scheduleReads++;return roster;}},
   "@/lib/work-command-server":{}
  },true);
  // VM loader supplies an empty environment and no real database.
- const props={searchParams:Promise.resolve({})};
+ const props={searchParams:Promise.resolve({week:"2027-02-01"})};
  const render=async()=>renderToStaticMarkup(await Page(props));
- const first=await render();assert.match(first,/Enrollment panel/);assert.match(first,/Project creation panel/);
- roster=null;owner=false;const denied=await render();assert.doesNotMatch(denied,/Enrollment panel/);assert.doesNotMatch(denied,/Project creation panel/);
+ const first=await render();assert.match(first,/Enrollment panel/);assert.match(first,/Project creation panel/);assert.match(first,/Schedule panel 2027-02-01/);
+ roster=null;owner=false;const denied=await render();assert.doesNotMatch(denied,/Enrollment panel/);assert.doesNotMatch(denied,/Project creation panel/);assert.doesNotMatch(denied,/Schedule panel/);
  state={...state,navigation:{state:"invalid"}};assert.doesNotMatch(await render(),/Enrollment panel/);
  state={...state,directory:{state:"unavailable"},navigation:{state:"unavailable"}};assert.doesNotMatch(await render(),/Enrollment panel/);
- assert.equal(reads,2);
+ assert.equal(reads,2);assert.equal(scheduleReads,1);
 });
 
 test("project creation normalizes bounded nonempty names",()=>{
