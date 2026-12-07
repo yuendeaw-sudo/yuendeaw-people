@@ -1,6 +1,7 @@
 // Genuine Next Server Actions, browser cookies and local DB readback. No hosted access.
 const assert=require("node:assert/strict");
-module.exports=async function browserActions({actors,cookies,projectA,projectB,week,reportedDate,workspace,ok,sql,uuid}){
+const {randomUUID}=require("node:crypto");
+module.exports=async function browserActions({actors,cookies,projectA,projectB,week,reportedDate,workspace,ok,sql,uuid,admin}){
  const [pm,member,outsider,owner,disabled]=actors;
  const stage=(label)=>console.log("Local browser QA stage: "+label);
  const {chromium}=require(process.env.WORK_BROWSER_DRIVER+"/node_modules/playwright");
@@ -54,6 +55,32 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
  const tasks=async(actor)=> (await ok(workspace(actor.c,projectA),"browser database readback")).work;
  try{
   for(const width of [1280,390]){
+   stage("Owner first-time enrollment "+width);
+   const employee=randomUUID(),created=await ok(admin.auth.admin.createUser({email:"browser-enrollment-"+randomUUID()+"@example.invalid",password:randomUUID()+"Aa1!",email_confirm:true}),"browser enrollment synthetic account");
+   const user=created.user.id;
+   let enrollmentPage;
+   try{
+    sql(`insert into public.employees(id,user_id,status,first_name) values (${uuid(employee)},${uuid(user)},'active','Fixture browser enrollment'); insert into public.app_users(id,is_owner,is_active) values (${uuid(user)},false,true);`);
+    enrollmentPage=await open(owner,width,projectA);
+    const panel=enrollmentPage.page.getByRole("region",{name:"เปิดสิทธิ์ People Work"});
+    await panel.locator("[name=enrollmentEmployee]").selectOption(employee);
+    await panel.getByRole("button",{name:"เปิดสิทธิ์พนักงาน",exact:true}).click();
+    await panel.getByText("เปิดสิทธิ์ People Work สำเร็จ กรุณาโหลดหน้าใหม่",{exact:true}).waitFor();
+    const audit=await ok(owner.c.from("work_enrollment_events").select("employee_id,actor_employee_id").eq("employee_id",employee),"browser enrollment audit readback");
+    assert.equal(audit.length,1);assert.equal(audit[0].actor_employee_id,owner.employee);
+    const roster=await ok(owner.c.rpc("work_owner_enrollment_candidates"),"browser enrollment roster readback");
+    assert.ok(!roster.rows.some(r=>r.employeeId===employee));
+    const projectRoster=await ok(owner.c.rpc("work_owner_project_roster",{p_project:projectA}),"browser enrollment project readback");
+    assert.ok(projectRoster.rows.some(r=>r.employeeId===employee&&r.role===null));
+    assert.ok(await enrollmentPage.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"enrollment panel overflow");
+    assert.deepEqual(enrollmentPage.errors,[]);
+   }finally{
+    if(enrollmentPage)await enrollmentPage.context.close();
+    // Synthetic local fixture only, never hosted; keep later independent audit tests isolated.
+    sql(`delete from public.work_enrollment_events where employee_id=${uuid(employee)}; delete from public.work_principals where employee_id=${uuid(employee)}; delete from public.employees where id=${uuid(employee)}; delete from public.app_users where id=${uuid(user)};`);
+    await ok(admin.auth.admin.deleteUser(user),"remove synthetic enrollment fixture");
+   }
+   console.log("Owner first enrollment Server Action and database readback passed at "+width);
    stage("Owner project role administration "+width);
    const administrator=await open(owner,width,projectA);
    try{
@@ -84,6 +111,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
    const manager=await open(pm,width,projectA);
    await ready(manager.page,"PM Traffic Board",width);
    assert.equal(await manager.page.getByRole("region",{name:"จัดการสิทธิ์โปรเจกต์"}).count(),0);
+   assert.equal(await manager.page.getByRole("region",{name:"เปิดสิทธิ์ People Work"}).count(),0);
    const title="Action PM "+width;
    stage("PM create "+width);
    await create(manager.page,title);

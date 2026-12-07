@@ -1,5 +1,5 @@
 import "server-only";
-import { decodeOwnerRoster, validWorkId, validRole, canChangeProjectRole, type OwnerRoster, type OwnerRoleResult } from "./work-owner-roles";
+import { decodeEnrollmentRoster, type EnrollmentRoster, type EnrollmentResult, decodeOwnerRoster, validWorkId, validRole, canChangeProjectRole, type OwnerRoster, type OwnerRoleResult } from "./work-owner-roles";
 import { loadWorkNavigationState } from "./work-navigation";
 import { decodeWorkDirectory, type WorkDirectory } from "./work-directory";
 import { createClient } from "@/lib/supabase/server";
@@ -98,5 +98,37 @@ export async function changeSessionProjectRole(projectId:string,expectedActor:st
   if(!after)return denied;
   if(result.error||after.rows.find(r=>r.employeeId===employeeId)?.role!==role)return {ok:false,message:"ไม่สามารถยืนยันการเปลี่ยนสิทธิ์ได้ กรุณาตรวจสอบใหม่",roster:after};
   return {ok:true,message:"บันทึกสิทธิ์สำเร็จ กรุณาโหลดหน้าใหม่เพื่ออัปเดตตารางงาน",roster:after};
+ }catch{return denied;}
+}
+
+/** Enrollment is global to Work, not to a project; only the verified Work owner RPC may grant it. */
+export async function loadSessionEnrollmentRoster(expectedActor:string):Promise<EnrollmentRoster|null>{
+ try{
+  if(!validWorkId(expectedActor))return null;
+  const supabase=await createClient();
+  const auth=await supabase.auth.getUser();
+  if(auth.error||!auth.data.user)return null;
+  const actor=await supabase.rpc("work_actor");
+  if(actor.error||actor.data!==expectedActor)return null;
+  const result=await supabase.rpc("work_owner_enrollment_candidates");
+  return result.error?null:decodeEnrollmentRoster(result.data,expectedActor);
+ }catch{return null;}
+}
+export async function enrollSessionEmployee(expectedActor:string,employeeId:unknown):Promise<EnrollmentResult>{
+ const denied={ok:false,message:"ไม่สามารถยืนยันการเปิดสิทธิ์ได้ กรุณาโหลดหน้าใหม่"};
+ try{
+  if(!validWorkId(employeeId))return denied;
+  const before=await loadSessionEnrollmentRoster(expectedActor);
+  if(!before?.rows.some(r=>r.employeeId===employeeId))return denied;
+  const supabase=await createClient();
+  const auth=await supabase.auth.getUser();
+  if(auth.error||!auth.data.user)return denied;
+  const actor=await supabase.rpc("work_actor");
+  if(actor.error||actor.data!==expectedActor)return denied;
+  const result=await supabase.rpc("work_enroll_employee",{p_employee:employeeId});
+  if(result.error)return denied;
+  const after=await loadSessionEnrollmentRoster(expectedActor);
+  if(!after||after.rows.some(r=>r.employeeId===employeeId))return denied;
+  return {ok:true,message:"เปิดสิทธิ์ People Work สำเร็จ กรุณาโหลดหน้าใหม่"};
  }catch{return denied;}
 }

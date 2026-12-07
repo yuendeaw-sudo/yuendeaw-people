@@ -125,7 +125,7 @@ async function cookieBoundary(actors, task, own, fixture) {
     await bad(null,"assign",{task:created.id,employee:member.employee,minutes:"60"},scope(pm));
       console.log("Local cookie API read/write and pre-browser denial assertions passed");
     if(process.env.WORK_BROWSER_DRIVER){
-      await require("./local-auth-browser.cjs")({actors,cookies,projectA,projectB,week,reportedDate,workspace,ok,sql,uuid});
+      await require("./local-auth-browser.cjs")({actors,cookies,projectA,projectB,week,reportedDate,workspace,ok,sql,uuid,admin});
       await shellQA.run({actors,cookies,projectA,projectB,week,sql,uuid});
     }
     // Real existing-token role change: same cookie string, no sign-in or token refresh.

@@ -25,3 +25,13 @@ test("owner role form allows only real changes and suspended PM downgrade",()=>{
  assert.equal(ownerExports.canChangeProjectRole({...row,role:"member"},"pm"),false);
  assert.equal(ownerExports.canChangeProjectRole({...row,role:null,active:true},"pm"),true);
 });
+
+test("enrollment roster is actor-bound, minimal and fails closed",()=>{
+ const row={employeeId:id(4),label:"Fixture",private:"never serialize"};
+ const r={complete:true,actorId:a,rows:[row]};
+ const d=ownerExports.decodeEnrollmentRoster(r,a);
+ assert.equal(d.rows[0].private,undefined);
+ assert.equal(d.rows[0].employeeId,row.employeeId);
+ assert.equal(ownerExports.decodeEnrollmentRoster({...r,rows:[]},a).rows.length,0);
+ for(const bad of [null,{...r,actorId:id(8)},{...r,complete:false},{...r,rows:[row,row]},{...r,rows:[{...row,employeeId:"bad"}]},{...r,rows:[{...row,label:" "}]},{...r,rows:Array(2001).fill(row)}])assert.equal(ownerExports.decodeEnrollmentRoster(bad,a),null);
+});

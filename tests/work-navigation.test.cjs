@@ -1,5 +1,5 @@
 const {test}=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm"),ts=require("typescript");
-function load(path,imports={},jsx=false){const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(path,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,...(jsx?{jsx:ts.JsxEmit.ReactJSX}:{})}}).outputText,{exports,require:id=>Object.hasOwn(imports,id)?imports[id]:require(id)});return exports;}
+function load(path,imports={},jsx=false){const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync(path,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,...(jsx?{jsx:ts.JsxEmit.ReactJSX}:{})}}).outputText,{exports,process:{env:{}},require:id=>Object.hasOwn(imports,id)?imports[id]:require(id)});return exports;}
 const navLib=load("lib/work-navigation.ts",{"./traffic-week":load("lib/traffic-week.ts"),"./work-directory":load("lib/work-directory.ts")});
 const {resolveWorkNavigation:resolve,acceptWorkNavigationWorkspace:accept,workNavigationHref:href}=navLib;
 const id=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
@@ -83,4 +83,25 @@ test("shell Work entry requires matching active directory, not legacy role or pr
  for(const denied of [{state:"unavailable"},{...directory,actorId:id(9)}])
   assert.equal(await navLib.withWorkShellLink(groups,true,id(8),async()=>denied),groups);
  assert.equal(await navLib.withWorkShellLink(groups,true,id(8),async()=>{throw Error("unavailable");}),groups);
+});
+
+test("actual Work route mounts enrollment for verified zero-project owner only",async()=>{
+ const React=require("react"),{renderToStaticMarkup}=require("react-dom/server");
+ let state={directory:{state:"ready",actorId:id(8),projects:[]},navigation:{state:"empty"},initial:{state:"unavailable"}},roster={actorId:id(8),rows:[]},reads=0;
+ const {default:Page}=load("app/(app)/work/page.tsx",{
+  "next/navigation":{notFound:()=>{throw Error("disabled");}},
+  "@/lib/work-preview-gate":{workPreviewEnabled:()=>true},
+  "@/components/work/WorkWorkspaceNavigation":{WorkWorkspaceNavigation:()=>null},
+  "@/components/work/WorkOwnerRoles":{WorkOwnerRoles:()=>null,WorkOwnerEnrollment:()=>React.createElement("div",null,"Enrollment panel")},
+  "@/lib/work-project-read-server":{loadSessionWorkNavigation:async()=>state,loadSessionEnrollmentRoster:async actor=>{assert.equal(actor,id(8));reads++;return roster;}},
+  "@/lib/work-command-server":{}
+ },true);
+ // VM loader supplies an empty environment and no real database.
+ const props={searchParams:Promise.resolve({})};
+ const render=async()=>renderToStaticMarkup(await Page(props));
+ assert.match(await render(),/Enrollment panel/);
+ roster=null;assert.doesNotMatch(await render(),/Enrollment panel/);
+ state={...state,navigation:{state:"invalid"}};assert.doesNotMatch(await render(),/Enrollment panel/);
+ state={...state,directory:{state:"unavailable"},navigation:{state:"unavailable"}};assert.doesNotMatch(await render(),/Enrollment panel/);
+ assert.equal(reads,2);
 });
