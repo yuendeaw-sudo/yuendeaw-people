@@ -153,6 +153,26 @@ async function main() {
   const observed=await ok(admin.from("app_users").select("is_active").eq("id",pm.user).single(),"baseline account readback");
   assert.equal(observed.is_active,Boolean(!prior.error&&prior.data?.some(x=>x.is_active===true)));
   console.log("Full HR baseline self-reactivation: "+(observed.is_active?"reproduced":"not reproduced"));
+  // Before any QA-only HR patch, prove the downstream effect on actual Work
+  // RPCs using the same suspended session and an independently authorized readback.
+  const probeWorkAfterAccountWrite=async()=>{
+    const visible=await ok(directory(pm),"Work directory after account write");
+    const workspace=await ok(pm.c.rpc("work_project_workspace_snapshot",{p_project:a,p_week_start:week}),"Work workspace after account write");
+    const title="Fixture authority probe "+randomUUID();
+    const mutation=await pm.c.rpc("work_create_task",{p_project:a,p_title:title,p_minutes:15});
+    const rows=await ok(owner.c.from("work_tasks").select("id").eq("project_id",a).eq("title",title),"independent Work task readback");
+    assert.ok(rows.length<=1,"unexpected duplicate authority probe");
+    const taskCreated=rows.length===1;
+    if(taskCreated){
+      assert.ok(!mutation.error,"created task must agree with response");
+      assert.equal(mutation.data,rows[0].id,"created task identity readback");
+    }else{
+      assert.ok(mutation.error,"denied task must agree with response");
+    }
+    return {directoryVisible:visible!==null,workspaceVisible:workspace!==null,taskCreated};
+  };
+  const trackedWorkAuthority={selfReactivated:observed.is_active,...await probeWorkAfterAccountWrite()};
+  console.log("Tracked Work authority after self-reactivation attempt: "+JSON.stringify(trackedWorkAuthority));
   sql("update public.app_users set is_active=false where id="+id(pm.user)+";");
   sql(undefined,path.join(__dirname,"account-authority-candidate.sql"));
   // Wait only for schema/grant propagation; each attempt must retain the same security assertion.
@@ -165,6 +185,8 @@ async function main() {
   }
   assert.deepEqual(profile.data,[{full_name:"Fixture profile"}]);
   await denied(pm.c.from("app_users").update({is_active:true}).eq("id",pm.user),"self-reactivation");
+  assert.deepEqual(await probeWorkAfterAccountWrite(),{directoryVisible:false,workspaceVisible:false,taskCreated:false},"candidate must deny downstream Work access after attempted self-reactivation");
+  console.log("QA-only account candidate: downstream Work directory, workspace and task creation denied");
   await denied(member.c.from("app_users").update({is_owner:true}).eq("id",member.user),"self-promotion");
   await denied(legacy.c.from("app_users").update({is_active:true}).eq("id",pm.user),"direct legacy owner authority write");
   await denied(member.c.from("app_users").update({email:"changed@example.invalid"}).eq("id",member.user),"identity email write");
@@ -200,5 +222,7 @@ async function main() {
   console.log("Full HR owner project creation and idempotent audit passed");
   await require("./full-hr-route-authority.cjs")({cfg,api,admin,owner,member,outsider,ok,root,fixture:path.dirname(process.argv[2])});
   await require("./full-hr-privileged-rls.cjs")({admin,owner,pm,member,outsider,ok,sql,root});
+  // Write only the tracked observation, never substitute candidate results.
+  if(process.argv[3]) fs.writeFileSync(process.argv[3],JSON.stringify(trackedWorkAuthority),{mode:0o600,flag:"wx"});
 }
 main().catch(e=>{console.error("Full HR QA failed: "+(e instanceof Error?e.message:"unknown"));process.exitCode=1;});
