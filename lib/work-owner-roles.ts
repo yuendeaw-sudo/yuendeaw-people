@@ -87,3 +87,19 @@ export function acceptOwnerScheduleSnapshot(raw:unknown,actorId:string,employeeI
  }
  return {actorId,employeeId,weekStart,minutes};
 }
+
+/** Confirm a role mutation against its scoped, normalized server readback. */
+export function confirmOwnerRoleWrite(raw:unknown,actorId:string,projectId:string,employeeId:string,role:ProjectRole):boolean{
+ if(!validWorkId(employeeId)||!validRole(role)||!raw||typeof raw!=="object"||Array.isArray(raw))return false;
+ const result=raw as Record<string,unknown>;
+ if(result.ok!==true||!result.roster||typeof result.roster!=="object"||Array.isArray(result.roster))return false;
+ const roster=decodeOwnerRoster({...result.roster,complete:true},actorId,projectId);
+ return roster?.rows.find(row=>row.employeeId===employeeId)?.role===role;
+}
+
+/** A created project must be the same project as the submitted idempotency key. */
+export function confirmOwnerProjectWrite(raw:unknown,requestId:string):boolean{
+ if(!validWorkId(requestId)||!raw||typeof raw!=="object"||Array.isArray(raw))return false;
+ const result=raw as Record<string,unknown>;
+ return result.ok===true&&result.projectId===requestId;
+}

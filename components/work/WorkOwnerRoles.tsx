@@ -1,6 +1,6 @@
 "use client";
 import { useRef,useState } from "react";
-import { acceptOwnerScheduleSnapshot,parseScheduleFields,validScheduleWeek,type OwnerWeekSchedule,type OwnerScheduleResult,type ScheduleMinutes,normalizeWorkProjectName,type CreateProjectResult,canChangeProjectRole,type EnrollmentRoster,type EnrollmentResult,type OwnerRoster,type OwnerRoleResult,type ProjectRole } from "@/lib/work-owner-roles";
+import { confirmOwnerRoleWrite,confirmOwnerProjectWrite,acceptOwnerScheduleSnapshot,parseScheduleFields,validScheduleWeek,type OwnerWeekSchedule,type OwnerScheduleResult,type ScheduleMinutes,normalizeWorkProjectName,type CreateProjectResult,canChangeProjectRole,type EnrollmentRoster,type EnrollmentResult,type OwnerRoster,type OwnerRoleResult,type ProjectRole } from "@/lib/work-owner-roles";
 type Props={initial:OwnerRoster;submit:(employeeId:string,role:ProjectRole,previous:ProjectRole|null)=>Promise<OwnerRoleResult>};
 const label=(r:ProjectRole|null)=>r==="pm"?"PM":r==="member"?"Employee":"ยังไม่เป็นสมาชิก";
 export function WorkOwnerRoles({initial,submit}:Props){
@@ -21,7 +21,8 @@ export function WorkOwnerRoles({initial,submit}:Props){
    busy.current=true;setPending(true);setMessage("");
    try{
     const result=await submit(row.employeeId,role,row.role);
-    setRoster(result.roster);setMessage(result.message);setFinished(true);
+    const confirmed=confirmOwnerRoleWrite(result,initial.actorId,initial.projectId,row.employeeId,role);
+    setRoster(null);setMessage(confirmed?"บันทึกสิทธิ์สำเร็จ กรุณาโหลดหน้าใหม่เพื่ออัปเดตตารางงาน":"ไม่สามารถยืนยันผลได้ กรุณาโหลดหน้าใหม่");setFinished(true);
    }catch{setRoster(null);setMessage("ไม่สามารถยืนยันผลได้ กรุณาโหลดหน้าใหม่");setFinished(true);}
    finally{setPending(false);busy.current=false;}
   }}>
@@ -74,7 +75,8 @@ export function WorkOwnerProjectCreate({submit}:{submit:(name:string,requestId:s
    busy.current=true;setPending(true);setResult(null);
    try{
     const key=requestId??crypto.randomUUID();setRequestId(key);
-    setResult(await submit(clean,key));
+    const response=await submit(clean,key);
+    setResult(confirmOwnerProjectWrite(response,key)?{ok:true,message:"สร้างโปรเจกต์สำเร็จ",projectId:key}:{ok:false,message:"ไม่สามารถยืนยันการสร้างโปรเจกต์ได้ กรุณาลองอีกครั้ง",projectId:null});
    }catch{setResult({ok:false,message:"ไม่สามารถยืนยันการสร้างโปรเจกต์ได้ กรุณาลองอีกครั้ง",projectId:null});}
    finally{setPending(false);busy.current=false;}
   }}>

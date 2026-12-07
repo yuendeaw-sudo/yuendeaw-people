@@ -64,3 +64,19 @@ test("schedule editor accepts only matching valid snapshots and exact submitted 
  assert.equal(accept(raw,[0]),null);
  assert.equal(accept({...raw,minutes:[0]},undefined),null);
 });
+
+test("owner role write confirms only the scoped target and desired role",()=>{
+ const row={employeeId:id(4),label:"Fixture",role:"pm",active:true};
+ const roster={actorId:a,projectId:p.id,rows:[row]};
+ const result={ok:true,roster};
+ const confirm=v=>ownerExports.confirmOwnerRoleWrite(v,a,p.id,row.employeeId,"pm");
+ assert.equal(confirm(result),true);
+ for(const bad of [null,{...result,ok:false},{...result,ok:"true"},{...result,roster:null},{...result,roster:{...roster,actorId:id(8)}},{...result,roster:{...roster,projectId:q.id}},{...result,roster:{...roster,rows:[]}},{...result,roster:{...roster,rows:[row,row]}},{...result,roster:{...roster,rows:[{...row,role:"member"}]}}])assert.equal(confirm(bad),false);
+ assert.equal(ownerExports.confirmOwnerRoleWrite({ok:true,roster:{...roster,rows:[{...row,role:"member",active:false}]}},a,p.id,row.employeeId,"member"),true);
+});
+test("project creation accepts only explicit success with the submitted idempotency key",()=>{
+ const key=id(7),confirm=v=>ownerExports.confirmOwnerProjectWrite(v,key);
+ assert.equal(confirm({ok:true,projectId:key}),true);
+ for(const bad of [null,{ok:false,projectId:key},{ok:"true",projectId:key},{ok:true,projectId:p.id},{ok:true,projectId:"javascript:bad"},{ok:true,projectId:null}])assert.equal(confirm(bad),false);
+ assert.equal(ownerExports.confirmOwnerProjectWrite({ok:true,projectId:"bad"},"bad"),false);
+});
