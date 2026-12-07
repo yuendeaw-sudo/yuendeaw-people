@@ -166,4 +166,54 @@ module.exports = async ({admin,owner,pm,member,outsider,ok,sql,root}) => {
   await ok(admin.from("leave_requests").update({reason:"trusted fixture leave"}).eq("id",leave.id),"trusted leave write");
   assert.deepEqual(await readLeave(),{reason:"trusted fixture leave"});
   console.log("Full HR self/manager leave QA-only candidate: suspension, scope, same-session restoration and trusted readback passed");
+
+  // Direct profile writes use a separate self-row policy. Isolate this gap
+  // after the column grants and permission helper candidates are in place.
+  const profileRead=a=>ok(admin.from("app_users").select("full_name,avatar_url,is_active,is_owner").eq("id",a.user).single(),"trusted profile readback");
+  const profileWrite=async(actor,target,field,expected,label)=>{
+    const before=await profileRead(target);
+    const marker=field==="avatar_url"?"https://example.invalid/"+randomUUID()+".png":"Fixture "+randomUUID();
+    const response=await actor.c.from("app_users").update({[field]:marker}).eq("id",target.user).select(field);
+    const after=await profileRead(target);
+    const wrote=after[field]===marker;
+    assert.equal(wrote,Boolean(!response.error&&response.data?.length===1),label+" response/readback");
+    assert.deepEqual(after,wrote?{...before,[field]:marker}:before,label+" readback");
+    if(expected!==null)assert.equal(wrote,expected,label+" authorization");
+    return wrote;
+  };
+  await profileWrite(member,outsider,"full_name",false,"ordinary cross-profile");
+  await profileWrite(owner,outsider,"full_name",true,"active HR owner cross-profile");
+  for(const [a,label] of [[member,"member"],[owner,"owner"]]){
+    await profileWrite(a,a,"full_name",true,"baseline active "+label);
+    await setActive(a,false);
+    assert.equal(await ok(a.c.rpc("work_project_directory"),"suspended Work directory"),null);
+    const wrote=await profileWrite(a,a,"full_name",null,"baseline suspended "+label);
+    console.log("Full HR direct account profile baseline suspended "+label+": "+(wrote?"write reproduced":"denied"));
+    if(a===owner)await profileWrite(a,outsider,"full_name",false,"suspended owner cross-profile");
+    await setActive(a,true);
+  }
+  // QA-only: preserve active self and existing people:edit privileges.
+  // Do not change account-read policy or employment-status semantics.
+  sql("begin;\nalter policy app_users_self_update on public.app_users "+
+    "using ((id = auth.uid() and is_active is true) or public.auth_has_perm('people','edit')) "+
+    "with check ((id = auth.uid() and is_active is true) or public.auth_has_perm('people','edit'));\n"+
+    "notify pgrst, 'reload schema';\ncommit;");
+  for(const [a,label] of [[member,"member"],[owner,"owner"]]){
+    for(const field of ["full_name","avatar_url"])await profileWrite(a,a,field,true,"candidate active "+label);
+    await setActive(a,false);
+    for(const field of ["full_name","avatar_url"])await profileWrite(a,a,field,false,"candidate suspended "+label);
+    if(a===owner)await profileWrite(a,outsider,"full_name",false,"candidate suspended owner cross-profile");
+    const before=await profileRead(a);
+    const privilege=await a.c.from("app_users").update({is_active:true}).eq("id",a.user);
+    assert.ok(privilege.error,"candidate protected status column");
+    assert.deepEqual(await profileRead(a),before,"protected status readback");
+    await setActive(a,true);
+    await profileWrite(a,a,"full_name",true,"candidate restored "+label);
+  }
+  await profileWrite(member,outsider,"full_name",false,"candidate ordinary cross-profile");
+  await profileWrite(owner,outsider,"full_name",true,"candidate active HR owner cross-profile");
+  await ok(admin.from("app_users").update({full_name:"Trusted fixture profile"}).eq("id",outsider.user),"trusted profile write");
+  assert.equal((await profileRead(outsider)).full_name,"Trusted fixture profile");
+  console.log("Full HR direct account profile QA-only candidate: active name/avatar, suspended self/cross denial, protected columns, same-session restoration and trusted readback passed");
+
 };
