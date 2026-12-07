@@ -57,3 +57,19 @@ test("weekly grid renders desktop and mobile summaries with explicit warnings (s
  assert.match(html,/<table/);assert.match(html,/<article/);assert.match(html,/Fixture planned/);
  assert.match(html,/เกินเวลาพร้อมทำงาน/);assert.doesNotMatch(html,/Fixture queue/);
 });
+
+test("historical or suspended manager row stays unknown on company holidays; reported history is preserved",()=>{
+ const historical={...raw,roster:raw.roster.map(p=>p.employee_id===other?{...p,assignable:false}:p)};
+ const cap={...source,schedule:source.schedule.map(s=>s.employee_id===other?{...s,scheduled_minutes:null}:s),holidays:source.holidays.map((h,i)=>({...h,closed:i===0}))};
+ const w=read(historical,cap);assert.equal(w.state,"ready");
+ const row=w.rows.find(p=>p.employeeId===other);
+ assert.equal(row.availableMinutes,null);assert.equal(row.overloaded,null);
+ assert.ok(row.days.every(d=>d.availableMinutes===null));
+ assert.equal(row.days[0].reportedMinutes,90);assert.equal(row.days[0].plannedMinutes,120);
+ assert.equal(w.rows.find(p=>p.employeeId===actor).days[0].availableMinutes,0);
+ // The employee self-view still gets the holiday closure, despite assignable:false.
+ const own={...raw,actorId:other,mode:"employee",memberIds:[other],roster:[{employee_id:other,label:"Fixture B",assignable:false}],tasks:[t]};
+ const ownCap={...cap,schedule:cap.schedule.filter(s=>s.employee_id===other),leave:cap.leave.filter(l=>l.employee_id===other)};
+ const self=build(decode(own,project,other,week,now),week,now,ownCap);
+ assert.equal(self.state,"ready");assert.equal(self.rows[0].days[0].availableMinutes,0);
+});

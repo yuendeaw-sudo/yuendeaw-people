@@ -18,7 +18,11 @@ export function buildWorkWorkspace(snapshot:ProjectSnapshot,weekStart:string,now
   try{
     const form=buildWorkFormOptions(snapshot,now);
     if(!form)return unavailable();
-    const people=buildPersonalCapacity(weekStart,snapshot.roster,capacity);
+    const ineligible=new Set(snapshot.scope.mode==="manager"?snapshot.roster.filter(p=>!p.assignable).map(p=>p.employeeId):[]);
+    // Company closures normally yield zero even with missing schedule. For a
+    // historical or suspended member, preserve unknown for every date instead.
+    const people=buildPersonalCapacity(weekStart,snapshot.roster,capacity).map(p=>ineligible.has(p.employeeId)
+      ? {...p,capacity:p.capacity.map(d=>({...d,minutes:null}))}:p);
     const model=buildWorkReadModel(weekStart,now,snapshot.scope,people,{complete:true,projects:snapshot.model.projects,tasks:snapshot.taskDetails,assignments:snapshot.assignments,days:snapshot.days,reported:snapshot.reported});
     if(model.state!=="ready")return unavailable();
     const labels=new Map(snapshot.roster.map(p=>[p.employeeId,p.label]));
