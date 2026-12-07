@@ -23,7 +23,7 @@ select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000004'
 do $$ declare target uuid:='20000000-0000-0000-0000-000000000006'; s jsonb:=public.work_owner_enrollment_candidates();
 begin
  if s is null or s->>'actorId' is distinct from public.work_actor()::text or jsonb_array_length(s->'rows')<>1 then raise exception 'Enrollment roster incorrect'; end if;
- if s->'rows'->0->>'employeeId' is distinct from target::text or (s->'rows'->0 - array['employeeId','label'])<>'{}'::jsonb then raise exception 'Enrollment roster fields incorrect'; end if;
+ if s->'rows'->0->>'employeeId' is distinct from target::text or ((s->'rows'->0) - array['employeeId','label'])<>'{}'::jsonb then raise exception 'Enrollment roster fields incorrect'; end if;
  begin perform public.work_enroll_employee('20000000-0000-0000-0000-000000000007'); raise exception 'Suspended enrollment allowed'; exception when insufficient_privilege then null; end;
  begin perform public.work_enroll_employee('20000000-0000-0000-0000-000000000008'); raise exception 'Ambiguous identity enrollment allowed'; exception when insufficient_privilege then null; end;
  begin perform public.work_enroll_employee('20000000-0000-0000-0000-000000000005'); raise exception 'Disabled principal reactivation allowed'; exception when sqlstate 'PT409' then null; end;
