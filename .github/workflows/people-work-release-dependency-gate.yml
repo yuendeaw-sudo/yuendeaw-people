@@ -17,6 +17,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify release gate positive and fail-closed paths
+        run: node --test tests/people-work/release-dependency-audit.test.cjs
       - name: Audit tracked lockfile (not disposable candidate)
         shell: bash
         run: |
@@ -31,28 +33,7 @@ jobs:
             else
               npm audit --package-lock-only --audit-level=low --json > "$report" || result=$?
             fi
-            if ! node - "$report" "$scope" "$result" <<'NODE'
-          const fs = require('node:fs');
-          const [file, scope, code] = process.argv.slice(2);
-          const blocked = message => {
-            console.error('Release dependency gate BLOCKED (' + scope + '): ' + message);
-            process.exit(1);
-          };
-          let audit;
-          try { audit = JSON.parse(fs.readFileSync(file, 'utf8')); }
-          catch { blocked('audit report missing or invalid'); }
-          const counts = audit?.metadata?.vulnerabilities;
-          const findings = audit?.vulnerabilities;
-          const severities = ['info', 'low', 'moderate', 'high', 'critical'];
-          if (audit?.error || !counts || !findings || typeof findings !== 'object' ||
-              Array.isArray(findings) || ![0, 1].includes(Number(code)) ||
-              ![...severities, 'total'].every(k => Number.isSafeInteger(counts[k]) && counts[k] >= 0) ||
-              severities.reduce((sum, k) => sum + counts[k], 0) !== counts.total ||
-              Object.keys(findings).length !== counts.total) blocked('audit unavailable or inconsistent');
-          console.log(JSON.stringify({scope, counts}));
-          if (Number(code) !== 0 || counts.total !== 0) blocked('tracked dependency advisories or audit failure remain');
-          console.log('Tracked dependency audit clean (' + scope + '); not overall release approval.');
-          NODE
+            if ! node tests/people-work/release-dependency-audit.cjs "$report" "$scope" "$result"
             then
               failed=1
             fi
