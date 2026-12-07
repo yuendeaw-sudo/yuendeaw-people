@@ -6,6 +6,7 @@ on:
       - 'supabase/migrations/**'
       - 'db/people-work/**'
       - 'tests/people-work/full-hr-compat.cjs'
+      - 'tests/people-work/account-authority-candidate.sql'
       - '.github/workflows/people-work-full-hr-qa.yml'
   push:
     branches: [feat/people-work-traffic-board]
@@ -13,6 +14,7 @@ on:
       - 'supabase/migrations/**'
       - 'db/people-work/**'
       - 'tests/people-work/full-hr-compat.cjs'
+      - 'tests/people-work/account-authority-candidate.sql'
       - '.github/workflows/people-work-full-hr-qa.yml'
 permissions:
   contents: read

@@ -104,12 +104,8 @@ async function main() {
   const observed=await ok(admin.from("app_users").select("is_active").eq("id",pm.user).single(),"baseline account readback");
   assert.equal(observed.is_active,Boolean(!prior.error&&prior.data?.some(x=>x.is_active===true)));
   console.log("Full HR baseline self-reactivation: "+(observed.is_active?"reproduced":"not reproduced"));
-  sql("update public.app_users set is_active=false where id="+id(pm.user)+";"+
-    "revoke update on public.app_users from public,anon,authenticated;"+
-    "revoke update(id,email,full_name,avatar_url,is_owner,is_active,created_at,updated_at) on public.app_users from public,anon,authenticated;"+
-    "grant update(full_name,avatar_url) on public.app_users to authenticated;"+
-    "do $$ begin if has_column_privilege('authenticated','public.app_users','is_active','UPDATE') or has_column_privilege('authenticated','public.app_users','is_owner','UPDATE') or has_column_privilege('authenticated','public.app_users','email','UPDATE') or not has_column_privilege('authenticated','public.app_users','full_name','UPDATE') then raise exception 'Unexpected effective grants'; end if; end $$;"+
-    "notify pgrst, 'reload schema';");
+  sql("update public.app_users set is_active=false where id="+id(pm.user)+";");
+  sql(undefined,path.join(__dirname,"account-authority-candidate.sql"));
   // Wait only for schema/grant propagation; each attempt must retain the same security assertion.
   let profile;
   for(let i=0;i<30;i++){
@@ -122,6 +118,15 @@ async function main() {
   await denied(pm.c.from("app_users").update({is_active:true}).eq("id",pm.user),"self-reactivation");
   await denied(member.c.from("app_users").update({is_owner:true}).eq("id",member.user),"self-promotion");
   await denied(legacy.c.from("app_users").update({is_active:true}).eq("id",pm.user),"direct legacy owner authority write");
+  await denied(member.c.from("app_users").update({email:"changed@example.invalid"}).eq("id",member.user),"identity email write");
+  await denied(member.c.from("app_users").update({created_at:"2026-01-01T00:00:00Z"}).eq("id",member.user),"creation timestamp write");
+  const otherBefore=await ok(admin.from("app_users").select("full_name,avatar_url").eq("id",outsider.user).single(),"other profile baseline");
+  const cross=await member.c.from("app_users").update({full_name:"Disallowed cross-profile write"}).eq("id",outsider.user).select("full_name");
+  assert.ok(cross.error||cross.data?.length===0,"cross-profile write returned rows");
+  assert.deepEqual(await ok(admin.from("app_users").select("full_name,avatar_url").eq("id",outsider.user).single(),"other profile readback"),otherBefore);
+  const avatar="https://example.invalid/fixture-avatar.png";
+  assert.deepEqual(await ok(member.c.from("app_users").update({avatar_url:avatar}).eq("id",member.user).select("avatar_url"),"ordinary avatar write"),[{avatar_url:avatar}]);
+  assert.deepEqual(await ok(admin.from("app_users").select("avatar_url").eq("id",member.user).single(),"avatar readback"),{avatar_url:avatar});
   const unchanged=await ok(admin.from("app_users").select("is_active").eq("id",pm.user).single(),"suspension readback");
   assert.equal(unchanged.is_active,false);
   assert.equal(await ok(directory(pm),"same-session suspended Work"),null);
@@ -130,6 +135,11 @@ async function main() {
   assert.deepEqual(ordinary,{is_owner:false,full_name:"Fixture profile"});
   await ok(admin.from("app_users").update({is_active:true}).eq("id",pm.user),"trusted restoration");
   assert.ok(await ok(directory(pm),"same-session restored Work"));
-  console.log("Full HR candidate: protected account columns, self-service profile and trusted suspension/restoration passed");
+  await ok(admin.from("employees").update({status:"inactive"}).eq("id",pm.employee),"trusted HR employee inactive");
+  assert.equal(await ok(directory(pm),"same-session inactive employee Work"),null);
+  await denied(create(pm,a),"inactive employee task creation");
+  await ok(admin.from("employees").update({status:"active"}).eq("id",pm.employee),"trusted HR employee restore");
+  assert.ok(await ok(directory(pm),"same-session HR employee restored"));
+  console.log("Full HR candidate: protected account columns, profile and avatar isolation, trusted account/employee suspension and restoration passed");
 }
 main().catch(e=>{console.error("Full HR QA failed: "+(e instanceof Error?e.message:"unknown"));process.exitCode=1;});
