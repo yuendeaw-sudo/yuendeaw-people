@@ -84,7 +84,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
       stage("PM reads unprovisioned week "+width);
       pmView=await open(pm,width,projectA,scheduleWeek);
       await ready(pmView.page,"PM Traffic Board",width);
-      await (await pmDay(0)).getByText(/ว่าง ไม่ทราบ ชม\./).waitFor();
+      await (await pmDay(0)).getByText(/พร้อมทำงาน ไม่ทราบ/).waitFor();
      }
      await first.locator("[name=scheduleDay0]").fill("480");
      await first.locator("[name=scheduleDay1]").fill("0");
@@ -100,9 +100,9 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
       await pmView.page.reload();
       await pmView.page.locator('body[data-work-hydrated="true"]').waitFor({state:"attached"});
       await ready(pmView.page,"PM Traffic Board",width);
-      await (await pmDay(0)).getByText(/ว่าง 8 ชม\./).waitFor();
-      await (await pmDay(1)).getByText(/ว่าง 0 ชม\./).waitFor();
-      await (await pmDay(2)).getByText(/ว่าง ไม่ทราบ ชม\./).waitFor();
+      await (await pmDay(0)).getByText(/พร้อมทำงาน 8 ชม\./).waitFor();
+      await (await pmDay(1)).getByText(/พร้อมทำงาน 0 ชม\./).waitFor();
+      await (await pmDay(2)).getByText(/พร้อมทำงาน ไม่ทราบ/).waitFor();
       const scoped=await net(pm);
       assert.deepEqual(scoped.rows.filter(r=>r.employee_id===member.employee).map(r=>r.net_minutes),[480,0,null,null,null,null,null]);
       const raw=await pm.c.rpc("work_owner_week_schedule",{p_employee:member.employee,p_week_start:scheduleWeek});
@@ -148,8 +148,8 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
       await pmView.page.reload();
       await pmView.page.locator('body[data-work-hydrated="true"]').waitFor({state:"attached"});
       await ready(pmView.page,"PM Traffic Board",width);
-      await (await pmDay(3)).getByText(/ว่าง 2 ชม\./).waitFor();
-      await (await pmDay(4)).getByText(/ว่าง 4 ชม\./).waitFor();
+      await (await pmDay(3)).getByText(/พร้อมทำงาน 2 ชม\./).waitFor();
+      await (await pmDay(4)).getByText(/พร้อมทำงาน 4 ชม\./).waitFor();
       const scoped=await net(pm);
       assert.deepEqual(scoped.rows.filter(r=>r.employee_id===member.employee).map(r=>r.net_minutes),recoveredWeek);
       assert.deepEqual(pmView.errors,[]);

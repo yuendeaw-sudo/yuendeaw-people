@@ -73,3 +73,18 @@ test("historical or suspended manager row stays unknown on company holidays; rep
  const self=build(decode(own,project,other,week,now),week,now,ownCap);
  assert.equal(self.state,"ready");assert.equal(self.rows[0].days[0].availableMinutes,0);
 });
+
+test("weekly grid labels net capacity, not free time, and distinguishes explicit zero from unknown on both layouts",()=>{
+ const {WorkWeeklyGrid}=load("components/work/WorkWeeklyGrid.tsx",{},true);
+ const React=require("react"),{renderToStaticMarkup}=require("react-dom/server");
+ const cap={...source,schedule:source.schedule.map(s=>s.employee_id===other&&s.work_date===dates[1]?{...s,scheduled_minutes:0}:s.employee_id===other&&s.work_date===dates[2]?{...s,scheduled_minutes:null}:s)};
+ const w=read(raw,cap);assert.equal(w.state,"ready");
+ const row=w.rows.find(r=>r.employeeId===other);
+ assert.equal(row.days[1].availableMinutes,0);assert.equal(row.days[2].availableMinutes,null);
+ const html=renderToStaticMarkup(React.createElement(WorkWeeklyGrid,{rows:[row],visibleIds:[task]}));
+ for(const layout of [html.match(/<table[\s\S]*?<\/table>/)[0],html.match(/<article[\s\S]*?<\/article>/)[0]]){
+  assert.match(layout,/แผน 2 \/ พร้อมทำงาน 1 ชม\./);
+  assert.match(layout,/พร้อมทำงาน 0 ชม\./);assert.match(layout,/พร้อมทำงาน ไม่ทราบ/);
+  assert.doesNotMatch(layout,/ว่าง|ไม่ทราบ ชม\./u);
+ }
+});
