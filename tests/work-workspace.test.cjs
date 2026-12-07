@@ -83,7 +83,7 @@ test("weekly grid labels net capacity, not free time, and distinguishes explicit
  assert.equal(row.days[1].availableMinutes,0);assert.equal(row.days[2].availableMinutes,null);
  const html=renderToStaticMarkup(React.createElement(WorkWeeklyGrid,{rows:[row],visibleIds:[task]}));
  for(const layout of [html.match(/<table[\s\S]*?<\/table>/)[0],html.match(/<article[\s\S]*?<\/article>/)[0]]){
-  assert.match(layout,/แผน 2 \/ พร้อมทำงาน 1 ชม\./);
+  assert.match(layout,/แผน 2 ชม\. \/ พร้อมทำงาน 1 ชม\./);
   assert.match(layout,/พร้อมทำงาน 0 ชม\./);assert.match(layout,/พร้อมทำงาน ไม่ทราบ/);
   assert.doesNotMatch(layout,/ว่าง|ไม่ทราบ ชม\./u);
  }
