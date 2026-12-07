@@ -92,3 +92,40 @@ test("desktop and mobile use the same unknown-capacity label", () => {
   const matrix=fs.readFileSync("components/work/WorkloadMatrix.tsx","utf8");
   assert.equal((matrix.match(/hoursLabel\(p\.hours\)/g)||[]).length,2);
 });
+
+test("legacy Traffic Board shares local-only Work gate before any identity or employee query", async () => {
+  const compile = path => ts.transpileModule(fs.readFileSync(path,"utf8"), {compilerOptions:{
+    module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022
+  }}).outputText;
+  const gate={};
+  vm.runInNewContext(compile("lib/work-preview-gate.ts"),{exports:gate});
+  const local={NODE_ENV:"development",WORK_COOKIE_QA:"1",NEXT_PUBLIC_SUPABASE_URL:"http://127.0.0.1:54321"};
+  const closed=[
+    {},{...local,NODE_ENV:"production"},{...local,VERCEL_ENV:"preview"},
+    {...local,NEXT_PUBLIC_SUPABASE_URL:"https://example.invalid"},
+    {...local,SUPABASE_SERVICE_ROLE_KEY:"fixture-only"},{...local,WORK_COOKIE_QA:"0"}
+  ];
+  async function inspect(env,ctx,expected,authCount,clientCount){
+    const exports={};let authReads=0,clientReads=0;
+    const deps={
+      "next/navigation":{notFound:()=>{throw Error("notFound");},redirect:target=>{throw Error(target);}},
+      "@/lib/work-preview-gate":gate,
+      "@/lib/auth":{getAccessContext:async()=>{authReads++;return ctx;}},
+      "@/lib/supabase/server":{createClient:async()=>{clientReads++;throw Error("local owner reached client");}},
+      "@/lib/traffic-week":{},"@/lib/company-calendar":{},"@/components/work/TrafficBoardView":{},
+      "react/jsx-runtime":{}
+    };
+    vm.runInNewContext(compile("app/(app)/traffic-board/page.tsx"),{exports,process:{env},require:name=>{
+      if(!Object.hasOwn(deps,name))throw Error("Unexpected import "+name);
+      return deps[name];
+    }});
+    assert.equal(exports.dynamic,"force-dynamic");
+    await assert.rejects(()=>exports.default({searchParams:Promise.resolve({})}),e=>e.message===expected);
+    assert.equal(authReads,authCount);
+    assert.equal(clientReads,clientCount);
+  }
+  for(const env of closed)await inspect(env,{isOwner:true},"notFound",0,0);
+  await inspect(local,null,"/login",1,0);
+  await inspect(local,{isOwner:false},"/dashboard",1,0);
+  await inspect(local,{isOwner:true},"local owner reached client",1,1);
+});

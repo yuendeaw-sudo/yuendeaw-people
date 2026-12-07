@@ -1,11 +1,17 @@
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { workPreviewEnabled } from "@/lib/work-preview-gate";
 import { getAccessContext } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { selectedMonday, shift, weekKey } from "@/lib/traffic-week";
 import { COMPANY_HOLIDAYS } from "@/lib/company-calendar";
 import { TrafficBoardView } from "@/components/work/TrafficBoardView";
 
+export const dynamic = "force-dynamic";
+
 export default async function TrafficBoardPage({searchParams}:{searchParams:Promise<{week?:string|string[]}>}) {
+  // This legacy owner-only estimate is also a Work prototype. Do not expose
+  // employee/leave reads in hosted previews before isolated role QA and release.
+  if (!workPreviewEnabled(process.env)) notFound();
   const ctx = await getAccessContext();
   if (!ctx) redirect("/login");
   // Staff leave data must never be sent to non-owner clients until scoped PM RLS exists.
