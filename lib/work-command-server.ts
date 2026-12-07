@@ -1,7 +1,14 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
+import { workPreviewEnabled } from "./work-preview-gate";
 import { dispatchSessionWorkCommand, type WorkCommandScope } from "./work-session-command";
 import type { WorkOperation, WorkCommandResult } from "./work-commands";
+
+// Defense in depth: a new route or Server Action must not bypass the preview boundary.
+async function createWorkClient(){
+  if(!workPreviewEnabled(process.env))throw new Error("Work preview disabled");
+  return createClient();
+}
 
 /** Draft server integration; intentionally not a Server Action or route.
  * Do not call from a live route until hosted schema, policies, and role runtime pass.
@@ -10,7 +17,7 @@ import type { WorkOperation, WorkCommandResult } from "./work-commands";
 export async function runSessionWorkCommand(op:WorkOperation,input:Record<string,unknown>,expected:WorkCommandScope):Promise<WorkCommandResult>{
   try{
     if(!expected||!expected.actorId||!expected.projectId||(expected.mode!=="manager"&&expected.mode!=="employee"))return {ok:false,message:"ไม่สามารถยืนยันขอบเขตงานได้"};
-    const supabase=await createClient();
+    const supabase=await createWorkClient();
     return await dispatchSessionWorkCommand({
       actor:async()=>{
         const auth=await supabase.auth.getUser();

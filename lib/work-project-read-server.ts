@@ -3,10 +3,17 @@ import { decodeOwnerWeekSchedule, normalizeScheduleMinutes, validScheduleWeek, t
 import { loadWorkNavigationState } from "./work-navigation";
 import { decodeWorkDirectory, type WorkDirectory } from "./work-directory";
 import { createClient } from "@/lib/supabase/server";
+import { workPreviewEnabled } from "./work-preview-gate";
 import { decodeProjectSnapshot, type ProjectSnapshot } from "./work-project-snapshot";
 import { COMPANY_HOLIDAYS } from "./company-calendar";
 import { decodeScopedCapacity } from "./work-capacity-snapshot";
 import { buildWorkWorkspace, type WorkWorkspace } from "./work-workspace";
+
+// Defense in depth: a new route or Server Action must not bypass the preview boundary.
+async function createWorkClient(){
+  if(!workPreviewEnabled(process.env))throw new Error("Work preview disabled");
+  return createClient();
+}
 
 /** Unmounted draft integration. No service role and no live invocation before hosted QA.
  * Auth and actor are verified independently; decoder rejects mismatched snapshot identity.
@@ -14,7 +21,7 @@ import { buildWorkWorkspace, type WorkWorkspace } from "./work-workspace";
 export async function loadSessionProjectSnapshot(projectId:string,weekStart:string):Promise<ProjectSnapshot>{
   try{
     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(projectId))return {state:"unavailable"};
-    const supabase=await createClient();
+    const supabase=await createWorkClient();
     const auth=await supabase.auth.getUser();
     if(auth.error||!auth.data.user)return {state:"unavailable"};
     const actor=await supabase.rpc("work_actor");
@@ -32,7 +39,7 @@ export async function loadSessionProjectSnapshot(projectId:string,weekStart:stri
 export async function loadSessionProjectWorkspace(projectId:string,weekStart:string):Promise<WorkWorkspace>{
   try{
     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(projectId))return {state:"unavailable"};
-    const supabase=await createClient();
+    const supabase=await createWorkClient();
     const auth=await supabase.auth.getUser();
     if(auth.error||!auth.data.user)return {state:"unavailable"};
     const actor=await supabase.rpc("work_actor");
@@ -52,7 +59,7 @@ export async function loadSessionProjectWorkspace(projectId:string,weekStart:str
 /** Draft only; use the cookie session, never a service key. */
 export async function loadSessionWorkDirectory():Promise<WorkDirectory>{
  try{
-  const supabase=await createClient();
+  const supabase=await createWorkClient();
   const auth=await supabase.auth.getUser();
   if(auth.error||!auth.data.user)return {state:"unavailable"};
   const actor=await supabase.rpc("work_actor");
@@ -71,7 +78,7 @@ export async function loadSessionWorkNavigation(project:unknown,week:unknown){
 export async function loadSessionOwnerRoster(projectId:string,expectedActor:string):Promise<OwnerRoster|null>{
  try{
   if(!validWorkId(projectId)||!validWorkId(expectedActor))return null;
-  const supabase=await createClient();
+  const supabase=await createWorkClient();
   const auth=await supabase.auth.getUser();
   if(auth.error||!auth.data.user)return null;
   const actor=await supabase.rpc("work_actor");
@@ -88,7 +95,7 @@ export async function changeSessionProjectRole(projectId:string,expectedActor:st
   if(!before)return denied;
   const row=before.rows.find(r=>r.employeeId===employeeId);
   if(!row||row.role!==previous||!canChangeProjectRole(row,role))return {ok:false,message:"ข้อมูลสิทธิ์เปลี่ยนแล้ว กรุณาตรวจสอบใหม่",roster:before};
-  const supabase=await createClient();
+  const supabase=await createWorkClient();
   const auth=await supabase.auth.getUser();
   if(auth.error||!auth.data.user)return denied;
   const actor=await supabase.rpc("work_actor");
@@ -105,7 +112,7 @@ export async function changeSessionProjectRole(projectId:string,expectedActor:st
 export async function loadSessionEnrollmentRoster(expectedActor:string):Promise<EnrollmentRoster|null>{
  try{
   if(!validWorkId(expectedActor))return null;
-  const supabase=await createClient();
+  const supabase=await createWorkClient();
   const auth=await supabase.auth.getUser();
   if(auth.error||!auth.data.user)return null;
   const actor=await supabase.rpc("work_actor");
@@ -120,7 +127,7 @@ export async function enrollSessionEmployee(expectedActor:string,employeeId:unkn
   if(!validWorkId(employeeId))return denied;
   const before=await loadSessionEnrollmentRoster(expectedActor);
   if(!before?.rows.some(r=>r.employeeId===employeeId))return denied;
-  const supabase=await createClient();
+  const supabase=await createWorkClient();
   const auth=await supabase.auth.getUser();
   if(auth.error||!auth.data.user)return denied;
   const actor=await supabase.rpc("work_actor");
@@ -137,7 +144,7 @@ export async function enrollSessionEmployee(expectedActor:string,employeeId:unkn
 export async function loadSessionWorkOwner(expectedActor:string):Promise<boolean>{
  try{
   if(!validWorkId(expectedActor))return false;
-  const supabase=await createClient();
+  const supabase=await createWorkClient();
   const auth=await supabase.auth.getUser();
   if(auth.error||!auth.data.user)return false;
   const actor=await supabase.rpc("work_actor");
@@ -151,7 +158,7 @@ export async function createSessionWorkProject(expectedActor:string,rawName:unkn
  try{
   const name=normalizeWorkProjectName(rawName);
   if(!name||!validWorkId(requestId)||!validWorkId(expectedActor))return denied;
-  const supabase=await createClient();
+  const supabase=await createWorkClient();
   const auth=await supabase.auth.getUser();
   if(auth.error||!auth.data.user)return denied;
   const actor=await supabase.rpc("work_actor");
@@ -170,7 +177,7 @@ export async function createSessionWorkProject(expectedActor:string,rawName:unkn
 export async function loadSessionScheduleRoster(expectedActor:string):Promise<EnrollmentRoster|null>{
  try{
   if(!validWorkId(expectedActor))return null;
-  const supabase=await createClient();
+  const supabase=await createWorkClient();
   const auth=await supabase.auth.getUser();
   if(auth.error||!auth.data.user)return null;
   const actor=await supabase.rpc("work_actor");
@@ -182,7 +189,7 @@ export async function loadSessionScheduleRoster(expectedActor:string):Promise<En
 export async function loadSessionOwnerSchedule(expectedActor:string,employeeId:unknown,weekStart:unknown):Promise<OwnerWeekSchedule|null>{
  try{
   if(!validWorkId(expectedActor)||!validWorkId(employeeId)||!validScheduleWeek(weekStart))return null;
-  const supabase=await createClient();
+  const supabase=await createWorkClient();
   const auth=await supabase.auth.getUser();
   if(auth.error||!auth.data.user)return null;
   const actor=await supabase.rpc("work_actor");
@@ -196,7 +203,7 @@ export async function saveSessionOwnerSchedule(expectedActor:string,employeeId:u
  try{
   const expected=normalizeScheduleMinutes(previous),desired=normalizeScheduleMinutes(minutes);
   if(!validWorkId(expectedActor)||!validWorkId(employeeId)||!validScheduleWeek(weekStart)||!expected||!desired)return denied;
-  const supabase=await createClient();
+  const supabase=await createWorkClient();
   const auth=await supabase.auth.getUser();
   if(auth.error||!auth.data.user)return denied;
   const actor=await supabase.rpc("work_actor");

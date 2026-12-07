@@ -129,3 +129,61 @@ test("legacy Traffic Board shares local-only Work gate before any identity or em
   await inspect(local,{isOwner:false},"/dashboard",1,0);
   await inspect(local,{isOwner:true},"local owner reached client",1,1);
 });
+
+
+test("every Work session adapter fails closed before creating a hosted client", async () => {
+  const compile=path=>ts.transpileModule(fs.readFileSync(path,"utf8"),{compilerOptions:{
+    module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022
+  }}).outputText;
+  const gate={},roles={};
+  vm.runInNewContext(compile("lib/work-preview-gate.ts"),{exports:gate});
+  vm.runInNewContext(compile("lib/work-owner-roles.ts"),{exports:roles});
+  const local={NODE_ENV:"development",WORK_COOKIE_QA:"1",NEXT_PUBLIC_SUPABASE_URL:"http://127.0.0.1:54321"};
+  const id="00000000-0000-0000-0000-000000000001",week="2027-04-12",minutes=Array(7).fill(null);
+  const reads={
+    loadSessionProjectSnapshot:[id,week],loadSessionProjectWorkspace:[id,week],
+    loadSessionWorkDirectory:[],loadSessionWorkNavigation:[id,week],
+    loadSessionOwnerRoster:[id,id],changeSessionProjectRole:[id,id,id,"pm",null],
+    loadSessionEnrollmentRoster:[id],enrollSessionEmployee:[id,id],
+    loadSessionWorkOwner:[id],createSessionWorkProject:[id,"Fixture",id],
+    loadSessionScheduleRoster:[id],loadSessionOwnerSchedule:[id,id,week],
+    saveSessionOwnerSchedule:[id,id,week,minutes,minutes],
+  };
+  const unavailable=()=>({state:"unavailable"});
+  for(const env of [{}, {...local,NODE_ENV:"production"}, {...local,VERCEL:"1"},
+    {...local,VERCEL_ENV:"preview"}, {...local,NEXT_PUBLIC_VERCEL_ENV:"preview"},
+    {...local,NEXT_PUBLIC_SUPABASE_URL:"https://example.invalid"},
+    {...local,SUPABASE_SERVICE_ROLE_KEY:"fixture-only"}, {...local,WORK_COOKIE_QA:"0"},local]){
+    let clientReads=0;
+    const deps={
+      "server-only":{},"./work-preview-gate":gate,"./work-owner-roles":roles,
+      "@/lib/supabase/server":{createClient:async()=>{clientReads++;throw Error("fixture client reached");}},
+      "./work-navigation":{loadWorkNavigationState:async load=>({directory:await load(),navigation:unavailable(),initial:unavailable()})},
+      "./work-directory":{},"./work-project-snapshot":{},"./company-calendar":{},
+      "./work-capacity-snapshot":{},"./work-workspace":{},"./work-session-command":{}
+    };
+    const load=path=>{
+      const exports={};
+      vm.runInNewContext(compile(path),{exports,process:{env},require:name=>{
+        if(!Object.hasOwn(deps,name))throw Error("Unexpected import "+name);
+        return deps[name];
+      }});
+      return exports;
+    };
+    const adapters=load("lib/work-project-read-server.ts");
+    assert.deepEqual(Object.keys(adapters).sort(),Object.keys(reads).sort(),"cover every exported read/write adapter");
+    for(const [name,args] of Object.entries(reads)){
+      const before=clientReads;
+      const result=await adapters[name](...args);
+      assert.equal(clientReads-before,env===local?1:0,name);
+      assert.ok(result===null||result===false||result.ok===false||result.state==="unavailable"||
+        (result.directory?.state==="unavailable"&&result.initial?.state==="unavailable"),name);
+    }
+    const command=load("lib/work-command-server.ts");
+    const before=clientReads;
+    assert.equal((await command.runSessionWorkCommand("create",{},{
+      actorId:id,projectId:id,mode:"manager"
+    })).ok,false);
+    assert.equal(clientReads-before,env===local?1:0);
+  }
+});
