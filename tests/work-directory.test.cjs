@@ -50,3 +50,17 @@ test("owner schedule read is bound to actor, target and week and strips extra da
  assert.equal(d.private,undefined);assert.equal(JSON.stringify(d.minutes),JSON.stringify(minutes));
  for(const bad of [{...r,actorId:id(8)},{...r,employeeId:id(9)},{...r,weekStart:"2027-02-08"},{...r,complete:false},{...r,minutes:[0]}])assert.equal(ownerExports.decodeOwnerWeekSchedule(bad,a,employeeId,weekStart),null);
 });
+
+test("schedule editor accepts only matching valid snapshots and exact submitted write readback",()=>{
+ const employeeId=id(4),weekStart="2027-02-01",minutes=[480,0,null,240,null,null,null];
+ const raw={actorId:a,employeeId,weekStart,minutes,private:"discard"};
+ const accept=(v,desired)=>ownerExports.acceptOwnerScheduleSnapshot(v,a,employeeId,weekStart,desired);
+ assert.equal(JSON.stringify(accept(raw).minutes),JSON.stringify(minutes));
+ assert.equal(accept(raw,minutes).private,undefined);
+ for(const bad of [null,{...raw,actorId:id(8)},{...raw,employeeId:id(9)},{...raw,weekStart:"2027-02-08"},{...raw,minutes:[0]},{...raw,minutes:[480,0,null,240,null,null,1441]},{...raw,minutes:[480,null,null,240,null,null,null]}]){
+  assert.equal(accept(bad,minutes),null);
+ }
+ assert.equal(accept(raw,[480,null,null,240,null,null,null]),null);
+ assert.equal(accept(raw,[0]),null);
+ assert.equal(accept({...raw,minutes:[0]},undefined),null);
+});

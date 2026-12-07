@@ -1,6 +1,6 @@
 "use client";
 import { useRef,useState } from "react";
-import { parseScheduleFields,validScheduleWeek,type OwnerWeekSchedule,type OwnerScheduleResult,type ScheduleMinutes,normalizeWorkProjectName,type CreateProjectResult,canChangeProjectRole,type EnrollmentRoster,type EnrollmentResult,type OwnerRoster,type OwnerRoleResult,type ProjectRole } from "@/lib/work-owner-roles";
+import { acceptOwnerScheduleSnapshot,parseScheduleFields,validScheduleWeek,type OwnerWeekSchedule,type OwnerScheduleResult,type ScheduleMinutes,normalizeWorkProjectName,type CreateProjectResult,canChangeProjectRole,type EnrollmentRoster,type EnrollmentResult,type OwnerRoster,type OwnerRoleResult,type ProjectRole } from "@/lib/work-owner-roles";
 type Props={initial:OwnerRoster;submit:(employeeId:string,role:ProjectRole,previous:ProjectRole|null)=>Promise<OwnerRoleResult>};
 const label=(r:ProjectRole|null)=>r==="pm"?"PM":r==="member"?"Employee":"ยังไม่เป็นสมาชิก";
 export function WorkOwnerRoles({initial,submit}:Props){
@@ -105,8 +105,8 @@ export function WorkOwnerSchedule({initial,initialWeek,load,submit}:ScheduleProp
   if(busy.current||!employee||!validScheduleWeek(week))return;
   busy.current=true;setPending(true);reset();
   try{
-   const s=await load(employee,week);
-   if(!s||s.actorId!==initial.actorId||s.employeeId!==employee||s.weekStart!==week){setMessage("ไม่สามารถโหลดตารางเวลาล่าสุดได้");return;}
+   const s=acceptOwnerScheduleSnapshot(await load(employee,week),initial.actorId,employee,week);
+   if(!s){setMessage("ไม่สามารถโหลดตารางเวลาล่าสุดได้");return;}
    show(s);
   }catch{setMessage("ไม่สามารถโหลดตารางเวลาล่าสุดได้");}
   finally{setPending(false);busy.current=false;}
@@ -126,9 +126,9 @@ export function WorkOwnerSchedule({initial,initialWeek,load,submit}:ScheduleProp
     busy.current=true;setPending(true);setMessage("");setSaved(false);
     try{
      const r=await submit(snapshot.employeeId,snapshot.weekStart,snapshot.minutes,values);
-     if(!r.ok||!r.schedule||r.schedule.actorId!==initial.actorId||r.schedule.employeeId!==employee||r.schedule.weekStart!==week){setSnapshot(null);setFields([]);}
-     else{show(r.schedule);setSaved(true);}
-     setMessage(r.message);
+     const confirmed=r.ok===true?acceptOwnerScheduleSnapshot(r.schedule,initial.actorId,employee,week,values):null;
+     if(!confirmed){setSnapshot(null);setFields([]);setMessage("ไม่สามารถยืนยันตารางเวลาล่าสุดได้ กรุณาโหลดตารางใหม่");}
+     else{show(confirmed);setSaved(true);setMessage("บันทึกตารางเวลาทำงานสำเร็จ กรุณาโหลดหน้าใหม่เพื่ออัปเดตตารางงาน");}
     }catch{setSnapshot(null);setFields([]);setMessage("ไม่สามารถยืนยันตารางเวลาล่าสุดได้ กรุณาโหลดตารางใหม่");}
     finally{setPending(false);busy.current=false;}
    }}>

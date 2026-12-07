@@ -71,3 +71,19 @@ export function decodeOwnerWeekSchedule(raw:unknown,actorId:string,employeeId:st
  const minutes=normalizeScheduleMinutes(x.minutes);
  return minutes?{actorId,employeeId,weekStart,minutes}:null;
 }
+
+/** Client action responses must match the requested actor, employee and week.
+ * A successful write also requires exact readback of the submitted values.
+ */
+export function acceptOwnerScheduleSnapshot(raw:unknown,actorId:string,employeeId:string,weekStart:string,desired?:ScheduleMinutes):OwnerWeekSchedule|null{
+ if(!validWorkId(actorId)||!validWorkId(employeeId)||!validScheduleWeek(weekStart)||!raw||typeof raw!=="object"||Array.isArray(raw))return null;
+ const x=raw as Record<string,unknown>;
+ if(x.actorId!==actorId||x.employeeId!==employeeId||x.weekStart!==weekStart)return null;
+ const minutes=normalizeScheduleMinutes(x.minutes);
+ if(!minutes)return null;
+ if(desired!==undefined){
+  const expected=normalizeScheduleMinutes(desired);
+  if(!expected||minutes.some((v,i)=>v!==expected[i]))return null;
+ }
+ return {actorId,employeeId,weekStart,minutes};
+}
