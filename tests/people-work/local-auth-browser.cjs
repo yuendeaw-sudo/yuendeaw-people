@@ -1,12 +1,12 @@
 // Genuine Next Server Actions, browser cookies and local DB readback. No hosted access.
 const assert=require("node:assert/strict");
 const {randomUUID}=require("node:crypto");
-module.exports=async function browserActions({actors,cookies,projectA,projectB,week,reportedDate,workspace,ok,sql,uuid,admin}){
+module.exports=async function browserActions({actors,cookies,projectA,projectB,week,reportedDate,workspace,ok,sql,uuid,admin,emptyOnly=false}){
  const [pm,member,outsider,owner,disabled]=actors;
  const stage=(label)=>console.log("Local browser QA stage: "+label);
  const {chromium}=require(process.env.WORK_BROWSER_DRIVER+"/node_modules/playwright");
  const origin="http://127.0.0.1:4174";
- const url=(project)=>origin+"/work?project="+encodeURIComponent(project)+"&week="+week;
+ const url=(project)=>origin+"/work?week="+week+(project?"&project="+encodeURIComponent(project):"");
  stage("launch Chromium");
  const browser=await chromium.launch({channel:"chrome",headless:true});
  const open=async(actor,width,project)=>{
@@ -56,7 +56,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
  try{
   for(const width of [1280,390]){
    {
-   stage("Owner first-time enrollment "+width);
+   stage("Owner first-time enrollment "+width+(emptyOnly?" zero-project":""));
    const enrollmentEmployeeId=randomUUID(),created=await ok(admin.auth.admin.createUser({email:"browser-enrollment-"+randomUUID()+"@example.invalid",password:randomUUID()+"Aa1!",email_confirm:true}),"browser enrollment synthetic account");
    const enrollmentUserId=created.user.id;
    let enrollmentPage,stalePage;
@@ -68,6 +68,17 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
    try{
     sql(`insert into public.employees(id,user_id,status,first_name) values (${uuid(enrollmentEmployeeId)},${uuid(enrollmentUserId)},'active','Fixture browser enrollment'); insert into public.app_users(id,is_owner,is_active) values (${uuid(enrollmentUserId)},false,true);`);
     enrollmentPage=await open(owner,width,projectA);
+    if(emptyOnly){
+     await enrollmentPage.page.getByRole("status").filter({hasText:"ยังไม่มีโปรเจกต์ในขอบเขตสิทธิ์ของคุณ"}).waitFor();
+     assert.equal(await enrollmentPage.page.getByRole("region",{name:"จัดการสิทธิ์โปรเจกต์"}).count(),0);
+     assert.equal(await enrollmentPage.page.getByRole("button",{name:"สร้างงาน",exact:true}).count(),0);
+     const nonowner=await open(member,width);
+     try{
+      await nonowner.page.getByRole("status").filter({hasText:"ยังไม่มีโปรเจกต์ในขอบเขตสิทธิ์ของคุณ"}).waitFor();
+      assert.equal(await region(nonowner.page).count(),0);
+      assert.deepEqual(nonowner.errors,[]);
+     }finally{await nonowner.context.close();}
+    }
     let panel=region(enrollmentPage.page);
     await selectCandidate(panel);
     stage("Enrollment stale target suspension "+width);
@@ -108,8 +119,13 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
     console.log("Stale target, suspended owner and duplicate enrollment denied with unchanged audit at "+width);
     const roster=await ok(owner.c.rpc("work_owner_enrollment_candidates"),"browser enrollment roster readback");
     assert.ok(!roster.rows.some(r=>r.employeeId===enrollmentEmployeeId));
-    const projectRoster=await ok(owner.c.rpc("work_owner_project_roster",{p_project:projectA}),"browser enrollment project readback");
-    assert.ok(projectRoster.rows.some(r=>r.employeeId===enrollmentEmployeeId&&r.role===null));
+    if(emptyOnly){
+     const directory=await ok(owner.c.rpc("work_project_directory"),"zero-project owner readback");
+     assert.deepEqual(directory.projects,[]);
+    }else{
+     const projectRoster=await ok(owner.c.rpc("work_owner_project_roster",{p_project:projectA}),"browser enrollment project readback");
+     assert.ok(projectRoster.rows.some(r=>r.employeeId===enrollmentEmployeeId&&r.role===null));
+    }
     assert.ok(await enrollmentPage.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"enrollment panel overflow");
     assert.deepEqual(enrollmentPage.errors,[]);
    }finally{
@@ -119,8 +135,9 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
     sql(`delete from public.work_enrollment_events where employee_id=${uuid(enrollmentEmployeeId)}; delete from public.work_principals where employee_id=${uuid(enrollmentEmployeeId)}; delete from public.employees where id=${uuid(enrollmentEmployeeId)}; delete from public.app_users where id=${uuid(enrollmentUserId)};`);
     await ok(admin.auth.admin.deleteUser(enrollmentUserId),"remove synthetic enrollment fixture");
    }
-   console.log("Owner first enrollment Server Action and database readback passed at "+width);
+   console.log("Owner first enrollment Server Action and database readback passed at "+width+(emptyOnly?" zero-project":""));
    }
+   if(emptyOnly)continue;
    stage("Owner project role administration "+width);
    const administrator=await open(owner,width,projectA);
    try{
@@ -266,6 +283,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
    assert.deepEqual(closer.errors,[]);await closer.context.close();
    console.log("Actual Server Action PM create/assign/plan and employee self-create/report and review lifecycle passed at "+width+"px");
   }
+  if(emptyOnly)return;
   stage("anonymous outsider disabled denial");
   for(const actor of [null,outsider,disabled]){
    const denied=await open(actor,390,projectA);
