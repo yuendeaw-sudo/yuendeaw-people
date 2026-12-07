@@ -6,17 +6,17 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
  const stage=(label)=>console.log("Local browser QA stage: "+label);
  const {chromium}=require(process.env.WORK_BROWSER_DRIVER+"/node_modules/playwright");
  const origin="http://127.0.0.1:4174";
- const url=(project)=>origin+"/work?week="+week+(project?"&project="+encodeURIComponent(project):"");
+ const url=(project,selectedWeek=week)=>origin+"/work?week="+selectedWeek+(project?"&project="+encodeURIComponent(project):"");
  stage("launch Chromium");
  const browser=await chromium.launch({channel:"chrome",headless:true});
- const open=async(actor,width,project)=>{
+ const open=async(actor,width,project,selectedWeek=week)=>{
   const context=await browser.newContext({viewport:{width,height:900}});
   if(actor)await context.addCookies(cookies.get(actor).split("; ").map(pair=>{
    const i=pair.indexOf("=");return {name:pair.slice(0,i),value:pair.slice(i+1),url:origin};
   }));
   const page=await context.newPage();page.setDefaultTimeout(30000);
   const errors=[];page.on("pageerror",()=>errors.push("browser runtime error"));
-  await page.goto(url(project));
+  await page.goto(url(project,selectedWeek));
   await page.locator('body[data-work-hydrated="true"]').waitFor({state:"attached"});
   return {page,context,errors};
  };
@@ -70,8 +70,22 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
      return panel;
     };
     const read=()=>ok(owner.c.rpc("work_owner_week_schedule",{p_employee:member.employee,p_week_start:scheduleWeek}),"browser schedule readback");
+    let pmView;
+    const net=async actor=>await ok(actor.c.rpc("work_project_week_capacity",{p_project:projectA,p_week_start:scheduleWeek}),"schedule scoped capacity readback");
+    const pmDay=async(i)=>{
+     await pmView.page.getByLabel("ผู้รับผิดชอบ",{exact:true}).selectOption(member.employee);
+     if(width>=1024)return pmView.page.locator("table tbody tr").locator("td").nth(i);
+     const day=pmView.page.locator("article:visible details").nth(i);
+     await day.locator("summary").click();return day;
+    };
     try{
      const first=await choose(a.page),stale=await choose(b.page);
+     if(!emptyOnly){
+      stage("PM reads unprovisioned week "+width);
+      pmView=await open(pm,width,projectA,scheduleWeek);
+      await ready(pmView.page,"PM Traffic Board",width);
+      await (await pmDay(0)).getByText(/ว่าง ไม่ทราบ ชม\./).waitFor();
+     }
      await first.locator("[name=scheduleDay0]").fill("480");
      await first.locator("[name=scheduleDay1]").fill("0");
      await first.getByRole("button",{name:"บันทึกตารางเวลาทำงาน",exact:true}).click();
@@ -81,12 +95,28 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
      await stale.getByRole("button",{name:"บันทึกตารางเวลาทำงาน",exact:true}).click();
      await stale.getByText("ไม่สามารถยืนยันตารางเวลาล่าสุดได้ กรุณาโหลดตารางใหม่",{exact:true}).waitFor();
      assert.deepEqual((await read()).minutes,[480,0,null,null,null,null,null]);
+     if(pmView){
+      stage("PM refresh sees owner-provisioned scoped capacity "+width);
+      await pmView.page.reload();
+      await pmView.page.locator('body[data-work-hydrated="true"]').waitFor({state:"attached"});
+      await ready(pmView.page,"PM Traffic Board",width);
+      await (await pmDay(0)).getByText(/ว่าง 8 ชม\./).waitFor();
+      await (await pmDay(1)).getByText(/ว่าง 0 ชม\./).waitFor();
+      await (await pmDay(2)).getByText(/ว่าง ไม่ทราบ ชม\./).waitFor();
+      const scoped=await net(pm);
+      assert.deepEqual(scoped.rows.filter(r=>r.employee_id===member.employee).map(r=>r.net_minutes),[480,0,null,null,null,null,null]);
+      const raw=await pm.c.rpc("work_owner_week_schedule",{p_employee:member.employee,p_week_start:scheduleWeek});
+      assert.ok(raw.error||raw.data===null,"PM must not read owner schedule");
+      const outside=await outsider.c.rpc("work_project_week_capacity",{p_project:projectA,p_week_start:scheduleWeek});
+      assert.ok(outside.error||outside.data===null,"out-of-scope capacity must be denied");
+      assert.deepEqual(pmView.errors,[]);
+     }
      assert.ok(await a.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"schedule viewport overflow");
      assert.deepEqual(a.errors,[]);assert.deepEqual(b.errors,[]);
      const nonowner=await open(member,width,emptyOnly?undefined:projectA);
      try{assert.equal(await region(nonowner.page).count(),0);}finally{await nonowner.context.close();}
      console.log("Actual owner schedule Server Actions, stale conflict, zero/unknown and role isolation passed at "+width);
-    }finally{await a.context.close();await b.context.close();}
+    }finally{if(pmView)await pmView.context.close();await a.context.close();await b.context.close();}
    }
 
    {
