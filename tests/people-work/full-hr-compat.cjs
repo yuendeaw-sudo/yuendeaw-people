@@ -1,0 +1,135 @@
+// Full repository HR migration chain + Work drafts; disposable loopback Supabase only.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const {spawnSync} = require("node:child_process");
+const {randomUUID} = require("node:crypto");
+const {createClient} = require("@supabase/supabase-js");
+
+const cfg = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+const api = new URL(cfg.API_URL), db = new URL(cfg.DB_URL);
+assert.equal(api.origin, "http://127.0.0.1:54321");
+assert.equal(api.pathname, "/");
+assert.equal(db.hostname, "127.0.0.1");
+assert.equal(db.port, "54322");
+assert.equal(db.pathname, "/postgres");
+assert.ok(["postgres:", "postgresql:"].includes(db.protocol));
+assert.ok(cfg.ANON_KEY && cfg.SERVICE_ROLE_KEY);
+const options = {auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}};
+const client = () => createClient(api.origin,cfg.ANON_KEY,options);
+const admin = createClient(api.origin,cfg.SERVICE_ROLE_KEY,options);
+const root = path.resolve(__dirname,"../..");
+function sql(input, file) {
+  const result = spawnSync("psql",[cfg.DB_URL,"-X","-v","ON_ERROR_STOP=1","-f",file||"-"],{input,encoding:"utf8"});
+  // Never print raw SQL errors or connection values.
+  if(result.status!==0) throw Error("Disposable SQL failed: "+(file?path.basename(file):"fixture assertion"));
+}
+function id(value) {
+  assert.match(value,/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/);
+  return "'"+value+"'::uuid";
+}
+async function ok(query,label) {
+  const {data,error}=await query;
+  assert.ok(!error,label+" failed ("+(error?.code||"api")+")");
+  return data;
+}
+async function denied(query,label) {
+  const {error}=await query;
+  assert.ok(error,label+" unexpectedly succeeded");
+}
+async function actor(label) {
+  const email=label+"-"+randomUUID()+"@example.invalid", password=randomUUID()+"Aa1!";
+  const created=await ok(admin.auth.admin.createUser({email,password,email_confirm:true}),"fixture auth creation");
+  const user=created.user.id, employee=randomUUID(), c=client();
+  // The real HR trigger links an existing account by email; no manual app_users insertion.
+  await ok(admin.from("employees").insert({id:employee,email,first_name:"Fixture "+label,status:"active"}),"HR employee creation");
+  const linked=await ok(admin.from("employees").select("user_id").eq("id",employee).single(),"HR identity link");
+  assert.equal(linked.user_id,user);
+  await ok(c.auth.signInWithPassword({email,password}),"fixture password login");
+  assert.equal((await ok(c.auth.getUser(),"verified user")).user.id,user);
+  return {user,employee,c};
+}
+const directory = a => a.c.rpc("work_project_directory");
+const create = (a,p) => a.c.rpc("work_create_task",{p_project:p,p_title:"Fixture task",p_minutes:120});
+async function main() {
+  const hr=path.join(root,"supabase/migrations"), work=path.join(root,"db/people-work");
+  const migrations=fs.readdirSync(hr).filter(f=>f.endsWith(".sql")).sort();
+  assert.deepEqual(migrations.map(f=>f.slice(0,4)),["0001","0002","0003","0004","0005","0006","0007","0008","0009","0010","0011","0012","0013","0015","0016","0017","0018","0019","0020","0021"],"HR chain changed; review before applying");
+  sql("do $$ begin if to_regclass('public.app_users') is not null then raise exception 'Expected fresh database'; end if; end $$;");
+  for(const f of migrations){sql(undefined,path.join(hr,f));console.log("HR migration applied: "+f);}
+  const drafts=fs.readdirSync(work).filter(f=>/^draft-00[1-8]-.*\.sql$/.test(f)).sort();
+  assert.equal(drafts.length,8);
+  for(const f of drafts){sql(undefined,path.join(work,f));console.log("Work draft applied: "+f);}
+  sql("notify pgrst, 'reload schema';");
+  for(let i=0;i<30;i++){
+    const probe=await admin.from("employees").select("id").limit(1);
+    if(!probe.error)break;
+    if(i===29)throw Error("Full HR schema cache not ready");
+    await new Promise(r=>setTimeout(r,1000));
+  }
+  const owner=await actor("owner"), pm=await actor("pm"), member=await actor("member"),
+    outsider=await actor("outsider"), pending=await actor("pending"), legacy=await actor("legacy");
+  const a=randomUUID(), b=randomUUID(), week="2026-12-07";
+  sql("update public.app_users set is_owner=true where id in ("+id(owner.user)+","+id(legacy.user)+");");
+  sql([owner,pm,member,outsider].map(x=>"insert into public.work_principals(user_id,employee_id,enabled,is_work_owner) values ("+id(x.user)+","+id(x.employee)+",true,"+(x===owner)+");").join("\n"));
+  sql("insert into public.work_projects(id,name) values ("+id(a)+",'Fixture A'),("+id(b)+",'Fixture B');"+
+    "insert into public.work_project_members values ("+id(a)+","+id(pm.employee)+",'pm'),("+id(a)+","+id(member.employee)+",'member'),("+id(b)+","+id(outsider.employee)+",'member');"+
+    "insert into public.work_capacity_schedule values ("+id(member.employee)+",'"+week+"',480);"+
+    "insert into public.leave_requests(employee_id,leave_type_id,start_date,end_date,is_half_day,total_days,status,reason) select "+id(member.employee)+",id,'"+week+"','"+week+"',true,0.5,'approved','Fixture private reason' from public.leave_types where key='annual';");
+  assert.equal(await ok(directory(legacy),"legacy owner without Work enrollment"),null);
+  assert.deepEqual((await ok(directory(pm),"PM directory")).projects.map(x=>x.id),[a]);
+  assert.equal(await ok(directory(pending),"pending directory"),null);
+  await denied(create(pm,b),"cross-project creation");
+  const task=await ok(create(pm,a),"PM create");
+  await ok(pm.c.rpc("work_assign_task",{p_task:task,p_employee:member.employee,p_minutes:120}),"PM assignment");
+  await ok(pm.c.rpc("work_set_assignment_day",{p_task:task,p_employee:member.employee,p_date:week,p_minutes:90}),"PM plan");
+  const own=await ok(create(member,a),"employee task");
+  for(const status of ["ready","in_progress"])await ok(member.c.rpc("work_set_task_status",{p_task:own,p_status:status}),"employee status");
+  await ok(member.c.rpc("work_set_reported_time",{p_task:own,p_date:"2026-12-01",p_minutes:75}),"employee time");
+  const snapshot=await ok(pm.c.rpc("work_project_workspace_snapshot",{p_project:a,p_week_start:week}),"full HR workspace");
+  assert.ok(snapshot.capacity.rows.some(x=>x.employee_id===member.employee&&x.work_date===week&&x.net_minutes===240),"actual HR half-day capacity");
+  assert.ok(snapshot.work.reported.some(x=>x.task_id===own&&x.reported_minutes===75));
+  assert.ok(!JSON.stringify(snapshot).includes("Fixture private reason"));
+  assert.equal(await ok(outsider.c.rpc("work_project_workspace_snapshot",{p_project:a,p_week_start:week}),"cross-project snapshot"),null);
+  await denied(pm.c.rpc("work_enroll_employee",{p_employee:pending.employee}),"PM enrollment");
+  await ok(owner.c.rpc("work_enroll_employee",{p_employee:pending.employee}),"owner enrollment");
+  assert.deepEqual((await ok(directory(pending),"same-session enrolled")).projects,[]);
+  console.log("Full HR schema: Auth auto-link, scoped tasks/time/capacity, enrollment and legacy owner separation passed");
+
+  // Candidate only: test column-level authorization against the actual legacy RLS.
+  // Not a tracked HR migration; no existing HR policy or production state is changed.
+  await ok(admin.from("app_users").update({is_active:false}).eq("id",pm.user),"trusted suspension");
+  assert.equal(await ok(directory(pm),"suspended Work"),null);
+  const prior=await pm.c.from("app_users").update({is_active:true}).eq("id",pm.user).select("is_active");
+  const observed=await ok(admin.from("app_users").select("is_active").eq("id",pm.user).single(),"baseline account readback");
+  assert.equal(observed.is_active,Boolean(!prior.error&&prior.data?.some(x=>x.is_active===true)));
+  console.log("Full HR baseline self-reactivation: "+(observed.is_active?"reproduced":"not reproduced"));
+  sql("update public.app_users set is_active=false where id="+id(pm.user)+";"+
+    "revoke update on public.app_users from public,anon,authenticated;"+
+    "revoke update(id,email,full_name,avatar_url,is_owner,is_active,created_at,updated_at) on public.app_users from public,anon,authenticated;"+
+    "grant update(full_name,avatar_url) on public.app_users to authenticated;"+
+    "do $$ begin if has_column_privilege('authenticated','public.app_users','is_active','UPDATE') or has_column_privilege('authenticated','public.app_users','is_owner','UPDATE') or has_column_privilege('authenticated','public.app_users','email','UPDATE') or not has_column_privilege('authenticated','public.app_users','full_name','UPDATE') then raise exception 'Unexpected effective grants'; end if; end $$;"+
+    "notify pgrst, 'reload schema';");
+  // Wait only for schema/grant propagation; each attempt must retain the same security assertion.
+  let profile;
+  for(let i=0;i<30;i++){
+    profile=await member.c.from("app_users").update({full_name:"Fixture profile"}).eq("id",member.user).select("full_name");
+    if(!profile.error)break;
+    if(i===29)throw Error("Candidate profile update failed ("+(profile.error?.code||"api")+")");
+    await new Promise(r=>setTimeout(r,1000));
+  }
+  assert.deepEqual(profile.data,[{full_name:"Fixture profile"}]);
+  await denied(pm.c.from("app_users").update({is_active:true}).eq("id",pm.user),"self-reactivation");
+  await denied(member.c.from("app_users").update({is_owner:true}).eq("id",member.user),"self-promotion");
+  await denied(legacy.c.from("app_users").update({is_active:true}).eq("id",pm.user),"direct legacy owner authority write");
+  const unchanged=await ok(admin.from("app_users").select("is_active").eq("id",pm.user).single(),"suspension readback");
+  assert.equal(unchanged.is_active,false);
+  assert.equal(await ok(directory(pm),"same-session suspended Work"),null);
+  await denied(create(pm,a),"suspended task creation");
+  const ordinary=await ok(admin.from("app_users").select("is_owner,full_name").eq("id",member.user).single(),"profile readback");
+  assert.deepEqual(ordinary,{is_owner:false,full_name:"Fixture profile"});
+  await ok(admin.from("app_users").update({is_active:true}).eq("id",pm.user),"trusted restoration");
+  assert.ok(await ok(directory(pm),"same-session restored Work"));
+  console.log("Full HR candidate: protected account columns, self-service profile and trusted suspension/restoration passed");
+}
+main().catch(e=>{console.error("Full HR QA failed: "+(e instanceof Error?e.message:"unknown"));process.exitCode=1;});
