@@ -23,6 +23,7 @@ create table public.leave_requests(id uuid primary key default gen_random_uuid()
 \ir ../../db/people-work/draft-005-capacity.sql
 \ir ../../db/people-work/draft-006-project-directory.sql
 \ir ../../db/people-work/draft-007-project-role-admin.sql
+\ir ../../db/people-work/draft-008-enrollment.sql
 -- IDs are invented exclusively for this test; they do not represent staff.
 insert into auth.users select ('10000000-0000-0000-0000-00000000000'||i)::uuid from generate_series(1,5) i;
 insert into public.employees(id,user_id,status) select ('20000000-0000-0000-0000-00000000000'||i)::uuid,
@@ -570,3 +571,4 @@ begin
 end $$;
 reset role;
 select 'Synthetic owner roster and stale role protection passed' as result;
+\ir enrollment-boundary.sql
