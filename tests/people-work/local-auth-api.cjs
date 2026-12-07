@@ -172,8 +172,8 @@ async function main() {
     revoke all on public.employees,public.app_users,public.leave_types,public.leave_requests from public,anon,authenticated;
   `);
   const root = path.resolve(__dirname, "../../db/people-work");
-  const drafts = readdirSync(root).filter(f => /^draft-00[1-9]-.*\.sql$/.test(f)).sort();
-  assert.equal(drafts.length,9);
+  const drafts = readdirSync(root).filter(f => /^draft-(?:00[1-9]|010)-.*\.sql$/.test(f)).sort();
+  assert.equal(drafts.length,10);
   for (const file of drafts) sql(undefined,path.join(root,file));
   sql("notify pgrst, 'reload schema';");
   const actors = [];

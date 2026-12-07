@@ -57,8 +57,8 @@ async function main() {
   assert.deepEqual(migrations.map(f=>f.slice(0,4)),["0001","0002","0003","0004","0005","0006","0007","0008","0009","0010","0011","0012","0013","0015","0016","0017","0018","0019","0020","0021"],"HR chain changed; review before applying");
   sql("do $$ begin if to_regclass('public.app_users') is not null then raise exception 'Expected fresh database'; end if; end $$;");
   for(const f of migrations){sql(undefined,path.join(hr,f));console.log("HR migration applied: "+f);}
-  const drafts=fs.readdirSync(work).filter(f=>/^draft-00[1-9]-.*\.sql$/.test(f)).sort();
-  assert.equal(drafts.length,9);
+  const drafts=fs.readdirSync(work).filter(f=>/^draft-(?:00[1-9]|010)-.*\.sql$/.test(f)).sort();
+  assert.equal(drafts.length,10);
   for(const f of drafts){sql(undefined,path.join(work,f));console.log("Work draft applied: "+f);}
   sql("notify pgrst, 'reload schema';");
   for(let i=0;i<30;i++){
@@ -94,6 +94,31 @@ async function main() {
   await denied(pm.c.rpc("work_enroll_employee",{p_employee:pending.employee}),"PM enrollment");
   await ok(owner.c.rpc("work_enroll_employee",{p_employee:pending.employee}),"owner enrollment");
   assert.deepEqual((await ok(directory(pending),"same-session enrolled")).projects,[]);
+  // Actual PostgREST/Auth round-trip for the owner-only schedule boundary.
+  const scheduleArgs={p_employee:member.employee,p_week_start:week};
+  const initial=[480,null,null,null,null,null,null], planned=[480,0,360,null,null,null,null];
+  const readSchedule=c=>c.rpc("work_owner_week_schedule",scheduleArgs);
+  const setSchedule=(c,expected,minutes)=>c.rpc("work_set_week_schedule",{...scheduleArgs,p_expected:expected,p_minutes:minutes});
+  assert.deepEqual((await ok(readSchedule(owner.c),"owner schedule")).minutes,initial);
+  assert.equal(await ok(readSchedule(pm.c),"PM raw schedule denial"),null);
+  assert.equal(await ok(readSchedule(member.c),"employee raw schedule denial"),null);
+  await denied(setSchedule(pm.c,initial,planned),"PM schedule mutation");
+  await denied(setSchedule(member.c,initial,planned),"employee schedule mutation");
+  await ok(setSchedule(owner.c,initial,planned),"owner explicit weekly schedule");
+  assert.deepEqual((await ok(readSchedule(owner.c),"owner schedule readback")).minutes,planned);
+  await ok(setSchedule(owner.c,planned,planned),"owner no-op schedule");
+  const stale=await setSchedule(owner.c,initial,[null,0,360,null,null,null,null]);
+  assert.equal(stale.error?.code,"PT409","stale expected schedule must conflict");
+  assert.deepEqual((await ok(readSchedule(owner.c),"stale schedule readback")).minutes,planned);
+  const capacity=await ok(pm.c.rpc("work_project_week_capacity",{p_project:a,p_week_start:week}),"PM net schedule");
+  assert.deepEqual(capacity.rows.filter(x=>x.employee_id===member.employee).map(x=>x.net_minutes),[240,0,360,null,null,null,null]);
+  assert.equal(await ok(outsider.c.rpc("work_project_week_capacity",{p_project:a,p_week_start:week}),"outsider capacity"),null);
+  await ok(setSchedule(owner.c,planned,initial),"restore initial schedule");
+  assert.deepEqual((await ok(readSchedule(owner.c),"restored schedule")).minutes,initial);
+  const audit=await ok(owner.c.from("work_capacity_schedule_events").select("actor_employee_id,old_minutes,new_minutes").eq("employee_id",member.employee).order("id"),"schedule audit");
+  assert.deepEqual(audit.map(x=>[x.actor_employee_id,x.old_minutes,x.new_minutes]),[[owner.employee,null,0],[owner.employee,null,360],[owner.employee,0,null],[owner.employee,360,null]]);
+  assert.deepEqual(await ok(pm.c.from("work_capacity_schedule_events").select("id"),"PM audit isolation"),[]);
+  console.log("Full HR owner schedule API: explicit zero/unknown, scoped net leave, stale conflict and audit passed");
   console.log("Full HR schema: Auth auto-link, scoped tasks/time/capacity, enrollment and legacy owner separation passed");
 
   // Candidate only: test column-level authorization against the actual legacy RLS.

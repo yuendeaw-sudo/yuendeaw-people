@@ -25,6 +25,7 @@ create table public.leave_requests(id uuid primary key default gen_random_uuid()
 \ir ../../db/people-work/draft-007-project-role-admin.sql
 \ir ../../db/people-work/draft-008-enrollment.sql
 \ir ../../db/people-work/draft-009-project-creation.sql
+\ir ../../db/people-work/draft-010-schedule-provisioning.sql
 -- IDs are invented exclusively for this test; they do not represent staff.
 insert into auth.users select ('10000000-0000-0000-0000-00000000000'||i)::uuid from generate_series(1,5) i;
 insert into public.employees(id,user_id,status) select ('20000000-0000-0000-0000-00000000000'||i)::uuid,
@@ -607,3 +608,4 @@ do $$ begin
 end $$;
 reset role;
 select 'Synthetic owner project creation, idempotency and audit passed' as result;
+\ir schedule-provisioning-boundary.sql
