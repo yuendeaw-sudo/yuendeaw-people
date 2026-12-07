@@ -59,16 +59,53 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
    stage("Owner first-time enrollment "+width);
    const enrollmentEmployeeId=randomUUID(),created=await ok(admin.auth.admin.createUser({email:"browser-enrollment-"+randomUUID()+"@example.invalid",password:randomUUID()+"Aa1!",email_confirm:true}),"browser enrollment synthetic account");
    const enrollmentUserId=created.user.id;
-   let enrollmentPage;
+   let enrollmentPage,stalePage;
+   const region=page=>page.getByRole("region",{name:"เปิดสิทธิ์ People Work"});
+   const selectCandidate=panel=>panel.locator("[name=enrollmentEmployee]").selectOption(enrollmentEmployeeId);
+   const submitEnrollment=panel=>panel.getByRole("button",{name:"เปิดสิทธิ์พนักงาน",exact:true}).click();
+   const assertDenied=panel=>panel.getByText("ไม่สามารถยืนยันการเปิดสิทธิ์ได้ กรุณาโหลดหน้าใหม่",{exact:true}).waitFor();
+   const readAudit=()=>ok(owner.c.from("work_enrollment_events").select("employee_id,actor_employee_id").eq("employee_id",enrollmentEmployeeId),"browser enrollment audit readback");
    try{
     sql(`insert into public.employees(id,user_id,status,first_name) values (${uuid(enrollmentEmployeeId)},${uuid(enrollmentUserId)},'active','Fixture browser enrollment'); insert into public.app_users(id,is_owner,is_active) values (${uuid(enrollmentUserId)},false,true);`);
     enrollmentPage=await open(owner,width,projectA);
-    const panel=enrollmentPage.page.getByRole("region",{name:"เปิดสิทธิ์ People Work"});
-    await panel.locator("[name=enrollmentEmployee]").selectOption(enrollmentEmployeeId);
-    await panel.getByRole("button",{name:"เปิดสิทธิ์พนักงาน",exact:true}).click();
+    let panel=region(enrollmentPage.page);
+    await selectCandidate(panel);
+    stage("Enrollment stale target suspension "+width);
+    sql("update public.app_users set is_active=false where id="+uuid(enrollmentUserId)+";");
+    try{
+     await submitEnrollment(panel);
+     await assertDenied(panel);
+     assert.deepEqual(await readAudit(),[]);
+    }finally{sql("update public.app_users set is_active=true where id="+uuid(enrollmentUserId)+";");}
+    await enrollmentPage.context.close();
+    enrollmentPage=await open(owner,width,projectA);
+    panel=region(enrollmentPage.page);
+    await selectCandidate(panel);
+    stage("Enrollment stale owner suspension "+width);
+    sql("update public.app_users set is_active=false where id="+uuid(owner.id)+";");
+    try{
+     await submitEnrollment(panel);
+     await assertDenied(panel);
+    }finally{sql("update public.app_users set is_active=true where id="+uuid(owner.id)+";");}
+    assert.deepEqual(await readAudit(),[]);
+    assert.ok((await ok(owner.c.rpc("work_owner_enrollment_candidates"),"eligible after denied enrollment")).rows.some(r=>r.employeeId===enrollmentEmployeeId));
+    await enrollmentPage.context.close();
+    enrollmentPage=await open(owner,width,projectA);
+    stalePage=await open(owner,width,projectA);
+    panel=region(enrollmentPage.page);
+    const stalePanel=region(stalePage.page);
+    await selectCandidate(panel);
+    await selectCandidate(stalePanel);
+    await submitEnrollment(panel);
     await panel.getByText("เปิดสิทธิ์ People Work สำเร็จ กรุณาโหลดหน้าใหม่",{exact:true}).waitFor();
-    const audit=await ok(owner.c.from("work_enrollment_events").select("employee_id,actor_employee_id").eq("employee_id",enrollmentEmployeeId),"browser enrollment audit readback");
+    const audit=await readAudit();
     assert.equal(audit.length,1);assert.equal(audit[0].actor_employee_id,owner.employee);
+    stage("Enrollment stale duplicate submission "+width);
+    await submitEnrollment(stalePanel);
+    await assertDenied(stalePanel);
+    assert.deepEqual(await readAudit(),audit);
+    assert.deepEqual(stalePage.errors,[]);
+    console.log("Stale target, suspended owner and duplicate enrollment denied with unchanged audit at "+width);
     const roster=await ok(owner.c.rpc("work_owner_enrollment_candidates"),"browser enrollment roster readback");
     assert.ok(!roster.rows.some(r=>r.employeeId===enrollmentEmployeeId));
     const projectRoster=await ok(owner.c.rpc("work_owner_project_roster",{p_project:projectA}),"browser enrollment project readback");
@@ -76,6 +113,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
     assert.ok(await enrollmentPage.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"enrollment panel overflow");
     assert.deepEqual(enrollmentPage.errors,[]);
    }finally{
+    if(stalePage)await stalePage.context.close();
     if(enrollmentPage)await enrollmentPage.context.close();
     // Synthetic local fixture only, never hosted; keep later independent audit tests isolated.
     sql(`delete from public.work_enrollment_events where employee_id=${uuid(enrollmentEmployeeId)}; delete from public.work_principals where employee_id=${uuid(enrollmentEmployeeId)}; delete from public.employees where id=${uuid(enrollmentEmployeeId)}; delete from public.app_users where id=${uuid(enrollmentUserId)};`);
