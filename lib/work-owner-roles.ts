@@ -45,3 +45,29 @@ export function normalizeWorkProjectName(raw:unknown):string|null{
  const hasControl=Array.from(name).some(c=>{const code=c.charCodeAt(0);return code<=31||(code>=127&&code<=159);});
  return name.length>=1&&name.length<=160&&!hasControl?name:null;
 }
+
+export type ScheduleMinutes=(number|null)[];
+export type OwnerWeekSchedule={actorId:string;employeeId:string;weekStart:string;minutes:ScheduleMinutes};
+export type OwnerScheduleResult={ok:boolean;message:string;schedule:OwnerWeekSchedule|null};
+export function validScheduleWeek(v:unknown):v is string{
+ if(typeof v!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(v)||v<"1900-01-01"||v>"9998-12-25")return false;
+ const d=new Date(v+"T00:00:00Z");
+ return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===v&&d.getUTCDay()===1;
+}
+export function normalizeScheduleMinutes(v:unknown):ScheduleMinutes|null{
+ if(!Array.isArray(v)||v.length!==7)return null;
+ const values=Array.from(v);
+ return values.every(n=>n===null||(typeof n==="number"&&Number.isSafeInteger(n)&&n>=0&&n<=1440))?values:null;
+}
+export function parseScheduleFields(fields:string[]):ScheduleMinutes|null{
+ if(!Array.isArray(fields)||fields.length!==7)return null;
+ const values=Array.from(fields,s=>s===""?null:typeof s==="string"&&/^(0|[1-9][0-9]{0,3})$/.test(s)?Number(s):NaN);
+ return normalizeScheduleMinutes(values);
+}
+export function decodeOwnerWeekSchedule(raw:unknown,actorId:string,employeeId:string,weekStart:string):OwnerWeekSchedule|null{
+ if(!validWorkId(actorId)||!validWorkId(employeeId)||!validScheduleWeek(weekStart)||!raw||typeof raw!=="object"||Array.isArray(raw))return null;
+ const x=raw as Record<string,unknown>;
+ if(x.complete!==true||x.actorId!==actorId||x.employeeId!==employeeId||x.weekStart!==weekStart)return null;
+ const minutes=normalizeScheduleMinutes(x.minutes);
+ return minutes?{actorId,employeeId,weekStart,minutes}:null;
+}

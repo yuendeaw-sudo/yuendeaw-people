@@ -55,6 +55,40 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
  const tasks=async(actor)=> (await ok(workspace(actor.c,projectA),"browser database readback")).work;
  try{
   for(const width of [1280,390]){
+   // Owner supplies explicit hours through actual Server Actions (even before first project).
+   {
+    stage("Owner explicit schedule "+width+(emptyOnly?" zero-project":""));
+    const a=await open(owner,width,emptyOnly?undefined:projectA),b=await open(owner,width,emptyOnly?undefined:projectA);
+    const scheduleWeek=emptyOnly?(width===1280?"2027-02-08":"2027-02-15"):(width===1280?"2027-02-22":"2027-03-01");
+    const region=p=>p.getByRole("region",{name:"ตารางเวลาทำงาน (Owner)"});
+    const choose=async p=>{
+     const panel=region(p);
+     await panel.locator("[name=scheduleEmployee]").selectOption(member.employee);
+     await panel.locator("[name=scheduleWeek]").fill(scheduleWeek);
+     await panel.getByRole("button",{name:"โหลดตารางเวลาทำงาน",exact:true}).click();
+     await panel.locator("[name=scheduleDay0]").waitFor();
+     return panel;
+    };
+    const read=()=>ok(owner.c.rpc("work_owner_week_schedule",{p_employee:member.employee,p_week_start:scheduleWeek}),"browser schedule readback");
+    try{
+     const first=await choose(a.page),stale=await choose(b.page);
+     await first.locator("[name=scheduleDay0]").fill("480");
+     await first.locator("[name=scheduleDay1]").fill("0");
+     await first.getByRole("button",{name:"บันทึกตารางเวลาทำงาน",exact:true}).click();
+     await first.getByText("บันทึกตารางเวลาทำงานสำเร็จ กรุณาโหลดหน้าใหม่เพื่ออัปเดตตารางงาน",{exact:true}).waitFor();
+     assert.deepEqual((await read()).minutes,[480,0,null,null,null,null,null]);
+     await stale.locator("[name=scheduleDay2]").fill("360");
+     await stale.getByRole("button",{name:"บันทึกตารางเวลาทำงาน",exact:true}).click();
+     await stale.getByText("ไม่สามารถยืนยันตารางเวลาล่าสุดได้ กรุณาโหลดตารางใหม่",{exact:true}).waitFor();
+     assert.deepEqual((await read()).minutes,[480,0,null,null,null,null,null]);
+     assert.ok(await a.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"schedule viewport overflow");
+     assert.deepEqual(a.errors,[]);assert.deepEqual(b.errors,[]);
+     const nonowner=await open(member,width,emptyOnly?undefined:projectA);
+     try{assert.equal(await region(nonowner.page).count(),0);}finally{await nonowner.context.close();}
+     console.log("Actual owner schedule Server Actions, stale conflict, zero/unknown and role isolation passed at "+width);
+    }finally{await a.context.close();await b.context.close();}
+   }
+
    {
    stage("Owner first-time enrollment "+width+(emptyOnly?" zero-project":""));
    const enrollmentEmployeeId=randomUUID(),created=await ok(admin.auth.admin.createUser({email:"browser-enrollment-"+randomUUID()+"@example.invalid",password:randomUUID()+"Aa1!",email_confirm:true}),"browser enrollment synthetic account");

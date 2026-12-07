@@ -35,3 +35,18 @@ test("enrollment roster is actor-bound, minimal and fails closed",()=>{
  assert.equal(ownerExports.decodeEnrollmentRoster({...r,rows:[]},a).rows.length,0);
  for(const bad of [null,{...r,actorId:id(8)},{...r,complete:false},{...r,rows:[row,row]},{...r,rows:[{...row,employeeId:"bad"}]},{...r,rows:[{...row,label:" "}]},{...r,rows:Array(2001).fill(row)}])assert.equal(ownerExports.decodeEnrollmentRoster(bad,a),null);
 });
+
+test("schedule week and minute validation keeps explicit zero distinct from unknown",()=>{
+ const expected=[480,0,null,240,null,null,null];
+ assert.equal(ownerExports.validScheduleWeek("2027-02-01"),true);
+ for(const bad of ["2027-02-02","2027-02-30","9998-12-28",null])assert.equal(ownerExports.validScheduleWeek(bad),false);
+ assert.equal(JSON.stringify(ownerExports.parseScheduleFields(["480","0","","240","","",""])),JSON.stringify(expected));
+ for(const bad of [[480,0,null,240,null,null,1441],[480,0,null,240,null,null,"0"],new Array(7),[null]])assert.equal(ownerExports.normalizeScheduleMinutes(bad),null);
+ assert.equal(ownerExports.parseScheduleFields(["480","0","","240","","","1e2"]),null);
+});
+test("owner schedule read is bound to actor, target and week and strips extra data",()=>{
+ const employeeId=id(4),weekStart="2027-02-01",minutes=[480,0,null,240,null,null,null],r={complete:true,actorId:a,employeeId,weekStart,minutes,private:"discard"};
+ const d=ownerExports.decodeOwnerWeekSchedule(r,a,employeeId,weekStart);
+ assert.equal(d.private,undefined);assert.equal(JSON.stringify(d.minutes),JSON.stringify(minutes));
+ for(const bad of [{...r,actorId:id(8)},{...r,employeeId:id(9)},{...r,weekStart:"2027-02-08"},{...r,complete:false},{...r,minutes:[0]}])assert.equal(ownerExports.decodeOwnerWeekSchedule(bad,a,employeeId,weekStart),null);
+});

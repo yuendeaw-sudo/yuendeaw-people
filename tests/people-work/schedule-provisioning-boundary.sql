@@ -59,3 +59,16 @@ do $$ begin
  if (select count(*) from public.work_capacity_schedule_events)<>5 then raise exception 'Unexpected audit after denied calls'; end if;
 end $$;
 select 'Synthetic owner-only explicit weekly schedule, stale-write protection, privacy and audit passed' as result;
+
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000004',false);
+do $$ declare roster jsonb:=public.work_owner_schedule_roster();
+begin
+ if roster->>'actorId' is distinct from public.work_actor()::text or not exists(select 1 from jsonb_array_elements(roster->'rows') r where r->>'employeeId'='20000000-0000-0000-0000-000000000006') then raise exception 'Global schedule roster missing enrolled employee without project'; end if;
+ if exists(select 1 from jsonb_array_elements(roster->'rows') r where r->>'employeeId'='20000000-0000-0000-0000-000000000005' or (r - array['employeeId','label'])<>'{}'::jsonb) then raise exception 'Schedule roster privacy failed'; end if;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+do $$ begin
+ if public.work_owner_schedule_roster() is not null then raise exception 'PM schedule roster leak'; end if;
+end $$;
+reset role;

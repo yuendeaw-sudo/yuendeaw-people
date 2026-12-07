@@ -1,6 +1,6 @@
 "use client";
 import { useRef,useState } from "react";
-import { normalizeWorkProjectName,type CreateProjectResult,canChangeProjectRole,type EnrollmentRoster,type EnrollmentResult,type OwnerRoster,type OwnerRoleResult,type ProjectRole } from "@/lib/work-owner-roles";
+import { parseScheduleFields,validScheduleWeek,type OwnerWeekSchedule,type OwnerScheduleResult,type ScheduleMinutes,normalizeWorkProjectName,type CreateProjectResult,canChangeProjectRole,type EnrollmentRoster,type EnrollmentResult,type OwnerRoster,type OwnerRoleResult,type ProjectRole } from "@/lib/work-owner-roles";
 type Props={initial:OwnerRoster;submit:(employeeId:string,role:ProjectRole,previous:ProjectRole|null)=>Promise<OwnerRoleResult>};
 const label=(r:ProjectRole|null)=>r==="pm"?"PM":r==="member"?"Employee":"ยังไม่เป็นสมาชิก";
 export function WorkOwnerRoles({initial,submit}:Props){
@@ -83,5 +83,62 @@ export function WorkOwnerProjectCreate({submit}:{submit:(name:string,requestId:s
   </form>}
   {result&&<p role="status" className="text-sm">{result.message}</p>}
   {result&&!result.ok&&<p className="text-sm text-muted">ระบบจะใช้คำขอเดิมเมื่อกดลองอีกครั้ง เพื่อป้องกันโปรเจกต์ซ้ำ</p>}
+ </section>;
+}
+
+type ScheduleProps={initial:EnrollmentRoster;initialWeek:string;load:(employeeId:string,week:string)=>Promise<OwnerWeekSchedule|null>;submit:(employeeId:string,week:string,previous:ScheduleMinutes,minutes:ScheduleMinutes)=>Promise<OwnerScheduleResult>};
+const dayNames=["จันทร์","อังคาร","พุธ","พฤหัสบดี","ศุกร์","เสาร์","อาทิตย์"];
+export function WorkOwnerSchedule({initial,initialWeek,load,submit}:ScheduleProps){
+ const [employee,setEmployee]=useState("");
+ const [week,setWeek]=useState(initialWeek);
+ const [snapshot,setSnapshot]=useState<OwnerWeekSchedule|null>(null);
+ const [fields,setFields]=useState<string[]>([]);
+ const [message,setMessage]=useState("");
+ const [pending,setPending]=useState(false);
+ const [saved,setSaved]=useState(false);
+ const busy=useRef(false);
+ const values=parseScheduleFields(fields);
+ const changed=!!snapshot&&!!values&&values.some((v,i)=>v!==snapshot.minutes[i]);
+ const reset=()=>{setSnapshot(null);setFields([]);setMessage("");setSaved(false);};
+ const show=(s:OwnerWeekSchedule)=>{setSnapshot(s);setFields(s.minutes.map(n=>n===null?"":String(n)));};
+ const read=async()=>{
+  if(busy.current||!employee||!validScheduleWeek(week))return;
+  busy.current=true;setPending(true);reset();
+  try{
+   const s=await load(employee,week);
+   if(!s||s.actorId!==initial.actorId||s.employeeId!==employee||s.weekStart!==week){setMessage("ไม่สามารถโหลดตารางเวลาล่าสุดได้");return;}
+   show(s);
+  }catch{setMessage("ไม่สามารถโหลดตารางเวลาล่าสุดได้");}
+  finally{setPending(false);busy.current=false;}
+ };
+ return <section aria-label="ตารางเวลาทำงาน (Owner)" className="min-w-0 space-y-3 rounded-xl border border-sand p-4">
+  <h2 className="text-lg font-semibold">ตารางเวลาทำงาน (Owner)</h2>
+  <p className="text-sm text-muted">กำหนดจากตารางจริงก่อนหักวันลาและวันหยุดบริษัท ไม่ตั้งชั่วโมงอัตโนมัติ: เว้นว่าง = ไม่ทราบ, 0 = ไม่ทำงานในวันนั้น</p>
+  {initial.rows.length===0?<p role="status">ยังไม่มีพนักงานที่เปิดสิทธิ์และพร้อมใช้งาน</p>:<>
+   <div className="grid gap-3 sm:grid-cols-2">
+    <label className="min-w-0 space-y-1 text-sm"><span>พนักงานสำหรับตารางเวลาทำงาน</span><select name="scheduleEmployee" className="block w-full rounded-lg border border-sand p-2" value={employee} disabled={pending} onChange={e=>{setEmployee(e.target.value);reset();}}><option value="">เลือกพนักงาน</option>{initial.rows.map(r=><option key={r.employeeId} value={r.employeeId}>{r.label} · {r.employeeId.slice(-6)}</option>)}</select></label>
+    <label className="min-w-0 space-y-1 text-sm"><span>วันจันทร์ต้นสัปดาห์</span><input name="scheduleWeek" type="date" className="block w-full rounded-lg border border-sand p-2" value={week} disabled={pending} min="1900-01-01" max="9998-12-25" onChange={e=>{setWeek(e.target.value);reset();}}/></label>
+   </div>
+   {week&&!validScheduleWeek(week)&&<p className="text-sm">กรุณาเลือกวันที่เป็นวันจันทร์</p>}
+   <button type="button" disabled={pending||!employee||!validScheduleWeek(week)} className="rounded-lg border border-sand px-4 py-2 disabled:opacity-50" onClick={read}>โหลดตารางเวลาทำงาน</button>
+   {snapshot&&<form className="space-y-3" onSubmit={async e=>{
+    e.preventDefault();if(busy.current||!values||!changed)return;
+    busy.current=true;setPending(true);setMessage("");setSaved(false);
+    try{
+     const r=await submit(snapshot.employeeId,snapshot.weekStart,snapshot.minutes,values);
+     if(!r.ok||!r.schedule||r.schedule.actorId!==initial.actorId||r.schedule.employeeId!==employee||r.schedule.weekStart!==week){setSnapshot(null);setFields([]);}
+     else{show(r.schedule);setSaved(true);}
+     setMessage(r.message);
+    }catch{setSnapshot(null);setFields([]);setMessage("ไม่สามารถยืนยันตารางเวลาล่าสุดได้ กรุณาโหลดตารางใหม่");}
+    finally{setPending(false);busy.current=false;}
+   }}>
+    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">{dayNames.map((name,i)=><label className="min-w-0 space-y-1 text-sm" key={name}><span>{name} · {new Date(Date.parse(snapshot.weekStart+"T00:00:00Z")+i*86400000).toISOString().slice(0,10)}</span><input aria-label={name+" (นาที)"} name={"scheduleDay"+i} type="number" min={0} max={1440} step={1} placeholder="ไม่ทราบ" className="block w-full rounded-lg border border-sand p-2" value={fields[i]??""} disabled={pending} onChange={e=>{const value=e.target.value;setFields(old=>old.map((v,j)=>j===i?value:v));setSaved(false);setMessage("");}}/></label>)}</div>
+    <p className="text-sm text-muted">หน่วยนาทีต่อวัน (เช่น 480 นาที = 8 ชั่วโมง) บันทึกเฉพาะค่าที่คุณยืนยัน</p>
+    {values===null&&<p role="alert" className="text-sm">กรุณากรอกจำนวนนาทีเต็ม 0–1440 หรือเว้นว่าง</p>}
+    <button type="submit" disabled={pending||!changed} className="rounded-lg border border-sand px-4 py-2 disabled:opacity-50">{pending?"กำลังบันทึก…":"บันทึกตารางเวลาทำงาน"}</button>
+   </form>}
+  </>}
+  {message&&<p role="status" className="text-sm">{message}</p>}
+  {saved&&<button type="button" className="rounded-lg border border-sand px-4 py-2" onClick={()=>window.location.reload()}>โหลดหน้าใหม่เพื่ออัปเดตตารางงาน</button>}
  </section>;
 }

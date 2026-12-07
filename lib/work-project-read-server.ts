@@ -1,5 +1,5 @@
 import "server-only";
-import { normalizeWorkProjectName, type CreateProjectResult, decodeEnrollmentRoster, type EnrollmentRoster, type EnrollmentResult, decodeOwnerRoster, validWorkId, validRole, canChangeProjectRole, type OwnerRoster, type OwnerRoleResult } from "./work-owner-roles";
+import { decodeOwnerWeekSchedule, normalizeScheduleMinutes, validScheduleWeek, type OwnerWeekSchedule, type OwnerScheduleResult, normalizeWorkProjectName, type CreateProjectResult, decodeEnrollmentRoster, type EnrollmentRoster, type EnrollmentResult, decodeOwnerRoster, validWorkId, validRole, canChangeProjectRole, type OwnerRoster, type OwnerRoleResult } from "./work-owner-roles";
 import { loadWorkNavigationState } from "./work-navigation";
 import { decodeWorkDirectory, type WorkDirectory } from "./work-directory";
 import { createClient } from "@/lib/supabase/server";
@@ -163,5 +163,48 @@ export async function createSessionWorkProject(expectedActor:string,rawName:unkn
   const row=await supabase.from("work_projects").select("id,name").eq("id",requestId).maybeSingle();
   if(row.error||row.data?.id!==requestId||row.data?.name!==name)return denied;
   return {ok:true,message:"สร้างโปรเจกต์สำเร็จ",projectId:requestId};
+ }catch{return denied;}
+}
+
+/** Global Work-owner schedule boundary. Cookie identity and SQL are both authoritative. */
+export async function loadSessionScheduleRoster(expectedActor:string):Promise<EnrollmentRoster|null>{
+ try{
+  if(!validWorkId(expectedActor))return null;
+  const supabase=await createClient();
+  const auth=await supabase.auth.getUser();
+  if(auth.error||!auth.data.user)return null;
+  const actor=await supabase.rpc("work_actor");
+  if(actor.error||actor.data!==expectedActor)return null;
+  const result=await supabase.rpc("work_owner_schedule_roster");
+  return result.error?null:decodeEnrollmentRoster(result.data,expectedActor);
+ }catch{return null;}
+}
+export async function loadSessionOwnerSchedule(expectedActor:string,employeeId:unknown,weekStart:unknown):Promise<OwnerWeekSchedule|null>{
+ try{
+  if(!validWorkId(expectedActor)||!validWorkId(employeeId)||!validScheduleWeek(weekStart))return null;
+  const supabase=await createClient();
+  const auth=await supabase.auth.getUser();
+  if(auth.error||!auth.data.user)return null;
+  const actor=await supabase.rpc("work_actor");
+  if(actor.error||actor.data!==expectedActor)return null;
+  const result=await supabase.rpc("work_owner_week_schedule",{p_employee:employeeId,p_week_start:weekStart});
+  return result.error?null:decodeOwnerWeekSchedule(result.data,expectedActor,employeeId,weekStart);
+ }catch{return null;}
+}
+export async function saveSessionOwnerSchedule(expectedActor:string,employeeId:unknown,weekStart:unknown,previous:unknown,minutes:unknown):Promise<OwnerScheduleResult>{
+ const denied={ok:false,message:"ไม่สามารถยืนยันตารางเวลาล่าสุดได้ กรุณาโหลดตารางใหม่",schedule:null};
+ try{
+  const expected=normalizeScheduleMinutes(previous),desired=normalizeScheduleMinutes(minutes);
+  if(!validWorkId(expectedActor)||!validWorkId(employeeId)||!validScheduleWeek(weekStart)||!expected||!desired)return denied;
+  const supabase=await createClient();
+  const auth=await supabase.auth.getUser();
+  if(auth.error||!auth.data.user)return denied;
+  const actor=await supabase.rpc("work_actor");
+  if(actor.error||actor.data!==expectedActor)return denied;
+  const result=await supabase.rpc("work_set_week_schedule",{p_employee:employeeId,p_week_start:weekStart,p_expected:expected,p_minutes:desired});
+  if(result.error)return denied;
+  const after=await loadSessionOwnerSchedule(expectedActor,employeeId,weekStart);
+  if(!after||after.minutes.some((v,i)=>v!==desired[i]))return denied;
+  return {ok:true,message:"บันทึกตารางเวลาทำงานสำเร็จ กรุณาโหลดหน้าใหม่เพื่ออัปเดตตารางงาน",schedule:after};
  }catch{return denied;}
 }
