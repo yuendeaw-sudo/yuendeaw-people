@@ -370,6 +370,7 @@ async function main() {
   }
   assert.ok(await ok(directory(pm.c),"fixture restored after account authority experiment"));
   console.log("Local owner-only project role administration QA");
+  const initialAudit=await ok(owner.c.from("work_membership_events").select("id"),"initial owner audit");
   const setRole=(c,project,employee,role)=>c.rpc("work_set_project_role",{p_project:project,p_employee:employee,p_role:role});
   await denied(setRole(pm.c,projectA,member.employee,"pm"),"PM cannot grant roles");
   await denied(setRole(client(),projectA,member.employee,"pm"),"anonymous cannot grant roles");
@@ -383,7 +384,7 @@ async function main() {
   await ok(setRole(owner.c,projectA,member.employee,"member"),"owner restores member role");
   await ok(setRole(owner.c,projectA,pm.employee,"member"),"owner downgrades PM");
   const audit=await ok(owner.c.from("work_membership_events").select("old_role,new_role,actor_user_id"),"owner membership audit");
-  assert.equal(audit.length,4);
+  assert.equal(audit.length,initialAudit.length+4);
   assert.ok(audit.every(e=>e.actor_user_id===owner.id));
   assert.deepEqual(await ok(pm.c.from("work_membership_events").select("id"),"PM cannot read role audit"),[]);
   console.log("Local owner-only project role administration, audit and same-token promotion/downgrade passed");

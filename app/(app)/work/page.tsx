@@ -2,7 +2,8 @@
 import { notFound } from "next/navigation";
 import { workPreviewEnabled } from "@/lib/work-preview-gate";
 import { WorkWorkspaceNavigation } from "@/components/work/WorkWorkspaceNavigation";
-import { loadSessionWorkNavigation } from "@/lib/work-project-read-server";
+import { WorkOwnerRoles } from "@/components/work/WorkOwnerRoles";
+import { loadSessionOwnerRoster, changeSessionProjectRole, loadSessionWorkNavigation } from "@/lib/work-project-read-server";
 import { runSessionWorkCommand } from "@/lib/work-command-server";
 import type { WorkOperation } from "@/lib/work-commands";
 export const dynamic = "force-dynamic";
@@ -32,5 +33,11 @@ export default async function Page({searchParams}:{searchParams:Promise<{project
     if(!enabled())return {directory:{state:"unavailable" as const},navigation:{state:"unavailable" as const},initial:{state:"unavailable" as const}};
     return loadSessionWorkNavigation(scope.projectId,week);
   }
-  return <section className="mx-auto max-w-7xl p-3 sm:p-6"><WorkWorkspaceNavigation {...state} submit={submit} reload={reload}/></section>;
+  const roster=nav.project.mode==="manager"?await loadSessionOwnerRoster(scope.projectId,scope.actorId):null;
+  async function changeRole(employeeId:unknown,role:unknown,previous:unknown){
+    "use server";
+    if(!enabled())return {ok:false,message:"QA disabled",roster:null};
+    return changeSessionProjectRole(scope.projectId,scope.actorId,employeeId,role,previous);
+  }
+  return <section className="mx-auto max-w-7xl space-y-4 p-3 sm:p-6"><WorkWorkspaceNavigation {...state} submit={submit} reload={reload}/>{roster&&<WorkOwnerRoles initial={roster} submit={changeRole}/>}</section>;
 }

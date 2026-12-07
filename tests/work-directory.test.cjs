@@ -8,3 +8,20 @@ test("directory preserves per-project mode and defaults only when unspecified",(
 test("invalid explicit selection never falls back",()=>{const d=decode(raw,a);for(const x of ["",id(9),[p.id],null])assert.equal(select(d,x),null);});
 test("directory fails closed for wrong actor or malformed rows",()=>{for(const x of [{...raw,actorId:id(8)},{...raw,complete:false},{...raw,projects:[p,p]},{...raw,projects:[{...p,mode:"owner"}]},{...raw,projects:[{...p,name:" "}]}])assert.equal(decode(x,a).state,"unavailable");});
 test("valid empty directory differs from unavailable and limit is enforced",()=>{const d=decode({...raw,projects:[]},a);assert.equal(d.state,"ready");assert.equal(select(d,undefined),null);assert.equal(decode({...raw,projects:Array(2001).fill(p)},a).state,"unavailable");});
+
+const ownerExports={};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync("lib/work-owner-roles.ts","utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:ownerExports});
+test("owner roster is bound to actor/project, strips extra fields and rejects duplicates or invalid rows",()=>{
+ const row={employeeId:id(4),label:"Fixture",role:"member",active:true,private:"never serialize"};
+ const r={complete:true,actorId:a,projectId:p.id,rows:[row]};
+ const d=ownerExports.decodeOwnerRoster(r,a,p.id);
+ assert.equal(d.rows[0].private,undefined);
+ for(const bad of [{...r,actorId:id(8)},{...r,projectId:q.id},{...r,rows:[row,row]},{...r,rows:[{...row,role:"owner"}]},{...r,rows:[{...row,role:null,active:false}]}])assert.equal(ownerExports.decodeOwnerRoster(bad,a,p.id),null);
+});
+test("owner role form allows only real changes and suspended PM downgrade",()=>{
+ const row={employeeId:id(4),label:"Fixture",role:"pm",active:false};
+ assert.equal(ownerExports.canChangeProjectRole(row,"member"),true);
+ assert.equal(ownerExports.canChangeProjectRole(row,"pm"),false);
+ assert.equal(ownerExports.canChangeProjectRole({...row,role:"member"},"pm"),false);
+ assert.equal(ownerExports.canChangeProjectRole({...row,role:null,active:true},"pm"),true);
+});

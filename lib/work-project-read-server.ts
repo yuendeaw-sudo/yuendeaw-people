@@ -1,4 +1,5 @@
 import "server-only";
+import { decodeOwnerRoster, validWorkId, validRole, canChangeProjectRole, type OwnerRoster, type OwnerRoleResult } from "./work-owner-roles";
 import { loadWorkNavigationState } from "./work-navigation";
 import { decodeWorkDirectory, type WorkDirectory } from "./work-directory";
 import { createClient } from "@/lib/supabase/server";
@@ -64,4 +65,38 @@ export async function loadSessionWorkDirectory():Promise<WorkDirectory>{
 /** Unmounted server boundary for the future workspace route. No hosted invocation until QA. */
 export async function loadSessionWorkNavigation(project:unknown,week:unknown){
   return loadWorkNavigationState(loadSessionWorkDirectory,loadSessionProjectWorkspace,project,week);
+}
+
+// Owner-only roster and compare-and-set command. Cookie session is authoritative.
+export async function loadSessionOwnerRoster(projectId:string,expectedActor:string):Promise<OwnerRoster|null>{
+ try{
+  if(!validWorkId(projectId)||!validWorkId(expectedActor))return null;
+  const supabase=await createClient();
+  const auth=await supabase.auth.getUser();
+  if(auth.error||!auth.data.user)return null;
+  const actor=await supabase.rpc("work_actor");
+  if(actor.error||actor.data!==expectedActor)return null;
+  const result=await supabase.rpc("work_owner_project_roster",{p_project:projectId});
+  return result.error?null:decodeOwnerRoster(result.data,expectedActor,projectId);
+ }catch{return null;}
+}
+export async function changeSessionProjectRole(projectId:string,expectedActor:string,employeeId:unknown,role:unknown,previous:unknown):Promise<OwnerRoleResult>{
+ const denied={ok:false,message:"ไม่สามารถยืนยันสิทธิ์ล่าสุดได้ กรุณาโหลดหน้าใหม่",roster:null};
+ try{
+  if(!validWorkId(employeeId)||!validRole(role)||(previous!==null&&!validRole(previous)))return denied;
+  const before=await loadSessionOwnerRoster(projectId,expectedActor);
+  if(!before)return denied;
+  const row=before.rows.find(r=>r.employeeId===employeeId);
+  if(!row||row.role!==previous||!canChangeProjectRole(row,role))return {ok:false,message:"ข้อมูลสิทธิ์เปลี่ยนแล้ว กรุณาตรวจสอบใหม่",roster:before};
+  const supabase=await createClient();
+  const auth=await supabase.auth.getUser();
+  if(auth.error||!auth.data.user)return denied;
+  const actor=await supabase.rpc("work_actor");
+  if(actor.error||actor.data!==expectedActor)return denied;
+  const result=await supabase.rpc("work_change_project_role",{p_project:projectId,p_employee:employeeId,p_role:role,p_expected_role:previous});
+  const after=await loadSessionOwnerRoster(projectId,expectedActor);
+  if(!after)return denied;
+  if(result.error||after.rows.find(r=>r.employeeId===employeeId)?.role!==role)return {ok:false,message:"ไม่สามารถยืนยันการเปลี่ยนสิทธิ์ได้ กรุณาตรวจสอบใหม่",roster:after};
+  return {ok:true,message:"บันทึกสิทธิ์สำเร็จ กรุณาโหลดหน้าใหม่เพื่ออัปเดตตารางงาน",roster:after};
+ }catch{return denied;}
 }

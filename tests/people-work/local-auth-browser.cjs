@@ -54,9 +54,36 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
  const tasks=async(actor)=> (await ok(workspace(actor.c,projectA),"browser database readback")).work;
  try{
   for(const width of [1280,390]){
+   stage("Owner project role administration "+width);
+   const administrator=await open(owner,width,projectA);
+   try{
+    const panel=administrator.page.getByRole("region",{name:"จัดการสิทธิ์โปรเจกต์"});
+    await panel.waitFor();
+    const roster=async()=>ok(owner.c.rpc("work_owner_project_roster",{p_project:projectA}),"owner UI roster readback");
+    await panel.locator("[name=roleEmployee]").selectOption(member.employee);
+    await panel.locator("[name=projectRole]").selectOption("pm");
+    await panel.getByRole("button",{name:"บันทึกสิทธิ์โปรเจกต์",exact:true}).click();
+    await panel.getByText("บันทึกสิทธิ์สำเร็จ กรุณาโหลดหน้าใหม่เพื่ออัปเดตตารางงาน",{exact:true}).waitFor();
+    assert.ok((await roster()).rows.some(r=>r.employeeId===member.employee&&r.role==="pm"));
+    await panel.getByRole("button",{name:"โหลดหน้าใหม่หลังเปลี่ยนสิทธิ์"}).click();
+    await administrator.page.locator('body[data-work-hydrated="true"]').waitFor({state:"attached"});
+    await panel.locator("[name=roleEmployee]").selectOption(member.employee);
+    await panel.locator("[name=projectRole]").selectOption("member");
+    await panel.getByRole("button",{name:"บันทึกสิทธิ์โปรเจกต์",exact:true}).click();
+    await panel.getByText("บันทึกสิทธิ์สำเร็จ กรุณาโหลดหน้าใหม่เพื่ออัปเดตตารางงาน",{exact:true}).waitFor();
+    assert.ok((await roster()).rows.some(r=>r.employeeId===member.employee&&r.role==="member"));
+    assert.ok(await administrator.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"owner role panel overflow");
+    assert.deepEqual(administrator.errors,[]);
+   }finally{
+    sql("update public.work_project_members set role='member' where project_id="+uuid(projectA)+" and employee_id="+uuid(member.employee)+";");
+    await administrator.context.close();
+   }
+   console.log("Owner project role Server Action and readback passed at "+width);
+
    stage("PM open and hydrate "+width);
    const manager=await open(pm,width,projectA);
    await ready(manager.page,"PM Traffic Board",width);
+   assert.equal(await manager.page.getByRole("region",{name:"จัดการสิทธิ์โปรเจกต์"}).count(),0);
    const title="Action PM "+width;
    stage("PM create "+width);
    await create(manager.page,title);
