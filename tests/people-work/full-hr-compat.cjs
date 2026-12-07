@@ -119,6 +119,30 @@ async function main() {
   assert.deepEqual(audit.map(x=>[x.actor_employee_id,x.old_minutes,x.new_minutes]),[[owner.employee,null,0],[owner.employee,null,360],[owner.employee,0,null],[owner.employee,360,null]]);
   assert.deepEqual(await ok(pm.c.from("work_capacity_schedule_events").select("id"),"PM audit isolation"),[]);
   console.log("Full HR owner schedule API: explicit zero/unknown, scoped net leave, stale conflict and audit passed");
+  // Concurrent HTTP transactions (not merely sequential stale submissions).
+  // Same verified owner in two independent Supabase clients, one snapshot.
+  const secondOwner=client();
+  const session=(await ok(owner.c.auth.getSession(),"owner QA session")).session;
+  assert.ok(session,"owner QA session missing");
+  await ok(secondOwner.auth.setSession({access_token:session.access_token,refresh_token:session.refresh_token}),"second owner QA client");
+  const raceExpected=initial.slice();
+  const left=[480,120,0,null,null,null,null], right=[480,null,240,0,null,null,null];
+  const outcomes=await Promise.all([setSchedule(owner.c,raceExpected,left),setSchedule(secondOwner,raceExpected,right)]);
+  const winners=outcomes.map((x,i)=>x.error?-1:i).filter(i=>i>=0);
+  assert.equal(winners.length,1,"exactly one concurrent weekly schedule write must succeed");
+  const winner=winners[0], loser=1-winner, winningValues=[left,right][winner];
+  assert.equal(outcomes[loser].error?.code,"PT409","losing concurrent write must be stale");
+  assert.deepEqual((await ok(readSchedule(owner.c),"concurrent schedule readback")).minutes,winningValues,"no mixed or partially committed week");
+  const racedAudit=await ok(owner.c.from("work_capacity_schedule_events").select("actor_employee_id,work_date,old_minutes,new_minutes").eq("employee_id",member.employee).order("id"),"concurrent schedule audit");
+  const changed=winningValues.flatMap((v,i)=>v===initial[i]?[]:[[owner.employee,new Date(Date.parse(week+"T00:00:00Z")+i*86400000).toISOString().slice(0,10),initial[i],v]]);
+  assert.equal(racedAudit.length,audit.length+changed.length,"loser must not append audit events");
+  assert.deepEqual(racedAudit.slice(audit.length).map(x=>[x.actor_employee_id,x.work_date,x.old_minutes,x.new_minutes]),changed);
+  const raceCapacity=await ok(pm.c.rpc("work_project_week_capacity",{p_project:a,p_week_start:week}),"PM concurrent schedule readback");
+  assert.deepEqual(raceCapacity.rows.filter(x=>x.employee_id===member.employee).map(x=>x.net_minutes),[240,...winningValues.slice(1)]);
+  await ok(setSchedule(owner.c,winningValues,initial),"restore concurrent schedule");
+  assert.deepEqual((await ok(readSchedule(owner.c),"restored concurrent schedule")).minutes,initial);
+  console.log("Full HR concurrent schedule API: one winner, PT409 loser, atomic week/audit and scoped PM readback passed");
+
   console.log("Full HR schema: Auth auto-link, scoped tasks/time/capacity, enrollment and legacy owner separation passed");
 
   // Candidate only: test column-level authorization against the actual legacy RLS.
