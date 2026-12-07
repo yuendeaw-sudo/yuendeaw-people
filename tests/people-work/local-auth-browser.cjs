@@ -111,6 +111,50 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
       assert.ok(outside.error||outside.data===null,"out-of-scope capacity must be denied");
       assert.deepEqual(pmView.errors,[]);
      }
+     // Two independent browser sessions submit the same verified snapshot concurrently.
+     // The rejected editor must discard stale fields, reload the winner and allow
+     // the owner to intentionally reapply their change without losing the winner.
+     stage("Owner browser schedule race and recovery "+width+(emptyOnly?" zero-project":""));
+     assert.equal(await stale.locator("[name=scheduleDay0]").count(),0,"stale editor must be cleared");
+     await choose(b.page);
+     assert.equal(await stale.locator("[name=scheduleDay0]").inputValue(),"480");
+     assert.equal(await stale.locator("[name=scheduleDay1]").inputValue(),"0");
+     await first.locator("[name=scheduleDay3]").fill("120");
+     await stale.locator("[name=scheduleDay4]").fill("240");
+     const panels=[first,stale];
+     const save=panel=>panel.getByRole("button",{name:"บันทึกตารางเวลาทำงาน",exact:true}).click();
+     await Promise.all(panels.map(save));
+     const successText="บันทึกตารางเวลาทำงานสำเร็จ กรุณาโหลดหน้าใหม่เพื่ออัปเดตตารางงาน";
+     const failureText="ไม่สามารถยืนยันตารางเวลาล่าสุดได้ กรุณาโหลดตารางใหม่";
+     const messages=await Promise.all(panels.map(async panel=>{
+      const status=panel.getByRole("status");
+      await status.waitFor();
+      return (await status.innerText()).trim();
+     }));
+     assert.equal(messages.filter(m=>m===successText).length,1,"exactly one browser save must win");
+     assert.equal(messages.filter(m=>m===failureText).length,1,"losing browser must require fresh read");
+     const winner=messages.indexOf(successText),loser=1-winner;
+     const winningWeek=winner===0?[480,0,null,120,null,null,null]:[480,0,null,null,240,null,null];
+     assert.deepEqual((await read()).minutes,winningWeek,"browser race must preserve the complete winning week");
+     assert.equal(await panels[loser].locator("[name=scheduleDay0]").count(),0,"conflict must discard stale edit");
+     await choose([a.page,b.page][loser]);
+     for(let i=0;i<7;i++)assert.equal(await panels[loser].locator("[name=scheduleDay"+i+"]").inputValue(),winningWeek[i]===null?"":String(winningWeek[i]));
+     await panels[loser].locator("[name=scheduleDay"+(loser===0?3:4)+"]").fill(loser===0?"120":"240");
+     await save(panels[loser]);
+     await panels[loser].getByText(successText,{exact:true}).waitFor();
+     const recoveredWeek=[480,0,null,120,240,null,null];
+     assert.deepEqual((await read()).minutes,recoveredWeek,"recovery must preserve both intentional changes");
+     if(pmView){
+      await pmView.page.reload();
+      await pmView.page.locator('body[data-work-hydrated="true"]').waitFor({state:"attached"});
+      await ready(pmView.page,"PM Traffic Board",width);
+      await (await pmDay(3)).getByText(/ว่าง 2 ชม\./).waitFor();
+      await (await pmDay(4)).getByText(/ว่าง 4 ชม\./).waitFor();
+      const scoped=await net(pm);
+      assert.deepEqual(scoped.rows.filter(r=>r.employee_id===member.employee).map(r=>r.net_minutes),recoveredWeek);
+      assert.deepEqual(pmView.errors,[]);
+     }
+     console.log("Actual browser concurrent schedule conflict, fresh reload and intentional recovery passed at "+width);
      assert.ok(await a.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"schedule viewport overflow");
      assert.deepEqual(a.errors,[]);assert.deepEqual(b.errors,[]);
      const nonowner=await open(member,width,emptyOnly?undefined:projectA);
