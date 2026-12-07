@@ -1,6 +1,6 @@
 "use client";
 import { useRef,useState } from "react";
-import { canChangeProjectRole,type EnrollmentRoster,type EnrollmentResult,type OwnerRoster,type OwnerRoleResult,type ProjectRole } from "@/lib/work-owner-roles";
+import { normalizeWorkProjectName,type CreateProjectResult,canChangeProjectRole,type EnrollmentRoster,type EnrollmentResult,type OwnerRoster,type OwnerRoleResult,type ProjectRole } from "@/lib/work-owner-roles";
 type Props={initial:OwnerRoster;submit:(employeeId:string,role:ProjectRole,previous:ProjectRole|null)=>Promise<OwnerRoleResult>};
 const label=(r:ProjectRole|null)=>r==="pm"?"PM":r==="member"?"Employee":"ยังไม่เป็นสมาชิก";
 export function WorkOwnerRoles({initial,submit}:Props){
@@ -56,5 +56,32 @@ export function WorkOwnerEnrollment({initial,submit}:EnrollmentProps){
    <button type="submit" disabled={pending||!row} className="self-end rounded-lg border border-sand px-4 py-2 disabled:opacity-50">{pending?"กำลังบันทึก…":"เปิดสิทธิ์พนักงาน"}</button>
   </form>}
   {message&&<p role="status" className="text-sm">{message}</p>}
+ </section>;
+}
+
+export function WorkOwnerProjectCreate({submit}:{submit:(name:string,requestId:string)=>Promise<CreateProjectResult>}){
+ const [name,setName]=useState("");
+ const [requestId,setRequestId]=useState<string|null>(null);
+ const [result,setResult]=useState<CreateProjectResult|null>(null);
+ const [pending,setPending]=useState(false);
+ const busy=useRef(false);
+ return <section aria-label="สร้างโปรเจกต์ Work" className="space-y-3 rounded-xl border border-sand p-4">
+  <h2 className="text-lg font-semibold">สร้างโปรเจกต์ (Owner)</h2>
+  <p className="text-sm text-muted">สร้างโปรเจกต์ใน People Work แล้วจึงกำหนดสมาชิกและ PM ไม่เปลี่ยนสิทธิ์พนักงานโดยอัตโนมัติ</p>
+  {result?.ok&&result.projectId?<a className="underline" href={"/work?project="+encodeURIComponent(result.projectId)}>เปิดโปรเจกต์ใหม่</a>:<form className="grid gap-3 sm:grid-cols-2" onSubmit={async e=>{
+   e.preventDefault();const clean=normalizeWorkProjectName(name);
+   if(busy.current||!clean)return;
+   busy.current=true;setPending(true);setResult(null);
+   try{
+    const key=requestId??crypto.randomUUID();setRequestId(key);
+    setResult(await submit(clean,key));
+   }catch{setResult({ok:false,message:"ไม่สามารถยืนยันการสร้างโปรเจกต์ได้ กรุณาลองอีกครั้ง",projectId:null});}
+   finally{setPending(false);busy.current=false;}
+  }}>
+   <label className="min-w-0 space-y-1 text-sm"><span>ชื่อโปรเจกต์</span><input name="workProjectName" className="block w-full rounded-lg border border-sand p-2" value={name} onChange={e=>setName(e.target.value)} maxLength={160} required disabled={pending||requestId!==null}/></label>
+   <button type="submit" className="self-end rounded-lg border border-sand px-4 py-2 disabled:opacity-50" disabled={pending||!normalizeWorkProjectName(name)}>{pending?"กำลังสร้าง…":requestId?"ลองสร้างโปรเจกต์อีกครั้ง":"สร้างโปรเจกต์"}</button>
+  </form>}
+  {result&&<p role="status" className="text-sm">{result.message}</p>}
+  {result&&!result.ok&&<p className="text-sm text-muted">ระบบจะใช้คำขอเดิมเมื่อกดลองอีกครั้ง เพื่อป้องกันโปรเจกต์ซ้ำ</p>}
  </section>;
 }

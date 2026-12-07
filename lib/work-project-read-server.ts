@@ -1,5 +1,5 @@
 import "server-only";
-import { decodeEnrollmentRoster, type EnrollmentRoster, type EnrollmentResult, decodeOwnerRoster, validWorkId, validRole, canChangeProjectRole, type OwnerRoster, type OwnerRoleResult } from "./work-owner-roles";
+import { normalizeWorkProjectName, type CreateProjectResult, decodeEnrollmentRoster, type EnrollmentRoster, type EnrollmentResult, decodeOwnerRoster, validWorkId, validRole, canChangeProjectRole, type OwnerRoster, type OwnerRoleResult } from "./work-owner-roles";
 import { loadWorkNavigationState } from "./work-navigation";
 import { decodeWorkDirectory, type WorkDirectory } from "./work-directory";
 import { createClient } from "@/lib/supabase/server";
@@ -130,5 +130,38 @@ export async function enrollSessionEmployee(expectedActor:string,employeeId:unkn
   const after=await loadSessionEnrollmentRoster(expectedActor);
   if(!after||after.rows.some(r=>r.employeeId===employeeId))return denied;
   return {ok:true,message:"เปิดสิทธิ์ People Work สำเร็จ กรุณาโหลดหน้าใหม่"};
+ }catch{return denied;}
+}
+
+/** Work-only project bootstrap, independent of the HR owner flag and existing project membership. */
+export async function loadSessionWorkOwner(expectedActor:string):Promise<boolean>{
+ try{
+  if(!validWorkId(expectedActor))return false;
+  const supabase=await createClient();
+  const auth=await supabase.auth.getUser();
+  if(auth.error||!auth.data.user)return false;
+  const actor=await supabase.rpc("work_actor");
+  if(actor.error||actor.data!==expectedActor)return false;
+  const owner=await supabase.rpc("work_can_manage",{p_project:null});
+  return !owner.error&&owner.data===true;
+ }catch{return false;}
+}
+export async function createSessionWorkProject(expectedActor:string,rawName:unknown,requestId:unknown):Promise<CreateProjectResult>{
+ const denied={ok:false,message:"ไม่สามารถยืนยันการสร้างโปรเจกต์ได้ กรุณาลองอีกครั้ง",projectId:null};
+ try{
+  const name=normalizeWorkProjectName(rawName);
+  if(!name||!validWorkId(requestId)||!validWorkId(expectedActor))return denied;
+  const supabase=await createClient();
+  const auth=await supabase.auth.getUser();
+  if(auth.error||!auth.data.user)return denied;
+  const actor=await supabase.rpc("work_actor");
+  if(actor.error||actor.data!==expectedActor)return denied;
+  const owner=await supabase.rpc("work_can_manage",{p_project:null});
+  if(owner.error||owner.data!==true)return denied;
+  const result=await supabase.rpc("work_create_project",{p_request:requestId,p_name:name});
+  if(result.error||result.data!==requestId)return denied;
+  const row=await supabase.from("work_projects").select("id,name").eq("id",requestId).maybeSingle();
+  if(row.error||row.data?.id!==requestId||row.data?.name!==name)return denied;
+  return {ok:true,message:"สร้างโปรเจกต์สำเร็จ",projectId:requestId};
  }catch{return denied;}
 }

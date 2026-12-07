@@ -24,6 +24,7 @@ create table public.leave_requests(id uuid primary key default gen_random_uuid()
 \ir ../../db/people-work/draft-006-project-directory.sql
 \ir ../../db/people-work/draft-007-project-role-admin.sql
 \ir ../../db/people-work/draft-008-enrollment.sql
+\ir ../../db/people-work/draft-009-project-creation.sql
 -- IDs are invented exclusively for this test; they do not represent staff.
 insert into auth.users select ('10000000-0000-0000-0000-00000000000'||i)::uuid from generate_series(1,5) i;
 insert into public.employees(id,user_id,status) select ('20000000-0000-0000-0000-00000000000'||i)::uuid,
@@ -572,3 +573,35 @@ end $$;
 reset role;
 select 'Synthetic owner roster and stale role protection passed' as result;
 \ir enrollment-boundary.sql
+
+-- Verified owner project creation, no automatic membership, idempotency and audit.
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',false);
+do $$ begin
+ begin perform public.work_create_project(gen_random_uuid(),'Forbidden'); raise exception 'PM project creation allowed'; exception when insufficient_privilege then null; end;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000004',false);
+do $$ declare req uuid:=gen_random_uuid();
+begin
+ begin perform public.work_create_project(req,'   '); raise exception 'Blank project accepted'; exception when invalid_parameter_value then null; end;
+ begin perform public.work_create_project(req,repeat('x',161)); raise exception 'Oversize name accepted'; exception when invalid_parameter_value then null; end;
+ if public.work_create_project(req,'  Fixture created  ') is distinct from req
+    or public.work_create_project(req,'Fixture created') is distinct from req then raise exception 'Project retry changed ID'; end if;
+ if (select count(*) from public.work_project_creation_events where project_id=req and actor_user_id=auth.uid() and actor_employee_id=public.work_actor() and project_name='Fixture created')<>1 then raise exception 'Project audit missing'; end if;
+ if (select name from public.work_projects where id=req) is distinct from 'Fixture created'
+    or exists(select 1 from public.work_project_members where project_id=req) then raise exception 'Project readback/membership incorrect'; end if;
+ begin perform public.work_create_project(req,'Different'); raise exception 'Reused request changed name'; exception when sqlstate 'PT409' then null; end;
+ begin delete from public.work_project_creation_events where project_id=req; raise exception 'Project audit delete allowed'; exception when insufficient_privilege then null; end;
+end $$;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+do $$ begin
+ if exists(select 1 from public.work_project_creation_events) then raise exception 'Employee project audit leaked'; end if;
+ begin perform public.work_create_project(gen_random_uuid(),'Forbidden'); raise exception 'Employee project creation allowed'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+set role anon;
+do $$ begin
+ begin perform public.work_create_project(gen_random_uuid(),'Forbidden'); raise exception 'Anon project creation allowed'; exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+select 'Synthetic owner project creation, idempotency and audit passed' as result;

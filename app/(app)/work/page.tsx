@@ -2,8 +2,8 @@
 import { notFound } from "next/navigation";
 import { workPreviewEnabled } from "@/lib/work-preview-gate";
 import { WorkWorkspaceNavigation } from "@/components/work/WorkWorkspaceNavigation";
-import { WorkOwnerRoles, WorkOwnerEnrollment } from "@/components/work/WorkOwnerRoles";
-import { loadSessionEnrollmentRoster, enrollSessionEmployee, loadSessionOwnerRoster, changeSessionProjectRole, loadSessionWorkNavigation } from "@/lib/work-project-read-server";
+import { WorkOwnerRoles, WorkOwnerEnrollment, WorkOwnerProjectCreate } from "@/components/work/WorkOwnerRoles";
+import { loadSessionWorkOwner, createSessionWorkProject, loadSessionEnrollmentRoster, enrollSessionEmployee, loadSessionOwnerRoster, changeSessionProjectRole, loadSessionWorkNavigation } from "@/lib/work-project-read-server";
 import { runSessionWorkCommand } from "@/lib/work-command-server";
 import type { WorkOperation } from "@/lib/work-commands";
 export const dynamic = "force-dynamic";
@@ -23,8 +23,15 @@ export default async function Page({searchParams}:{searchParams:Promise<{project
     return enrollSessionEmployee(actorId,employeeId);
   }
   const enrollmentPanel=enrollment?<WorkOwnerEnrollment initial={enrollment} submit={enroll}/>:null;
+  const canCreate=actorId?await loadSessionWorkOwner(actorId):false;
+  async function createProject(name:unknown,requestId:unknown){
+    "use server";
+    if(!enabled()||!actorId)return {ok:false,message:"QA disabled",projectId:null};
+    return createSessionWorkProject(actorId,name,requestId);
+  }
+  const projectPanel=canCreate?<WorkOwnerProjectCreate submit={createProject}/>:null;
   if(nav.state==="empty")
-    return <section className="space-y-4 p-3 sm:p-6"><h1 className="text-xl font-semibold">งานของฉัน</h1><p role="status">ยังไม่มีโปรเจกต์ในขอบเขตสิทธิ์ของคุณ</p>{enrollmentPanel}</section>;
+    return <section className="space-y-4 p-3 sm:p-6"><h1 className="text-xl font-semibold">งานของฉัน</h1><p role="status">ยังไม่มีโปรเจกต์ในขอบเขตสิทธิ์ของคุณ</p>{projectPanel}{enrollmentPanel}</section>;
   if(nav.state==="invalid")
     return <section className="space-y-2 p-3 sm:p-6"><p role="alert">ไม่สามารถยืนยันสิทธิ์ของโปรเจกต์ได้</p><a href="/work" className="underline">กลับไปยังโปรเจกต์ที่มีสิทธิ์</a></section>;
   if(nav.state!=="ready"||state.initial.state!=="ready")
@@ -47,5 +54,5 @@ export default async function Page({searchParams}:{searchParams:Promise<{project
     if(!enabled())return {ok:false,message:"QA disabled",roster:null};
     return changeSessionProjectRole(scope.projectId,scope.actorId,employeeId,role,previous);
   }
-  return <section className="mx-auto max-w-7xl space-y-4 p-3 sm:p-6"><WorkWorkspaceNavigation {...state} submit={submit} reload={reload}/>{roster&&<WorkOwnerRoles initial={roster} submit={changeRole}/>}{enrollmentPanel}</section>;
+  return <section className="mx-auto max-w-7xl space-y-4 p-3 sm:p-6"><WorkWorkspaceNavigation {...state} submit={submit} reload={reload}/>{roster&&<WorkOwnerRoles initial={roster} submit={changeRole}/>}{projectPanel}{enrollmentPanel}</section>;
 }

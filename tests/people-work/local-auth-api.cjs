@@ -172,8 +172,8 @@ async function main() {
     revoke all on public.employees,public.app_users,public.leave_types,public.leave_requests from public,anon,authenticated;
   `);
   const root = path.resolve(__dirname, "../../db/people-work");
-  const drafts = readdirSync(root).filter(f => /^draft-00[1-8]-.*\.sql$/.test(f)).sort();
-  assert.equal(drafts.length,8);
+  const drafts = readdirSync(root).filter(f => /^draft-00[1-9]-.*\.sql$/.test(f)).sort();
+  assert.equal(drafts.length,9);
   for (const file of drafts) sql(undefined,path.join(root,file));
   sql("notify pgrst, 'reload schema';");
   const actors = [];
@@ -206,6 +206,18 @@ async function main() {
     }
     await cookieBoundary(actors,null,null,process.argv[3],true);
   }
+  const projectRequest=randomUUID();
+  const createProject=(actor,name,request=projectRequest)=>actor.c.rpc("work_create_project",{p_request:request,p_name:name});
+  for(const actor of [pm,member,disabled])await denied(createProject(actor,"Forbidden"),"nonowner project creation");
+  assert.equal(await ok(createProject(owner,"  Fixture first project  "),"owner project creation"),projectRequest);
+  assert.equal(await ok(createProject(owner,"Fixture first project"),"idempotent project retry"),projectRequest);
+  assert.equal((await createProject(owner,"Different")).error?.code,"PT409");
+  assert.deepEqual((await ok(directory(owner.c),"first project directory")).projects,[{id:projectRequest,name:"Fixture first project",mode:"manager"}]);
+  assert.deepEqual(await ok(owner.c.from("work_project_members").select("employee_id").eq("project_id",projectRequest),"new project membership"),[]);
+  assert.deepEqual(await ok(owner.c.from("work_project_creation_events").select("project_id,actor_employee_id").eq("project_id",projectRequest),"project audit"),[{project_id:projectRequest,actor_employee_id:owner.employee}]);
+  assert.deepEqual(await ok(member.c.from("work_project_creation_events").select("project_id"),"nonowner audit"),[]);
+  sql("delete from public.work_project_creation_events where project_id="+uuid(projectRequest)+"; delete from public.work_projects where id="+uuid(projectRequest)+";");
+  console.log("Local Auth owner first project creation, retry, scope and audit passed");
   sql(`
     insert into public.work_projects(id,name) values (${uuid(projectA)},'Fixture A'),(${uuid(projectB)},'Fixture B');
     insert into public.work_project_members values

@@ -76,6 +76,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
      try{
       await nonowner.page.getByRole("status").filter({hasText:"ยังไม่มีโปรเจกต์ในขอบเขตสิทธิ์ของคุณ"}).waitFor();
       assert.equal(await region(nonowner.page).count(),0);
+      assert.equal(await nonowner.page.getByRole("region",{name:"สร้างโปรเจกต์ Work"}).count(),0);
       assert.deepEqual(nonowner.errors,[]);
      }finally{await nonowner.context.close();}
     }
@@ -137,7 +138,38 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
    }
    console.log("Owner first enrollment Server Action and database readback passed at "+width+(emptyOnly?" zero-project":""));
    }
-   if(emptyOnly)continue;
+   if(emptyOnly){
+    stage("Owner first project creation "+width);
+    const creator=await open(owner,width);
+    let projectId;
+    try{
+     const panel=creator.page.getByRole("region",{name:"สร้างโปรเจกต์ Work"});
+     await panel.locator("[name=workProjectName]").fill("Fixture first project "+width);
+     sql("update public.app_users set is_active=false where id="+uuid(owner.id)+";");
+     try{
+      await panel.getByRole("button",{name:"สร้างโปรเจกต์",exact:true}).click();
+      await panel.getByText("ไม่สามารถยืนยันการสร้างโปรเจกต์ได้ กรุณาลองอีกครั้ง",{exact:true}).waitFor();
+     }finally{sql("update public.app_users set is_active=true where id="+uuid(owner.id)+";");}
+     assert.deepEqual((await ok(owner.c.rpc("work_project_directory"),"stale owner project denial")).projects,[]);
+     await panel.getByRole("button",{name:"ลองสร้างโปรเจกต์อีกครั้ง",exact:true}).click();
+     await panel.getByText("สร้างโปรเจกต์สำเร็จ",{exact:true}).waitFor();
+     const directory=await ok(owner.c.rpc("work_project_directory"),"browser first project readback");
+     assert.equal(directory.projects.length,1);
+     assert.equal(directory.projects[0].name,"Fixture first project "+width);
+     projectId=directory.projects[0].id;
+     assert.deepEqual(await ok(owner.c.from("work_project_creation_events").select("project_id,actor_employee_id"),"browser first project audit"),[{project_id:projectId,actor_employee_id:owner.employee}]);
+     assert.deepEqual(await ok(owner.c.from("work_project_members").select("employee_id").eq("project_id",projectId),"browser first project membership"),[]);
+     await panel.getByRole("link",{name:"เปิดโปรเจกต์ใหม่"}).click();
+     await creator.page.getByRole("region",{name:"จัดการสิทธิ์โปรเจกต์"}).waitFor();
+     assert.ok(await creator.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"first project panel overflow");
+     assert.deepEqual(creator.errors,[]);
+    }finally{
+     await creator.context.close();
+     if(projectId)sql("delete from public.work_project_creation_events where project_id="+uuid(projectId)+"; delete from public.work_projects where id="+uuid(projectId)+";");
+    }
+    console.log("Owner first project Server Action, stale denial and readback passed at "+width);
+    continue;
+   }
    stage("Owner project role administration "+width);
    const administrator=await open(owner,width,projectA);
    try{
@@ -169,6 +201,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
    await ready(manager.page,"PM Traffic Board",width);
    assert.equal(await manager.page.getByRole("region",{name:"จัดการสิทธิ์โปรเจกต์"}).count(),0);
    assert.equal(await manager.page.getByRole("region",{name:"เปิดสิทธิ์ People Work"}).count(),0);
+   assert.equal(await manager.page.getByRole("region",{name:"สร้างโปรเจกต์ Work"}).count(),0);
    const title="Action PM "+width;
    stage("PM create "+width);
    await create(manager.page,title);

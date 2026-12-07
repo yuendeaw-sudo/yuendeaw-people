@@ -57,8 +57,8 @@ async function main() {
   assert.deepEqual(migrations.map(f=>f.slice(0,4)),["0001","0002","0003","0004","0005","0006","0007","0008","0009","0010","0011","0012","0013","0015","0016","0017","0018","0019","0020","0021"],"HR chain changed; review before applying");
   sql("do $$ begin if to_regclass('public.app_users') is not null then raise exception 'Expected fresh database'; end if; end $$;");
   for(const f of migrations){sql(undefined,path.join(hr,f));console.log("HR migration applied: "+f);}
-  const drafts=fs.readdirSync(work).filter(f=>/^draft-00[1-8]-.*\.sql$/.test(f)).sort();
-  assert.equal(drafts.length,8);
+  const drafts=fs.readdirSync(work).filter(f=>/^draft-00[1-9]-.*\.sql$/.test(f)).sort();
+  assert.equal(drafts.length,9);
   for(const f of drafts){sql(undefined,path.join(work,f));console.log("Work draft applied: "+f);}
   sql("notify pgrst, 'reload schema';");
   for(let i=0;i<30;i++){
@@ -141,5 +141,13 @@ async function main() {
   await ok(admin.from("employees").update({status:"active"}).eq("id",pm.employee),"trusted HR employee restore");
   assert.ok(await ok(directory(pm),"same-session HR employee restored"));
   console.log("Full HR candidate: protected account columns, profile and avatar isolation, trusted account/employee suspension and restoration passed");
+  const request=randomUUID(), projectName="Fixture new project";
+  await denied(pm.c.rpc("work_create_project",{p_request:request,p_name:projectName}),"full HR scoped PM project creation");
+  assert.equal(await ok(owner.c.rpc("work_create_project",{p_request:request,p_name:projectName}),"full HR owner project creation"),request);
+  assert.equal(await ok(owner.c.rpc("work_create_project",{p_request:request,p_name:projectName}),"full HR owner project retry"),request);
+  assert.deepEqual(await ok(owner.c.from("work_project_creation_events").select("project_id,actor_employee_id").eq("project_id",request),"full HR project audit"),[{project_id:request,actor_employee_id:owner.employee}]);
+  assert.deepEqual(await ok(owner.c.from("work_project_members").select("employee_id").eq("project_id",request),"full HR new project membership"),[]);
+  assert.ok((await ok(directory(owner),"full HR owner new project directory")).projects.some(p=>p.id===request&&p.name===projectName));
+  console.log("Full HR owner project creation and idempotent audit passed");
 }
 main().catch(e=>{console.error("Full HR QA failed: "+(e instanceof Error?e.message:"unknown"));process.exitCode=1;});

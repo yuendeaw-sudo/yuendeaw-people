@@ -87,21 +87,27 @@ test("shell Work entry requires matching active directory, not legacy role or pr
 
 test("actual Work route mounts enrollment for verified zero-project owner only",async()=>{
  const React=require("react"),{renderToStaticMarkup}=require("react-dom/server");
- let state={directory:{state:"ready",actorId:id(8),projects:[]},navigation:{state:"empty"},initial:{state:"unavailable"}},roster={actorId:id(8),rows:[]},reads=0;
+ let state={directory:{state:"ready",actorId:id(8),projects:[]},navigation:{state:"empty"},initial:{state:"unavailable"}},roster={actorId:id(8),rows:[]},reads=0,owner=true;
  const {default:Page}=load("app/(app)/work/page.tsx",{
   "next/navigation":{notFound:()=>{throw Error("disabled");}},
   "@/lib/work-preview-gate":{workPreviewEnabled:()=>true},
   "@/components/work/WorkWorkspaceNavigation":{WorkWorkspaceNavigation:()=>null},
-  "@/components/work/WorkOwnerRoles":{WorkOwnerRoles:()=>null,WorkOwnerEnrollment:()=>React.createElement("div",null,"Enrollment panel")},
-  "@/lib/work-project-read-server":{loadSessionWorkNavigation:async()=>state,loadSessionEnrollmentRoster:async actor=>{assert.equal(actor,id(8));reads++;return roster;}},
+  "@/components/work/WorkOwnerRoles":{WorkOwnerRoles:()=>null,WorkOwnerEnrollment:()=>React.createElement("div",null,"Enrollment panel"),WorkOwnerProjectCreate:()=>React.createElement("div",null,"Project creation panel")},
+  "@/lib/work-project-read-server":{loadSessionWorkNavigation:async()=>state,loadSessionWorkOwner:async actor=>{assert.equal(actor,id(8));return owner;},loadSessionEnrollmentRoster:async actor=>{assert.equal(actor,id(8));reads++;return roster;}},
   "@/lib/work-command-server":{}
  },true);
  // VM loader supplies an empty environment and no real database.
  const props={searchParams:Promise.resolve({})};
  const render=async()=>renderToStaticMarkup(await Page(props));
- assert.match(await render(),/Enrollment panel/);
- roster=null;assert.doesNotMatch(await render(),/Enrollment panel/);
+ const first=await render();assert.match(first,/Enrollment panel/);assert.match(first,/Project creation panel/);
+ roster=null;owner=false;const denied=await render();assert.doesNotMatch(denied,/Enrollment panel/);assert.doesNotMatch(denied,/Project creation panel/);
  state={...state,navigation:{state:"invalid"}};assert.doesNotMatch(await render(),/Enrollment panel/);
  state={...state,directory:{state:"unavailable"},navigation:{state:"unavailable"}};assert.doesNotMatch(await render(),/Enrollment panel/);
  assert.equal(reads,2);
+});
+
+test("project creation normalizes bounded nonempty names",()=>{
+ const {normalizeWorkProjectName}=load("lib/work-owner-roles.ts");
+ assert.equal(normalizeWorkProjectName("  Fixture A  "),"Fixture A");
+ for(const value of [null,42,"  ","x".repeat(161),"a\n b"])assert.equal(normalizeWorkProjectName(value),null);
 });
