@@ -40,6 +40,7 @@ on:
       - 'lib/office-policy.ts'
       - 'lib/supabase/**'
       - 'app/api/profile/**'
+      - 'app/api/employee/status/**'
       - 'package.json'
       - 'package-lock.json'
   workflow_dispatch:

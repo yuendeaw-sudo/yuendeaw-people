@@ -58,7 +58,7 @@ module.exports = async function hrRouteAuthority({cfg,api,admin,owner,member,out
       fs.mkdirSync(path.dirname(dest),{recursive:true});
       fs.copyFileSync(path.join(root,rel),dest);
     };
-    for(const rel of ["package.json","tsconfig.json","lib/auth.ts","lib/office-policy.ts","lib/permissions.ts","lib/supabase/server.ts","lib/supabase/admin.ts","app/api/profile/route.ts"])copy(rel);
+    for(const rel of ["package.json","tsconfig.json","lib/auth.ts","lib/office-policy.ts","lib/permissions.ts","lib/supabase/server.ts","lib/supabase/admin.ts","app/api/profile/route.ts","app/api/employee/status/route.ts"])copy(rel);
     if(candidate){
       const f=path.join(app,"lib/auth.ts");
       fs.writeFileSync(f,patchCandidate(fs.readFileSync(f,"utf8")));
@@ -117,6 +117,42 @@ module.exports = async function hrRouteAuthority({cfg,api,admin,owner,member,out
         assert.equal((await profile(a)).address,label+" restored profile");
         await ok(admin.from("employees").update({status:"active"}).eq("id",a.employee),"trusted employee restoration");
       }
+      // Exercise a real owner-only service-role write through the same shared
+      // auth guard. All mutations and audit rows are disposable fixture data.
+      const statusRequest=async(a)=>fetch("http://127.0.0.1:4176/api/employee/status",{
+        method:"POST",redirect:"manual",headers:{"content-type":"application/json",...(a?{cookie:cookies.get(a)}:{})},
+        body:JSON.stringify({employeeId:outsider.employee,action:"reactivate"}),signal:AbortSignal.timeout(30000)
+      });
+      const statusAudit=async()=>{
+        const {count,error}=await admin.from("audit_logs").select("id",{head:true,count:"exact"}).eq("entity_id",outsider.employee).eq("action","reactivate");
+        assert.ok(!error&&Number.isInteger(count),"fixture employment audit count");
+        return count;
+      };
+      const resetTarget=()=>ok(admin.from("employees").update({status:"inactive"}).eq("id",outsider.employee),"fixture target inactive");
+      await resetTarget();
+      const initialAudit=await statusAudit();
+      assert.equal((await statusRequest(null)).status,401,"anonymous employment write denied");
+      assert.equal((await statusRequest(member)).status,403,"ordinary member employment write denied");
+      assert.equal((await profile(outsider)).status,"inactive");
+      assert.equal(await statusAudit(),initialAudit);
+      assert.equal((await statusRequest(owner)).status,200,"active owner employment write");
+      assert.equal((await profile(outsider)).status,"active");
+      assert.equal(await statusAudit(),initialAudit+1);
+      await resetTarget();
+      await setActive(owner,false);
+      const suspended=await statusRequest(owner);
+      const wrote=(await profile(outsider)).status==="active";
+      assert.ok([200,401].includes(suspended.status),"employment route suspension response");
+      assert.equal(wrote,suspended.status===200,"employment route response/readback agreement");
+      assert.equal(await statusAudit(),initialAudit+1+Number(wrote),"employment route audit agreement");
+      if(candidate)assert.equal(suspended.status,401,"candidate suspended owner employment write denied");
+      else console.log("Full HR actual employment route suspended owner: "+(wrote?"write reproduced":"denied"));
+      await setActive(owner,true);
+      await resetTarget();
+      assert.equal((await statusRequest(owner)).status,200,"same-cookie restored owner employment write");
+      assert.equal((await profile(outsider)).status,"active");
+      assert.equal(await statusAudit(),initialAudit+2+Number(wrote));
+      console.log("Full HR actual employment route "+(candidate?"QA-only account guard candidate":"unchanged baseline")+": owner, ordinary member, anonymous, suspension, restoration and audit readback checked");
       console.log("Full HR actual profile route "+(candidate?"QA-only account guard candidate":"unchanged baseline")+": active profile, cross-profile isolation, audit and same-cookie restoration checked");
     }finally{
       if(child.pid&&child.exitCode===null&&child.signalCode===null){
