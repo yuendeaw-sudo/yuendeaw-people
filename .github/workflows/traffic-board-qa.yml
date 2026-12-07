@@ -32,6 +32,14 @@ on:
       - 'tests/traffic-workload.test.cjs'
       - 'tests/work-read-model.test.cjs'
       - 'tests/work-capacity.test.cjs'
+      - 'tests/people-work/full-hr-*.cjs'
+      - 'tests/people-work/account-authority-candidate.sql'
+      - 'supabase/migrations/**'
+      - 'db/people-work/**'
+      - 'lib/auth.ts'
+      - 'lib/office-policy.ts'
+      - 'lib/supabase/**'
+      - 'app/api/profile/**'
       - 'package.json'
       - 'package-lock.json'
   workflow_dispatch:
@@ -310,7 +318,7 @@ jobs:
     # checkout with genuine local Auth/Server Actions. Never deploy or write refs.
     needs: candidate-compatibility
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -395,3 +403,24 @@ jobs:
           WORK_BROWSER_DRIVER="$RUNNER_TEMP/work-auth-driver" node tests/people-work/local-auth-api.cjs "$fixture/local.json" "$app"
           cd "$fixture"
 
+      - name: Run exact candidate full HR migration and actual profile route QA
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$RUNNER_TEMP/work-candidate-source"
+          cd "$root"
+          node --check tests/people-work/full-hr-compat.cjs
+          node --check tests/people-work/full-hr-route-authority.cjs
+          fixture="$(mktemp -d "$RUNNER_TEMP/work-full-hr-candidate.XXXXXX")"
+          cd "$fixture"
+          trap 'cd "$fixture" && supabase stop --no-backup > /dev/null 2>&1 || true; rm -rf "$fixture"' EXIT
+          supabase init > /dev/null
+          if ! supabase start > "$fixture/start.log" 2>&1; then
+            echo "Disposable full HR candidate startup failed; no hosted fallback."
+            exit 1
+          fi
+          supabase status -o json > "$fixture/local.json" 2> /dev/null
+          cd "$root"
+          node tests/people-work/full-hr-compat.cjs "$fixture/local.json"
+          echo "Exact audited dependency candidate passed full HR QA; production clearance remains separate."
