@@ -55,6 +55,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
  const tasks=async(actor)=> (await ok(workspace(actor.c,projectA),"browser database readback")).work;
  try{
   for(const width of [1280,390]){
+   {
    stage("Owner first-time enrollment "+width);
    const enrollmentEmployeeId=randomUUID(),created=await ok(admin.auth.admin.createUser({email:"browser-enrollment-"+randomUUID()+"@example.invalid",password:randomUUID()+"Aa1!",email_confirm:true}),"browser enrollment synthetic account");
    const enrollmentUserId=created.user.id;
@@ -67,7 +68,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
     await panel.getByRole("button",{name:"เปิดสิทธิ์พนักงาน",exact:true}).click();
     await panel.getByText("เปิดสิทธิ์ People Work สำเร็จ กรุณาโหลดหน้าใหม่",{exact:true}).waitFor();
     const audit=await ok(owner.c.from("work_enrollment_events").select("employee_id,actor_employee_id").eq("employee_id",enrollmentEmployeeId),"browser enrollment audit readback");
-    assert.equal(audit.length,1);assert.equal(audit[0].actor_employee_id,owner.enrollmentEmployeeId);
+    assert.equal(audit.length,1);assert.equal(audit[0].actor_employee_id,owner.employee);
     const roster=await ok(owner.c.rpc("work_owner_enrollment_candidates"),"browser enrollment roster readback");
     assert.ok(!roster.rows.some(r=>r.employeeId===enrollmentEmployeeId));
     const projectRoster=await ok(owner.c.rpc("work_owner_project_roster",{p_project:projectA}),"browser enrollment project readback");
@@ -81,6 +82,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
     await ok(admin.auth.admin.deleteUser(enrollmentUserId),"remove synthetic enrollment fixture");
    }
    console.log("Owner first enrollment Server Action and database readback passed at "+width);
+   }
    stage("Owner project role administration "+width);
    const administrator=await open(owner,width,projectA);
    try{
