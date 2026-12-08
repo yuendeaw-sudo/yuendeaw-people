@@ -16,6 +16,12 @@ function prepare(fixture){
  };
  copy("app/(app)/layout.tsx","app/(people-shell-qa)/layout.tsx");
  copy("app/(app)/work/page.tsx","app/(people-shell-qa)/shell-qa/page.tsx");
+ // The actual layout redirects to /login when HR authority is absent. The
+ // disposable fixture has no production login page; provide a public sentinel
+ // outside the protected route group so we can assert the redirect, not a 404.
+ const login=path.join(dest,"app/login/page.tsx");
+ fs.mkdirSync(path.dirname(login),{recursive:true});
+ fs.writeFileSync(login,'export default function Login(){return <h1>Fixture login boundary</h1>;}\n',{flag:"wx"});
  for(const name of ["AppShell","Icon","Logo","NotificationBell","ui"])
   copy("components/"+name+".tsx","components/"+name+".tsx");
 }
@@ -122,11 +128,33 @@ async function run({actors,cookies,projectA,projectB,week,sql,uuid}){
     await inspect(actor,width,project,heading,link);
    }
   }
-  stage("same-session People suspension in actual shell");
-  sql("update public.app_users set is_active=false where id="+uuid(pm.id)+";");
-  try{await inspect(pm,390,projectA,null,false);}
-  finally{sql("update public.app_users set is_active=true where id="+uuid(pm.id)+";");}
-  await inspect(pm,390,projectA,"PM Traffic Board",true);
+  // HR-level suspension is different from a Work-only disabled principal:
+  // getAccessContext now denies the entire People shell before rendering.
+  for(const width of [1280,390]){
+   for(const [actor,project,heading] of [
+    [pm,projectA,"PM Traffic Board"],[member,projectA,"งานของฉัน"],[owner,projectB,"PM Traffic Board"]
+   ]){
+    stage("same-session People suspension in actual shell "+actor.label+" "+width);
+    const cookie=cookies.get(actor);
+    sql("update public.app_users set is_active=false where id="+uuid(actor.id)+";");
+    try{
+     const view=await open(actor,width,project);
+     try{
+      const {page}=view;
+      await page.waitForURL(url=>url.origin===origin&&url.pathname==="/login");
+      await page.getByRole("heading",{name:"Fixture login boundary",exact:true}).waitFor();
+      assert.equal(await page.getByRole("main").count(),0,"protected shell rendered");
+      assert.equal(await page.locator("aside").count(),0,"protected sidebar rendered");
+      assert.equal(await page.getByRole("link",{name:"People Work",exact:true}).count(),0);
+      assert.equal(await page.getByRole("button",{name:"สร้างงาน",exact:true}).count(),0);
+      assert.deepEqual(view.errors,[]);
+     }finally{await view.context.close();}
+    }finally{sql("update public.app_users set is_active=true where id="+uuid(actor.id)+";");}
+    assert.equal(cookies.get(actor),cookie,"restoration must use original session");
+    await inspect(actor,width,project,heading,true);
+   }
+  }
+  console.log("Actual shell: HR suspension redirects to public login without protected content and original session restores PM/member/owner at both widths");
   stage("empty directory remains an authorized shell entry");
   sql("delete from public.work_project_members where project_id="+uuid(projectB)+" and employee_id="+uuid(outsider.employee)+";");
   try{
