@@ -1,0 +1,53 @@
+name: People Work Exact Candidate Blob Handoff
+# Temporary, feature-only bridge; creates two verified blobs, never updates any ref.
+on:
+  push:
+    branches: [feat/people-work-traffic-board]
+    paths: ['.github/workflows/people-work-exact-candidate-handoff.yml']
+permissions: {}
+jobs:
+  transfer:
+    if: github.repository == 'yuendeaw-sudo/yuendeaw-people' && github.ref == 'refs/heads/feat/people-work-traffic-board'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Verify exact tested artifact and create only manifest blobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          d="$(mktemp -d "$RUNNER_TEMP/people-work-handoff.XXXXXX")"
+          trap 'rm -rf "$d"' EXIT
+          cd "$d"
+          gh api repos/yuendeaw-sudo/yuendeaw-people/actions/artifacts/16114081866/zip > candidate.zip
+          python3 - <<'PY'
+          import hashlib, json, zipfile, pathlib, base64
+          expected = {
+              "package.json": ("263d4f094d0685e9c00e321ed0e58207e60d743108db67c14b2943d93fce40dd", "0dd01ad5d86424f4ec5567f602be27903ac2dcad"),
+              "package-lock.json": ("5b7cda3077da3fc94114030dbe0a88a425a78c669d044b8ef618c2b370d1df5d", "3b02f0734b1672c48c561ab018ab568ec65958bd"),
+          }
+          archive = pathlib.Path("candidate.zip")
+          assert hashlib.sha256(archive.read_bytes()).hexdigest() == "0c770d6f94c168800b5dd6325e40326d6415dad547cf6f37dc61b1ac9879dce0"
+          with zipfile.ZipFile(archive) as z:
+              assert sorted(z.namelist()) == ["evidence.json", "package-lock.json", "package.json"]
+              evidence = json.loads(z.read("evidence.json"))
+              assert evidence["source"] == "b7b24c9293533bf26112eada9d74727f9d8d61b0"
+              assert evidence["releaseApproved"] is False
+              assert all(evidence["auditCounts"][s]["total"] == 0 for s in ("runtime", "all"))
+              for name, (digest, blob) in expected.items():
+                  b = z.read(name)
+                  assert hashlib.sha256(b).hexdigest() == digest == evidence["files"][name]
+                  assert hashlib.sha1(("blob %d" % len(b)).encode() + bytes([0]) + b).hexdigest() == blob
+                  pathlib.Path(name + ".payload").write_text(json.dumps({"encoding":"base64","content":base64.b64encode(b).decode("ascii")}))
+          PY
+          manifest="$(gh api --method POST repos/yuendeaw-sudo/yuendeaw-people/git/blobs --input package.json.payload --jq .sha)"
+          lock="$(gh api --method POST repos/yuendeaw-sudo/yuendeaw-people/git/blobs --input package-lock.json.payload --jq .sha)"
+          test "$manifest" = 0dd01ad5d86424f4ec5567f602be27903ac2dcad
+          test "$lock" = 3b02f0734b1672c48c561ab018ab568ec65958bd
+          printf 'Verified manifest blob: %s\nVerified lockfile blob: %s\n' "$manifest" "$lock"
+          echo "No branch or deployment changed; normal reviewed commit and full CI still required."
