@@ -1,4 +1,4 @@
-// Full repository HR migration chain + Work drafts; disposable loopback Supabase only.
+// Full tracked HR + People Work migration chain; disposable loopback Supabase only.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -54,12 +54,23 @@ const create = (a,p) => a.c.rpc("work_create_task",{p_project:p,p_title:"Fixture
 async function main() {
   const hr=path.join(root,"supabase/migrations"), work=path.join(root,"db/people-work");
   const migrations=fs.readdirSync(hr).filter(f=>f.endsWith(".sql")).sort();
-  assert.deepEqual(migrations.map(f=>f.slice(0,4)),["0001","0002","0003","0004","0005","0006","0007","0008","0009","0010","0011","0012","0013","0015","0016","0017","0018","0019","0020","0021","0022"],"HR chain changed; review before applying");
-  sql("do $$ begin if to_regclass('public.app_users') is not null then raise exception 'Expected fresh database'; end if; end $$;");
-  for(const f of migrations){sql(undefined,path.join(hr,f));console.log("HR migration applied: "+f);}
+  assert.deepEqual(migrations.map(f=>f.slice(0,4)),["0001","0002","0003","0004","0005","0006","0007","0008","0009","0010","0011","0012","0013","0015","0016","0017","0018","0019","0020","0021","0022","0023"],"Migration chain changed; review before applying");
+  const workMigration="0023_people_work_initial.sql";
+  assert.equal(migrations.at(-1),workMigration);
   const drafts=fs.readdirSync(work).filter(f=>/^draft-(?:00[1-9]|010)-.*\.sql$/.test(f)).sort();
-  assert.equal(drafts.length,10);
-  for(const f of drafts){sql(undefined,path.join(work,f));console.log("Work draft applied: "+f);}
+  assert.deepEqual(drafts,["draft-001-task-boundary.sql","draft-002-daily-plan.sql","draft-003-reported-time.sql","draft-004-project-snapshot.sql","draft-005-capacity.sql","draft-006-project-directory.sql","draft-007-project-role-admin.sql","draft-008-enrollment.sql","draft-009-project-creation.sql","draft-010-schedule-provisioning.sql"]);
+  // Full HR exercises the exact tracked migration, not a substituted draft.
+  // Keep isolated minimal-schema tests on drafts and fail if their SQL diverges.
+  const expected="-- People Work initial schema: release candidate, isolated QA only until owner release acceptance.\n-- Derived from the ten reviewed Work drafts, preserving order and SQL statements.\n-- No enrollment, seed data, or production activation. One atomic transaction.\nbegin;\n"+drafts.map(f=>{
+    const lines=fs.readFileSync(path.join(work,f),"utf8").trimEnd().split("\n");
+    const a=lines.indexOf("begin;"), b=lines.lastIndexOf("commit;");
+    assert.ok(a>=0 && b===lines.length-1 && lines.filter(l=>l==="begin;"||l==="commit;").length===2 && lines.slice(0,a).every(l=>l.startsWith("--")),"Unexpected draft transaction boundary: "+f);
+    return "\n-- Source: "+f+"\n"+lines.slice(a+1,b).join("\n")+"\n";
+  }).join("")+"\nnotify pgrst, 'reload schema';\ncommit;\n";
+  assert.equal(fs.readFileSync(path.join(hr,workMigration),"utf8"),expected,"Tracked Work migration diverges from reviewed drafts");
+  console.log("Tracked Work migration matches all ten ordered draft SQL bodies");
+  sql("do $$ begin if to_regclass('public.app_users') is not null then raise exception 'Expected fresh database'; end if; end $$;");
+  for(const f of migrations){sql(undefined,path.join(hr,f));console.log("Tracked migration applied: "+f);}
   sql("notify pgrst, 'reload schema';");
   for(let i=0;i<30;i++){
     const probe=await admin.from("employees").select("id").limit(1);

@@ -46,7 +46,7 @@ jobs:
       - uses: supabase/setup-cli@v3
         with:
           version: 2.84.2
-      - name: Apply full HR chain and Work drafts in isolated Supabase
+      - name: Apply full tracked HR and People Work migrations in isolated Supabase
         shell: bash
         run: |
           set -euo pipefail
