@@ -3,8 +3,8 @@ import { getAccessContext } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader, EmptyState } from "@/components/ui";
-import { Icon } from "@/components/Icon";
 import { ApplicationsBrowser } from "@/components/applications/ApplicationsBrowser";
+import { PublicApplicationLinks } from "@/components/applications/PublicApplicationLinks";
 
 export default async function ApplicationsPage() {
   const ctx = (await getAccessContext())!;
@@ -26,11 +26,7 @@ export default async function ApplicationsPage() {
         title="ใบสมัคร · Talent Pool"
         icon="FileUser"
         subtitle="คลังคนเก่งที่อยากร่วมงานกับยืนเดี่ยว"
-        action={
-          <a href="/apply/team" target="_blank" className="btn-outline">
-            <Icon name="ExternalLink" className="size-4" /> หน้าสมัคร (public)
-          </a>
-        }
+        action={<PublicApplicationLinks />}
       />
 
       {list.length ? (
@@ -39,7 +35,7 @@ export default async function ApplicationsPage() {
         <EmptyState
           icon="FileUser"
           title="ยังไม่มีใบสมัคร"
-          subtitle="แชร์ลิงก์หน้าสมัคร /apply/team ในโซเชียล เพื่อเริ่มเก็บ Talent Pool"
+          subtitle="เลือกหน้าสมัครฝึกงานหรือสมัครพนักงานจากเมนูด้านบน แล้วแชร์ลิงก์เพื่อเริ่มเก็บ Talent Pool"
         />
       )}
     </div>
