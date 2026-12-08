@@ -21,10 +21,11 @@ export const getAccessContext = cache(async (): Promise<AccessContext | null> =>
 
   // app_users + employee are independent (both keyed on user.id) → fetch together
   const [{ data: appUser }, { data: employee }] = await Promise.all([
-    supabase.from("app_users").select("is_owner, full_name, email").eq("id", user.id).maybeSingle(),
+    supabase.from("app_users").select("is_owner, is_active, full_name, email").eq("id", user.id).maybeSingle(),
     supabase.from("employees").select("id, user_id, status, employment_types(key)").eq("user_id", user.id).maybeSingle(),
   ]);
 
+  if (appUser?.is_active !== true) return null;
   if (!isCurrentStaff(employee as unknown as Parameters<typeof isCurrentStaff>[0], user.id)) return null;
 
   const isOwner = appUser?.is_owner ?? false;

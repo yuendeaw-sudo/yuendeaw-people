@@ -1,5 +1,5 @@
 // QA-only: run the real HR profile route against disposable full HR data.
-// The candidate auth source is transformed ONLY in a temporary Next app.
+// Exercise tracked auth source verbatim in a temporary Next app.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -43,15 +43,7 @@ module.exports = async function hrRouteAuthority({cfg,api,admin,owner,member,out
     return count;
   };
   const setActive=(a,value)=>ok(admin.from("app_users").update({is_active:value}).eq("id",a.user),"trusted account status");
-  const patchCandidate=source=>{
-    const select='select("is_owner, full_name, email")';
-    const guard='  if (!isCurrentStaff(';
-    assert.equal(source.split(select).length,2,"review changed HR account selection");
-    assert.equal(source.split(guard).length,2,"review changed HR staff guard");
-    return source.replace(select,'select("is_owner, is_active, full_name, email")')
-      .replace(guard,'  if (appUser?.is_active !== true) return null;\n'+guard);
-  };
-  for(const candidate of [false,true]){
+  {
     const app=fs.mkdtempSync(path.join(temp,"hr-profile-"));
     const copy=rel=>{
       const dest=path.join(app,rel);
@@ -59,10 +51,6 @@ module.exports = async function hrRouteAuthority({cfg,api,admin,owner,member,out
       fs.copyFileSync(path.join(root,rel),dest);
     };
     for(const rel of ["package.json","tsconfig.json","lib/auth.ts","lib/office-policy.ts","lib/permissions.ts","lib/supabase/server.ts","lib/supabase/admin.ts","app/api/profile/route.ts","app/api/employee/status/route.ts"])copy(rel);
-    if(candidate){
-      const f=path.join(app,"lib/auth.ts");
-      fs.writeFileSync(f,patchCandidate(fs.readFileSync(f,"utf8")));
-    }
     fs.symlinkSync(path.join(root,"node_modules"),path.join(app,"node_modules"),"dir");
     const env=Object.fromEntries(["PATH","HOME","TMPDIR","LANG"].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
     const child=spawn(process.execPath,[require.resolve("next/dist/bin/next"),"dev","--hostname","127.0.0.1","--port","4176"],{
@@ -82,7 +70,7 @@ module.exports = async function hrRouteAuthority({cfg,api,admin,owner,member,out
       }
       const other=await profile(outsider);
       for(const a of [member,owner]){
-        const label=candidate?"candidate":"baseline";
+        const label="tracked";
         const beforeAudit=await auditCount(a);
         const normal=label+" ordinary profile";
         const success=await request(a,{address:normal,employee_id:outsider.employee,status:"inactive",is_owner:true});
@@ -96,17 +84,9 @@ module.exports = async function hrRouteAuthority({cfg,api,admin,owner,member,out
         const suspended=await request(a,{address:label+" suspended profile"});
         const after=await profile(a);
         const afterAudit=await auditCount(a);
-        if(candidate){
-          assert.equal(suspended.status,401,"candidate suspended HR route denied");
-          assert.deepEqual(after,{address:normal,status:"active"},"candidate denied write unchanged");
-          assert.equal(afterAudit,beforeAudit+1,"candidate no denied audit");
-        }else{
-          const wrote=after.address===label+" suspended profile";
-          assert.ok([200,401].includes(suspended.status),"unexpected baseline status");
-          assert.equal(wrote,suspended.status===200,"baseline HTTP/readback agreement");
-          assert.equal(afterAudit,beforeAudit+1+Number(wrote),"baseline audit agreement");
-          console.log("Full HR actual profile route suspended "+(a===owner?"owner":"member")+": "+(wrote?"write reproduced":"denied"));
-        }
+        assert.equal(suspended.status,401,"tracked suspended HR route denied");
+        assert.deepEqual(after,{address:normal,status:"active"},"denied write unchanged");
+        assert.equal(afterAudit,beforeAudit+1,"no denied audit");
         await setActive(a,true);
         const restored=await request(a,{address:label+" restored profile"});
         assert.equal(restored.status,200,"same cookie restored");
@@ -145,15 +125,14 @@ module.exports = async function hrRouteAuthority({cfg,api,admin,owner,member,out
       assert.ok([200,401].includes(suspended.status),"employment route suspension response");
       assert.equal(wrote,suspended.status===200,"employment route response/readback agreement");
       assert.equal(await statusAudit(),initialAudit+1+Number(wrote),"employment route audit agreement");
-      if(candidate)assert.equal(suspended.status,401,"candidate suspended owner employment write denied");
-      else console.log("Full HR actual employment route suspended owner: "+(wrote?"write reproduced":"denied"));
+      assert.equal(suspended.status,401,"tracked suspended owner employment write denied");
       await setActive(owner,true);
       await resetTarget();
       assert.equal((await statusRequest(owner)).status,200,"same-cookie restored owner employment write");
       assert.equal((await profile(outsider)).status,"active");
       assert.equal(await statusAudit(),initialAudit+2+Number(wrote));
-      console.log("Full HR actual employment route "+(candidate?"QA-only account guard candidate":"unchanged baseline")+": owner, ordinary member, anonymous, suspension, restoration and audit readback checked");
-      console.log("Full HR actual profile route "+(candidate?"QA-only account guard candidate":"unchanged baseline")+": active profile, cross-profile isolation, audit and same-cookie restoration checked");
+      console.log("Full HR actual employment route "+"tracked source"+": owner, ordinary member, anonymous, suspension, restoration and audit readback checked");
+      console.log("Full HR actual profile route "+"tracked source"+": active profile, cross-profile isolation, audit and same-cookie restoration checked");
     }finally{
       if(child.pid&&child.exitCode===null&&child.signalCode===null){
         const done=new Promise(resolve=>{

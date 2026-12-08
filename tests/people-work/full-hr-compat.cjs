@@ -54,7 +54,7 @@ const create = (a,p) => a.c.rpc("work_create_task",{p_project:p,p_title:"Fixture
 async function main() {
   const hr=path.join(root,"supabase/migrations"), work=path.join(root,"db/people-work");
   const migrations=fs.readdirSync(hr).filter(f=>f.endsWith(".sql")).sort();
-  assert.deepEqual(migrations.map(f=>f.slice(0,4)),["0001","0002","0003","0004","0005","0006","0007","0008","0009","0010","0011","0012","0013","0015","0016","0017","0018","0019","0020","0021"],"HR chain changed; review before applying");
+  assert.deepEqual(migrations.map(f=>f.slice(0,4)),["0001","0002","0003","0004","0005","0006","0007","0008","0009","0010","0011","0012","0013","0015","0016","0017","0018","0019","0020","0021","0022"],"HR chain changed; review before applying");
   sql("do $$ begin if to_regclass('public.app_users') is not null then raise exception 'Expected fresh database'; end if; end $$;");
   for(const f of migrations){sql(undefined,path.join(hr,f));console.log("HR migration applied: "+f);}
   const drafts=fs.readdirSync(work).filter(f=>/^draft-(?:00[1-9]|010)-.*\.sql$/.test(f)).sort();
@@ -145,8 +145,7 @@ async function main() {
 
   console.log("Full HR schema: Auth auto-link, scoped tasks/time/capacity, enrollment and legacy owner separation passed");
 
-  // Candidate only: test column-level authorization against the actual legacy RLS.
-  // Not a tracked HR migration; no existing HR policy or production state is changed.
+  // Test the tracked shared account migration without any fixture-only policy patches.
   await ok(admin.from("app_users").update({is_active:false}).eq("id",pm.user),"trusted suspension");
   assert.equal(await ok(directory(pm),"suspended Work"),null);
   const prior=await pm.c.from("app_users").update({is_active:true}).eq("id",pm.user).select("is_active");
@@ -174,19 +173,18 @@ async function main() {
   const trackedWorkAuthority={selfReactivated:observed.is_active,...await probeWorkAfterAccountWrite()};
   console.log("Tracked Work authority after self-reactivation attempt: "+JSON.stringify(trackedWorkAuthority));
   sql("update public.app_users set is_active=false where id="+id(pm.user)+";");
-  sql(undefined,path.join(__dirname,"account-authority-candidate.sql"));
-  // Wait only for schema/grant propagation; each attempt must retain the same security assertion.
+  // Allow schema propagation; never patch the tracked migration.
   let profile;
   for(let i=0;i<30;i++){
     profile=await member.c.from("app_users").update({full_name:"Fixture profile"}).eq("id",member.user).select("full_name");
     if(!profile.error)break;
-    if(i===29)throw Error("Candidate profile update failed ("+(profile.error?.code||"api")+")");
+    if(i===29)throw Error("Tracked profile update failed ("+(profile.error?.code||"api")+")");
     await new Promise(r=>setTimeout(r,1000));
   }
   assert.deepEqual(profile.data,[{full_name:"Fixture profile"}]);
   await denied(pm.c.from("app_users").update({is_active:true}).eq("id",pm.user),"self-reactivation");
   assert.deepEqual(await probeWorkAfterAccountWrite(),{directoryVisible:false,workspaceVisible:false,taskCreated:false},"candidate must deny downstream Work access after attempted self-reactivation");
-  console.log("QA-only account candidate: downstream Work directory, workspace and task creation denied");
+  console.log("Tracked account migration: downstream Work directory, workspace and task creation denied");
   await denied(member.c.from("app_users").update({is_owner:true}).eq("id",member.user),"self-promotion");
   await denied(legacy.c.from("app_users").update({is_active:true}).eq("id",pm.user),"direct legacy owner authority write");
   await denied(member.c.from("app_users").update({email:"changed@example.invalid"}).eq("id",member.user),"identity email write");
@@ -211,7 +209,7 @@ async function main() {
   await denied(create(pm,a),"inactive employee task creation");
   await ok(admin.from("employees").update({status:"active"}).eq("id",pm.employee),"trusted HR employee restore");
   assert.ok(await ok(directory(pm),"same-session HR employee restored"));
-  console.log("Full HR candidate: protected account columns, profile and avatar isolation, trusted account/employee suspension and restoration passed");
+  console.log("Full HR tracked: protected account columns, profile and avatar isolation, trusted account/employee suspension and restoration passed");
   const request=randomUUID(), projectName="Fixture new project";
   await denied(pm.c.rpc("work_create_project",{p_request:request,p_name:projectName}),"full HR scoped PM project creation");
   assert.equal(await ok(owner.c.rpc("work_create_project",{p_request:request,p_name:projectName}),"full HR owner project creation"),request);
