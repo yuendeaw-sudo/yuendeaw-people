@@ -8,7 +8,6 @@ import {
   CURRENT_STATUS_INTERN,
   WORK_TYPES_FULL,
   SOCIAL_KEYS,
-  questionsFor,
 } from "@/lib/applications";
 
 type View = "landing" | "form" | "done";
@@ -92,14 +91,11 @@ function ApplyForm({ type, onBack, onDone }: { type: "full_time" | "internship";
     social_links: {} as Record<string, string>,
     proud_works: [{ title: "", why: "" }, { title: "", why: "" }, { title: "", why: "" }],
     intro_video_url: "",
-    creative_answers: { q1: "", q2: "", q3: "" },
-    attitude_answers: { q1: "", q2: "", q3: "" },
     university: "", faculty: "", internship_months: "",
     photo: "",
     consent: false,
   });
   const isIntern = type === "internship";
-  const Q = questionsFor(type);
 
   // อ่านรูป → ย่อ (สูงสุด 600px) → jpeg dataURL พื้นขาว
   async function readPhoto(file: File) {
@@ -170,7 +166,7 @@ function ApplyForm({ type, onBack, onDone }: { type: "full_time" | "internship";
         resume_url: f.resume_url, portfolio_url: f.portfolio_url,
         social_links: f.social_links,
         intro_video_url: f.intro_video_url,
-        creative_answers: f.creative_answers, attitude_answers: isIntern ? {} : f.attitude_answers,
+        creative_answers: {}, attitude_answers: {},
         answers: isIntern ? { university: f.university, faculty: f.faculty, internship_months: f.internship_months, internship_end_date:f.internship_end_date, internship_season:f.internship_season } : {},
         photo: f.photo || undefined,
         consent_to_store_profile: f.consent,
@@ -285,36 +281,11 @@ function ApplyForm({ type, onBack, onDone }: { type: "full_time" | "internship";
             <li>คุณคือใคร</li>
             <li>ทำไมอยากร่วมงานกับยืนเดี่ยว</li>
             <li>คุณทำอะไรเก่ง หรือกำลังพยายามเก่งเรื่องอะไร</li>
-            <li>ถ้าให้สร้างคอนเทนต์ 1 ชิ้นให้ยืนเดี่ยว คุณอยากทำอะไร</li>
           </ol>
         </div>
         {recorded&&<div className="mb-4"><p className="mb-2">แนบคลิปที่อัดไว้แล้ว · จะอัปโหลดเมื่อส่งใบสมัคร</p><video controls playsInline src={clipUrl} className="w-full max-h-80 bg-black"/><button type="button" className="mt-2 underline" onClick={()=>{setRecorded(null);setClipUrl("")}}>ใช้ลิงก์คลิปแทน</button></div>}
         <T label="ลิงก์คลิปแนะนำตัว (YouTube / TikTok / Drive)" v={f.intro_video_url} on={(v) => set("intro_video_url", v)} ph="https://..." />
       </Section>
-
-      {/* คำถามหลัก (ครีเอทีฟ / สำหรับผู้ฝึกงาน) */}
-      <Section title={Q.primaryLabel}>
-        {Q.primary.map((q, i) => (
-          <div key={i} className="mb-3">
-            <label className="label">{i + 1}. {q}</label>
-            <textarea className="input" rows={2} value={f.creative_answers[`q${i + 1}`]}
-              onChange={(e) => set("creative_answers", { ...f.creative_answers, [`q${i + 1}`]: e.target.value })} />
-          </div>
-        ))}
-      </Section>
-
-      {/* คำถามทัศนคติ (เฉพาะพนักงานประจำ) */}
-      {Q.attitude.length > 0 && (
-        <Section title="คำถามทัศนคติ">
-          {Q.attitude.map((q, i) => (
-            <div key={i} className="mb-3">
-              <label className="label">{i + 1}. {q}</label>
-              <textarea className="input" rows={2} value={f.attitude_answers[`q${i + 1}`]}
-                onChange={(e) => set("attitude_answers", { ...f.attitude_answers, [`q${i + 1}`]: e.target.value })} />
-            </div>
-          ))}
-        </Section>
-      )}
 
       {/* consent */}
       <label className="flex items-start gap-3 rounded-xl border border-sand p-4 cursor-pointer">

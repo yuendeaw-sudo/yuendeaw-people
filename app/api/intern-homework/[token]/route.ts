@@ -1,3 +1,4 @@
+import {HOMEWORK_ENABLED, HOMEWORK_PAUSED_MESSAGE} from "@/lib/recruitment-settings";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { tokenApplicationId, validHomeworkToken, homeworkExpired, validateHomeworkAnswers, saveHomework } from "@/lib/intern-homework";
 export const runtime="nodejs";
@@ -10,6 +11,7 @@ async function lookup(token:string){
  return data&&validHomeworkToken(token,data.answers?.homework)?{admin,a:data,h:data.answers.homework}:null;
 }
 export async function GET(_req:Request,{params}:{params:Promise<{token:string}>}){
+ if(!HOMEWORK_ENABLED)return Response.json({paused:true,message:HOMEWORK_PAUSED_MESSAGE},{headers});
  const result=await lookup((await params).token);
  if(!result)return new Response("ไม่พบลิงก์การบ้านนี้",{status:404,headers});
  const {h}=result;
@@ -18,6 +20,7 @@ export async function GET(_req:Request,{params}:{params:Promise<{token:string}>}
  return Response.json({role:h.role_title,questions:h.questions,expires_at:h.expires_at},{headers});
 }
 export async function POST(req:Request,{params}:{params:Promise<{token:string}>}){
+ if(!HOMEWORK_ENABLED)return new Response(HOMEWORK_PAUSED_MESSAGE,{status:409,headers});
  const result=await lookup((await params).token);
  if(!result)return new Response("ไม่พบลิงก์การบ้านนี้",{status:404,headers});
  const {admin,a,h}=result;

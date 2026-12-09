@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
 
 export async function middleware(request: NextRequest) {
+  if (["/robots.txt", "/sitemap.xml"].includes(request.nextUrl.pathname)) return NextResponse.next();
   // The AI gateway verifies its own host-bound office session on every request.
   if (request.nextUrl.hostname === "aioffice.yuendeaw.com") return NextResponse.next();
   // The standalone internship presentation contains no HR data or live application API.

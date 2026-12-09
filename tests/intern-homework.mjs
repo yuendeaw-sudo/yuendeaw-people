@@ -14,7 +14,7 @@ assert(util.validateHomeworkAnswers(answers));assert(!util.validateHomeworkAnswe
 let row,context,emails=[],sendOk=true,casConflict=false,version=0;
 function reset(){row={id,email:'candidate@example.com',applicant_type:'internship',interested_roles:['creative_content_creator'],answers:{primary_role:'creative_content_creator',university:'kept'},updated_at:'v0'};context={isOwner:true,userId:'staff'};emails=[];sendOk=true;casConflict=false;version=0}
 const admin={from(){let patch,filters=[];const q={select(){return q},eq(k,v){filters.push([k,v]);return q},update(p){patch=p;return q},async maybeSingle(){if(filters.some(([k,v])=>row[k]!==v)||patch&&casConflict)return {data:null,error:null};if(patch){row={...row,...structuredClone(patch),updated_at:'v'+(++version)}}return {data:structuredClone(row),error:null}}};return q}};
-const deps={'@/lib/auth':{getAccessContext:async()=>context,audit:async()=>{}},'@/lib/permissions':{can:()=>false},'@/lib/supabase/admin':{createAdminClient:()=>admin},'@/lib/email':{sendEmail:async o=>{emails.push(o);return sendOk},emailShell:s=>s,emailButton:(url,label)=>`<a href="${url}">${label}</a>`},'@/lib/applications':{CREATIVE_INTERN_SET:config},'@/lib/intern-homework':util};
+const deps={'@/lib/recruitment-settings':{HOMEWORK_ENABLED:true,HOMEWORK_PAUSED_MESSAGE:'paused'},'@/lib/auth':{getAccessContext:async()=>context,audit:async()=>{}},'@/lib/permissions':{can:()=>false},'@/lib/supabase/admin':{createAdminClient:()=>admin},'@/lib/email':{sendEmail:async o=>{emails.push(o);return sendOk},emailShell:s=>s,emailButton:(url,label)=>`<a href="${url}">${label}</a>`},'@/lib/applications':{CREATIVE_INTERN_SET:config},'@/lib/intern-homework':util};
 const staff=load('app/api/applications/[id]/homework/route.ts',deps),pub=load('app/api/intern-homework/[token]/route.ts',deps);
 const request=body=>new Request('https://people.example/api',{method:'POST',body:JSON.stringify(body)}),staffParams={params:Promise.resolve({id})};
 reset();context=null;assert.equal((await staff.POST(request({action:'invite',role:'creative_content_creator'}),staffParams)).status,401);assert.equal(emails.length,0);
@@ -34,3 +34,10 @@ reset();await staff.POST(request({action:'invite',role:'creative_content_creator
 const initial=fs.readFileSync('public/internship/apply/apply.js','utf8');assert(!initial.includes('creativeQuestions'));assert(!initial.includes('creativeSet'));
 assert(fs.readFileSync('app/api/applications/submit/route.ts','utf8').includes('delete applicationAnswers.homework'));
 console.log('PASS: staff authorization, role matching, email failure, CAS conflict, private token access, validation, single submission, review, link rotation and initial-form isolation');
+
+// Intake-only mode blocks new invitations and candidate submissions without touching stored history.
+const pausedDeps={...deps,'@/lib/recruitment-settings':{HOMEWORK_ENABLED:false,HOMEWORK_PAUSED_MESSAGE:'paused'}};
+const pausedStaff=load('app/api/applications/[id]/homework/route.ts',pausedDeps),pausedPublic=load('app/api/intern-homework/[token]/route.ts',pausedDeps);
+reset();assert.equal((await pausedStaff.POST(request({action:'invite',role:'creative_content_creator'}),staffParams)).status,409);assert.equal(emails.length,0);assert(!row.answers.homework);
+assert.equal((await (await pausedPublic.GET(new Request('https://people.example'),params)).json()).paused,true);assert.equal((await pausedPublic.POST(request({answers}),params)).status,409);
+console.log('PASS: paused intake mode sends no homework and accepts no homework submissions');

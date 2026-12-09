@@ -1,3 +1,4 @@
+import {HOMEWORK_ENABLED, HOMEWORK_PAUSED_MESSAGE} from "@/lib/recruitment-settings";
 import { getAccessContext, audit } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -25,6 +26,7 @@ export async function POST(req: Request, {params}: {params: Promise<{id:string}>
     await audit(ctx,"intern_homework_reviewed",{module:"applications",entity:"application",entityId:id,meta:{decision:body.decision}});
     return Response.json({ok:true});
   }
+  if(body.action==="invite" && !HOMEWORK_ENABLED)return new Response(HOMEWORK_PAUSED_MESSAGE,{status:409});
   if(body.action!=="invite")return new Response("action required",{status:400});
   if(body.role!==HOMEWORK_ROLE)return new Response("ตำแหน่งนี้ยังไม่มีชุดการบ้าน",{status:400});
   const roles=[...(a.interested_roles??[]),a.answers?.primary_role].filter(Boolean);
