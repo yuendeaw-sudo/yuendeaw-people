@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url),ts=require('typescript'),React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
+let officeUser=null,authUser=null,employee=null,directoryError=false;
+const currentUser={userId:'staff',employeeId:'employee',name:'Staff',email:'staff@example.invalid',isOwner:false};
+const deps={'next/image':({alt,src})=>React.createElement('img',{alt,src}),'next/link':({href,children,...props})=>React.createElement('a',{href,...props},children),'@/lib/supabase/server':{createClient:async()=>({auth:{getUser:async()=>({data:{user:authUser}})}})},'@/lib/office-client':{getOfficeIdentity:async()=>officeUser},'@/lib/office-employee':{employeeForUser:async()=>{if(directoryError)throw Error('offline');return employee}},'next/headers':{headers:async()=>new Map([['host','www.yuendeaw.com']])},'./portal.module.css':new Proxy({},{get:(_,p)=>String(p)})};
+const exports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync('app/office/page.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText,{exports,require:n=>n in deps?deps[n]:require(n),console});
+const markup=async()=>renderToStaticMarkup(await exports.default());
+const guestChecks=html=>{assert(!html.includes('id="workspaces"'));assert(!html.includes('https://people.yuendeaw.com/dashboard'));assert(!html.includes('https://aioffice.yuendeaw.com'));assert(!html.includes('https://ads.yuendeaw.com'));assert(html.includes('https://people.yuendeaw.com/internship'));assert(html.includes('https://people.yuendeaw.com/apply/team'));assert(html.includes('href="#join"'));assert(html.includes('เข้าสู่ระบบทีมงาน'))};
+guestChecks(await markup());
+authUser={id:'outsider'};guestChecks(await markup());
+authUser={id:'former-staff'};employee=null;guestChecks(await markup());
+directoryError=true;guestChecks(await markup());directoryError=false;
+authUser={id:'staff'};employee=currentUser;let html=await markup();assert(html.includes('id="workspaces"'));assert(html.includes('https://people.yuendeaw.com/dashboard'));assert(html.includes('https://aioffice.yuendeaw.com'));assert(html.includes('https://ads.yuendeaw.com'));
+authUser=null;employee=null;officeUser=currentUser;html=await markup();assert(html.includes('id="workspaces"'));assert(html.includes('เลือกพื้นที่ทำงาน'));assert.equal(exports.dynamic,'force-dynamic');
+console.log('PASS: anonymous/nonmember/former/error states contain no workspace section or links; both staff session types see workspaces; public hiring links remain');
