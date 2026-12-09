@@ -1,0 +1,3 @@
+# Workspace navigation sprint
+Acceptance: directory-only selection; Bangkok Mon–Sun navigation preserving project; explicit unavailable/empty/invalid states; reject mismatched project/week/mode on reload; native GET and static rendering tests. Explicit project invalid never falls back. Invalid week uses existing default. Full-page navigation resets filters/form state; preservation and browser interaction remain open. No mounted route before hosted QA.
+Review follow-up: bind directory, navigation and workspace to the same authenticated actor; reject same-project/same-role responses after a session identity change. Only the current actor's work UUID is used, not a login identifier or HR attribute. Server-side permission checks remain mandatory.

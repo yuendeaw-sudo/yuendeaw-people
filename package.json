@@ -8,29 +8,41 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
+    "test:traffic": "node --test tests/traffic-board-regression.test.cjs tests/traffic-workload.test.cjs tests/work-read-model.test.cjs tests/work-capacity.test.cjs tests/work-commands.test.cjs tests/work-project-snapshot.test.cjs tests/work-form-options.test.cjs tests/work-workspace.test.cjs tests/work-capacity-snapshot.test.cjs tests/work-directory.test.cjs tests/work-navigation.test.cjs",
     "lint:fix": "eslint . --fix"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.105.0",
-    "@supabase/ssr": "^0.10.3",
-    "@supabase/supabase-js": "^2.106.2",
-    "clsx": "^2.1.1",
-    "date-fns": "^4.1.0",
-    "lucide-react": "^1.16.0",
-    "next": "^15.3.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "tailwind-merge": "^3.6.0"
+    "@anthropic-ai/sdk": "0.105.0",
+    "@supabase/ssr": "0.10.3",
+    "@supabase/supabase-js": "2.108.2",
+    "clsx": "2.1.1",
+    "date-fns": "4.4.0",
+    "lucide-react": "1.21.0",
+    "next": "15.5.29",
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
+    "tailwind-merge": "3.6.0"
   },
   "devDependencies": {
-    "@types/node": "^22.15.0",
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
-    "autoprefixer": "^10.4.20",
-    "eslint": "^9.25.0",
-    "eslint-config-next": "^15.3.0",
-    "postcss": "^8.5.3",
-    "tailwindcss": "^3.4.17",
-    "typescript": "^5.8.3"
+    "@types/node": "22.20.0",
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.3",
+    "autoprefixer": "10.5.0",
+    "eslint": "9.39.4",
+    "eslint-config-next": "15.5.19",
+    "postcss": ">=8.5.23 <9",
+    "tailwindcss": "3.4.19",
+    "typescript": "5.9.3"
+  },
+  "overrides": {
+    "next": {
+      "postcss": "$postcss"
+    },
+    "minimatch@3": {
+      "brace-expansion": ">=1.1.21 <2"
+    },
+    "minimatch@10": {
+      "brace-expansion": ">=5.0.12 <6"
+    }
   }
 }

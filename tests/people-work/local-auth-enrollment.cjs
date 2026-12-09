@@ -1,0 +1,50 @@
+// Local Auth fixture only; the caller enforces loopback and creates a disposable schema.
+const assert=require("node:assert/strict");
+const {randomUUID}=require("node:crypto");
+module.exports=async function enrollment({admin,client,owner,member,disabled,ok,denied,sql,uuid,directory}){
+ console.log("Local Work enrollment: create synthetic unenrolled identity");
+ const email="enrollment-"+randomUUID()+"@example.invalid",password=randomUUID()+"Aa1!";
+ const created=await ok(admin.auth.admin.createUser({email,password,email_confirm:true}),"enrollment fixture Auth account");
+ const user=created.user.id,employee=randomUUID(),c=client();
+ await ok(c.auth.signInWithPassword({email,password}),"enrollment fixture login");
+ sql(`insert into public.employees(id,user_id,status,first_name) values (${uuid(employee)},${uuid(user)},'active','Fixture enrollment'); insert into public.app_users(id,is_owner,is_active) values (${uuid(user)},true,true);`);
+ const candidates=actor=>actor.rpc("work_owner_enrollment_candidates");
+ const enroll=(actor,id)=>actor.rpc("work_enroll_employee",{p_employee:id});
+ assert.equal(await ok(directory(c),"before enrollment"),null);
+ assert.equal(await ok(candidates(member.c),"nonowner candidate denial"),null);
+ await denied(candidates(client()),"anonymous candidate denial");
+ await denied(enroll(member.c,employee),"nonowner enrollment denial");
+ await denied(enroll(c,employee),"self enrollment denial");
+ const roster=await ok(candidates(owner.c),"owner candidate roster");
+ assert.equal(roster.actorId,owner.employee);
+ assert.equal(roster.complete,true);
+ assert.equal(roster.rows.length,1);
+ assert.equal(roster.rows[0].employeeId,employee);
+ assert.deepEqual(Object.keys(roster.rows[0]).sort(),["employeeId","label"]);
+ console.log("Local Work enrollment: suspended and existing principal denial");
+ sql("update public.app_users set is_active=false where id="+uuid(user)+";");
+ try{
+  assert.deepEqual((await ok(candidates(owner.c),"suspended candidate roster")).rows,[]);
+  await denied(enroll(owner.c,employee),"suspended account enrollment denial");
+ }finally{sql("update public.app_users set is_active=true where id="+uuid(user)+";");}
+ const existing=await enroll(owner.c,disabled.employee);
+ assert.equal(existing.status,409);
+ assert.equal(await ok(directory(disabled.c),"disabled principal unchanged"),null);
+ console.log("Local Work enrollment: first-time grant and same-token readback");
+ await ok(enroll(owner.c,employee),"owner first enrollment");
+ const ready=await ok(directory(c),"same-token enrollment access");
+ assert.equal(ready.actorId,employee);
+ assert.deepEqual(ready.projects,[]);
+ assert.equal(await ok(c.rpc("work_can_manage",{p_project:null}),"no owner escalation"),false);
+ const repeat=await enroll(owner.c,employee);
+ assert.equal(repeat.status,409);
+ assert.deepEqual((await ok(candidates(owner.c),"enrolled candidate removed")).rows,[]);
+ const audit=await ok(owner.c.from("work_enrollment_events").select("employee_id,actor_user_id,actor_employee_id"),"enrollment audit");
+ assert.equal(audit.length,1);
+ assert.equal(audit[0].employee_id,employee);
+ assert.equal(audit[0].actor_user_id,owner.id);
+ assert.equal(audit[0].actor_employee_id,owner.employee);
+ assert.deepEqual(await ok(c.from("work_enrollment_events").select("id"),"nonowner enrollment audit denial"),[]);
+ await denied(c.from("work_enrollment_events").delete().eq("employee_id",employee),"enrollment audit delete denial");
+ console.log("Local genuine Auth + PostgREST: owner first enrollment, no project/owner grant, same-token identity, immutable audit passed");
+};

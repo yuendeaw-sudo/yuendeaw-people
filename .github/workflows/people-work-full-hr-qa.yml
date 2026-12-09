@@ -1,0 +1,86 @@
+name: People Work Full HR Compatibility QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/migrations/**'
+      - 'db/people-work/**'
+      - 'tests/people-work/full-hr-*.cjs'
+      - 'lib/auth.ts'
+      - 'lib/office-policy.ts'
+      - 'lib/supabase/**'
+      - 'app/api/profile/**'
+      - 'app/api/employee/status/**'
+      - 'package*.json'
+      - 'tests/people-work/account-authority-candidate.sql'
+      - '.github/workflows/people-work-full-hr-qa.yml'
+  push:
+    branches: [feat/people-work-traffic-board]
+    paths:
+      - 'supabase/migrations/**'
+      - 'db/people-work/**'
+      - 'tests/people-work/full-hr-*.cjs'
+      - 'lib/auth.ts'
+      - 'lib/office-policy.ts'
+      - 'lib/supabase/**'
+      - 'app/api/profile/**'
+      - 'app/api/employee/status/**'
+      - 'package*.json'
+      - 'tests/people-work/account-authority-candidate.sql'
+      - '.github/workflows/people-work-full-hr-qa.yml'
+permissions:
+  contents: read
+jobs:
+  full-hr-compat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 2.84.2
+      - name: Apply full tracked HR and People Work migrations in isolated Supabase
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          node --check tests/people-work/full-hr-compat.cjs
+          node --check tests/people-work/full-hr-route-authority.cjs
+          root="$PWD"
+          fixture="$(mktemp -d "$RUNNER_TEMP/work-full-hr.XXXXXX")"
+          cd "$fixture"
+          trap 'cd "$fixture" && supabase stop --no-backup > /dev/null 2>&1 || true; rm -rf "$fixture"' EXIT
+          supabase init > /dev/null
+          if ! supabase start > "$fixture/start.log" 2>&1; then
+            echo "Disposable Supabase startup failed; no hosted fallback."
+            exit 1
+          fi
+          supabase status -o json > "$fixture/local.json" 2> /dev/null
+          # Exercise the real CLI migration ledger on the disposable stack, not
+          # a linked project or a raw psql-only migration path.
+          mkdir -p supabase/migrations
+          cp "$root"/supabase/migrations/*.sql supabase/migrations/
+          if ! supabase migration up --local > "$fixture/migration.log" 2>&1; then
+            echo "Disposable CLI migration failed; no linked/hosted fallback."
+            exit 1
+          fi
+          if ! supabase migration up --local > "$fixture/migration-repeat.log" 2>&1; then
+            echo "Disposable CLI migration replay failed."
+            exit 1
+          fi
+          cd "$root"
+          WORK_QA_TRACKED_CLI=1 node tests/people-work/full-hr-compat.cjs "$fixture/local.json" "$RUNNER_TEMP/people-work-tracked-authority.json"
+      - name: Require tracked Work suspension authority (not QA-only candidate)
+        if: github.head_ref == 'feat/people-work-traffic-board' || github.ref == 'refs/heads/feat/people-work-traffic-board'
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test tests/people-work/full-hr-work-suspension-gate.test.cjs
+          node tests/people-work/full-hr-work-suspension-gate.cjs "$RUNNER_TEMP/people-work-tracked-authority.json"

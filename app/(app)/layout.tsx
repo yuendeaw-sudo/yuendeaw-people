@@ -3,6 +3,9 @@ import { getAccessContext } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { visibleNav } from "@/lib/permissions";
 import { AppShell } from "@/components/AppShell";
+import { workPreviewEnabled } from "@/lib/work-preview-gate";
+import { withWorkShellLink } from "@/lib/work-navigation";
+import { loadSessionWorkDirectory } from "@/lib/work-project-read-server";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const ctx = await getAccessContext();
@@ -42,7 +45,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     isMentor = (myInterns?.length ?? 0) > 0;
   }
 
-  const nav = visibleNav(ctx, { isMentor, isIntern });
+  const nav = await withWorkShellLink(
+    visibleNav(ctx, { isMentor, isIntern }),
+    workPreviewEnabled(process.env),
+    ctx.employeeId,
+    loadSessionWorkDirectory,
+  );
 
   return (
     <AppShell nav={nav} user={{ name, email: ctx.email, roleLabel }}>
