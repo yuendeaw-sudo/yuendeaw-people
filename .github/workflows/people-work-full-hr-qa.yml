@@ -63,8 +63,20 @@ jobs:
             exit 1
           fi
           supabase status -o json > "$fixture/local.json" 2> /dev/null
+          # Exercise the real CLI migration ledger on the disposable stack, not
+          # a linked project or a raw psql-only migration path.
+          mkdir -p supabase/migrations
+          cp "$root"/supabase/migrations/*.sql supabase/migrations/
+          if ! supabase migration up --local > "$fixture/migration.log" 2>&1; then
+            echo "Disposable CLI migration failed; no linked/hosted fallback."
+            exit 1
+          fi
+          if ! supabase migration up --local > "$fixture/migration-repeat.log" 2>&1; then
+            echo "Disposable CLI migration replay failed."
+            exit 1
+          fi
           cd "$root"
-          node tests/people-work/full-hr-compat.cjs "$fixture/local.json" "$RUNNER_TEMP/people-work-tracked-authority.json"
+          WORK_QA_TRACKED_CLI=1 node tests/people-work/full-hr-compat.cjs "$fixture/local.json" "$RUNNER_TEMP/people-work-tracked-authority.json"
       - name: Require tracked Work suspension authority (not QA-only candidate)
         if: github.head_ref == 'feat/people-work-traffic-board' || github.ref == 'refs/heads/feat/people-work-traffic-board'
         shell: bash

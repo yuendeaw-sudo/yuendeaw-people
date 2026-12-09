@@ -69,8 +69,19 @@ async function main() {
   }).join("")+"\nnotify pgrst, 'reload schema';\ncommit;\n";
   assert.equal(fs.readFileSync(path.join(hr,workMigration),"utf8"),expected,"Tracked Work migration diverges from reviewed drafts");
   console.log("Tracked Work migration matches all ten ordered draft SQL bodies");
-  sql("do $$ begin if to_regclass('public.app_users') is not null then raise exception 'Expected fresh database'; end if; end $$;");
-  for(const f of migrations){sql(undefined,path.join(hr,f));console.log("Tracked migration applied: "+f);}
+  if(process.env.WORK_QA_TRACKED_CLI==="1"){
+    // Validate the actual CLI ledger and empty synthetic identity/work tables
+    // before creating any test actors. Connection is still pinned to loopback.
+    const versions=migrations.map(f=>"'"+f.slice(0,4)+"'").join(",");
+    sql("do $ begin "+
+      "if (select array_agg(version::text order by version) from supabase_migrations.schema_migrations) is distinct from array["+versions+"]::text[] then raise exception 'Unexpected CLI migration ledger'; end if; "+
+      "if exists(select 1 from auth.users) or exists(select 1 from public.employees) or exists(select 1 from public.work_principals) or exists(select 1 from public.work_projects) then raise exception 'Expected empty synthetic identity and Work tables'; end if; "+
+      "end $;");
+    console.log("Tracked CLI migration ledger exact; replay successful; no pre-existing synthetic identities or Work projects");
+  }else{
+    sql("do $ begin if to_regclass('public.app_users') is not null then raise exception 'Expected fresh database'; end if; end $;");
+    for(const f of migrations){sql(undefined,path.join(hr,f));console.log("Tracked migration applied: "+f);}
+  }
   sql("notify pgrst, 'reload schema';");
   for(let i=0;i<30;i++){
     const probe=await admin.from("employees").select("id").limit(1);
