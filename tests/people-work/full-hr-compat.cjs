@@ -19,10 +19,10 @@ const options = {auth:{persistSession:false,autoRefreshToken:false,detectSession
 const client = () => createClient(api.origin,cfg.ANON_KEY,options);
 const admin = createClient(api.origin,cfg.SERVICE_ROLE_KEY,options);
 const root = path.resolve(__dirname,"../..");
-function sql(input, file) {
+function sql(input, file, label) {
   const result = spawnSync("psql",[cfg.DB_URL,"-X","-v","ON_ERROR_STOP=1","-f",file||"-"],{input,encoding:"utf8"});
   // Never print raw SQL errors or connection values.
-  if(result.status!==0) throw Error("Disposable SQL failed: "+(file?path.basename(file):"fixture assertion"));
+  if(result.status!==0) throw Error("Disposable SQL failed: "+(file?path.basename(file):label||"fixture assertion"));
 }
 function id(value) {
   assert.match(value,/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/);
@@ -73,13 +73,13 @@ async function main() {
     // Validate the actual CLI ledger and empty synthetic identity/work tables
     // before creating any test actors. Connection is still pinned to loopback.
     const versions=migrations.map(f=>"'"+f.slice(0,4)+"'").join(",");
-    sql("do $ begin "+
+    sql("do $workqa$ begin "+
       "if (select array_agg(version::text order by version) from supabase_migrations.schema_migrations) is distinct from array["+versions+"]::text[] then raise exception 'Unexpected CLI migration ledger'; end if; "+
       "if exists(select 1 from auth.users) or exists(select 1 from public.employees) or exists(select 1 from public.work_principals) or exists(select 1 from public.work_projects) then raise exception 'Expected empty synthetic identity and Work tables'; end if; "+
-      "end $;");
+      "end $workqa$;","", "CLI ledger and empty identities");
     console.log("Tracked CLI migration ledger exact; replay successful; no pre-existing synthetic identities or Work projects");
   }else{
-    sql("do $ begin if to_regclass('public.app_users') is not null then raise exception 'Expected fresh database'; end if; end $;");
+    sql("do $workqa$ begin if to_regclass('public.app_users') is not null then raise exception 'Expected fresh database'; end if; end $workqa$;","", "fresh database before raw migration");
     for(const f of migrations){sql(undefined,path.join(hr,f));console.log("Tracked migration applied: "+f);}
   }
   sql("notify pgrst, 'reload schema';");
