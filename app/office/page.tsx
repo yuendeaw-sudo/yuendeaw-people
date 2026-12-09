@@ -8,6 +8,8 @@ import { employeeForUser } from "@/lib/office-employee";
 import { headers } from "next/headers";
 import styles from "./portal.module.css";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "ยืนเดี่ยว — บ้านของทีมเรา",
   description: "ทีมเดียวกัน ภารกิจเดียวกัน — ประตูสู่ออฟฟิศยืนเดี่ยว People, AI Office และ Ads",
@@ -21,9 +23,16 @@ const rooms = [
 ];
 
 export default async function OfficePage() {
-  const supabase = await createClient();
-  const { data: { user: authUser } } = await supabase.auth.getUser();
-  const user = await getOfficeIdentity() || (authUser ? await employeeForUser(authUser) : null);
+  // Public shell remains available if session/directory lookup fails; never show member UI on errors.
+  let user: Awaited<ReturnType<typeof getOfficeIdentity>> = null;
+  try {
+    user = await getOfficeIdentity();
+    if (!user) {
+      const supabase = await createClient();
+      const { data: { user: authUser } } = await supabase.auth.getUser();
+      user = authUser ? await employeeForUser(authUser) : null;
+    }
+  } catch { user = null; }
   const mainHost = (await headers()).get("host") === "www.yuendeaw.com";
   const loginHref = mainHost ? "/auth/office/start" : "https://people.yuendeaw.com/login?next=%2Foffice";
   return (
@@ -44,7 +53,7 @@ export default async function OfficePage() {
             <p className={styles.eyebrow}>GOOD PEOPLE. GREAT JOURNEY.</p>
             <h1 id="welcome-title">ทีมเดียวกัน<br /><span>ภารกิจเดียวกัน.</span></h1>
             <p className={styles.lead}>สร้างเสียงหัวเราะ เปิดพื้นที่ให้ความคิดสร้างสรรค์<br className={styles.desktopBreak} /> และพาคนทำงานเติบโตไปด้วยกัน</p>
-            <a className={styles.primary} href="#workspaces">{user ? "วันนี้ เราไปทำอะไรด้วยกันดี" : "สำรวจออฟฟิศของเรา"}</a>
+            <a className={styles.primary} href={user ? "#workspaces" : "#join"}>{user ? "วันนี้ เราไปทำอะไรด้วยกันดี" : "มารู้จักทีมของเรา"}</a>
           </div>
           <figure className={styles.art}>
             <Image src="/join-crew/assets/crew-likeness-v4.webp" alt="ภาพวาดทีมยืนเดี่ยวร่วมกันทำงานบนยานลำเล็ก ท่ามกลางหนังสือ ต้นไม้ และจักรวาลของความคิดสร้างสรรค์" width={1670} height={941} priority sizes="(max-width: 760px) 100vw, 65vw" />
@@ -52,7 +61,7 @@ export default async function OfficePage() {
           </figure>
         </section>
 
-        <section id="workspaces" className={styles.workspaces} aria-labelledby="workspace-title">
+        {user && <section id="workspaces" className={styles.workspaces} aria-labelledby="workspace-title">
           <div className={styles.sectionHead}><div><p className={styles.eyebrow}>OUR WORKSPACES</p><h2 id="workspace-title">ทุกส่วนของทีม อยู่ตรงนี้</h2></div><p>เลือกพื้นที่ที่คุณอยากเข้าไปทำงาน</p></div>
           <div className={styles.rooms}>
             {rooms.map(({ icon: Icon, ...room }) => (
@@ -64,9 +73,9 @@ export default async function OfficePage() {
             ))}
           </div>
           <p className={styles.accessNote}>{user ? "เข้าสู่ระบบ People แล้ว" : "ใช้บัญชีทีมงานเพื่อเข้าสู่ระบบ"} · แต่ละพื้นที่เปิดให้ใช้งานตามสิทธิ์ของคุณ</p>
-        </section>
+        </section>}
 
-        <section className={styles.join} aria-labelledby="join-title">
+        <section id="join" className={styles.join} aria-labelledby="join-title">
           <div className={styles.joinIntro}><Compass size={26} aria-hidden="true" /><div><h2 id="join-title">มีที่ว่างให้คนที่อยากเดินทางไปด้วยกัน</h2><p>มารู้จักทีม และค้นหาจุดเริ่มต้นของคุณที่ยืนเดี่ยว</p></div></div>
           <div className={styles.joinLinks}><a href="https://people.yuendeaw.com/internship">ฝึกงานกับเรา</a><a href="https://people.yuendeaw.com/apply/team">ร่วมงานกับเรา</a></div>
         </section>
