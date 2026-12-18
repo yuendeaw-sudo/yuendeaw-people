@@ -1,0 +1,87 @@
+name: Traffic Board Local Auth API QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'db/people-work/**'
+      - 'app/(app)/work/**'
+      - 'tests/people-work/local-auth-*.cjs'
+      - 'components/work/**'
+      - 'tests/fixtures/work-browser/layout.tsx'
+      - 'app/globals.css'
+      - 'tailwind.config.ts'
+      - 'postcss.config.mjs'
+      - 'tests/fixtures/work-auth/**'
+      - 'lib/work-*.ts'
+      - 'lib/supabase/server.ts'
+      - 'lib/company-calendar.ts'
+      - '.github/workflows/traffic-board-local-auth-qa.yml'
+  push:
+    branches: [feat/people-work-traffic-board]
+    paths:
+      - 'db/people-work/**'
+      - 'app/(app)/work/**'
+      - 'tests/people-work/local-auth-*.cjs'
+      - 'components/work/**'
+      - 'tests/fixtures/work-browser/layout.tsx'
+      - 'app/globals.css'
+      - 'tailwind.config.ts'
+      - 'postcss.config.mjs'
+      - 'tests/fixtures/work-auth/**'
+      - 'lib/work-*.ts'
+      - 'lib/supabase/server.ts'
+      - 'lib/company-calendar.ts'
+      - '.github/workflows/traffic-board-local-auth-qa.yml'
+permissions:
+  contents: read
+jobs:
+  local-auth-api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install isolated browser driver
+        run: npm install --prefix "$RUNNER_TEMP/work-auth-driver" --no-audit --no-fund --ignore-scripts playwright@1.56.1
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 2.84.2
+      - name: Run isolated Auth and API with disposable data
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$PWD"
+          node --check tests/people-work/local-auth-api.cjs
+          node --check tests/people-work/local-auth-browser.cjs
+          fixture="$(mktemp -d "$RUNNER_TEMP/work-auth.XXXXXX")"
+          cd "$fixture"
+          trap 'cd "$fixture" && supabase stop --no-backup > /dev/null 2>&1 || true; rm -rf "$fixture"' EXIT
+          # Fresh directory; never link, read hosted credentials or use repo migrations.
+          supabase init > /dev/null
+          if ! supabase start > "$fixture/start.log" 2>&1; then
+            echo "Local Supabase startup failed; no hosted fallback."
+            exit 1
+          fi
+          supabase status -o json > "$fixture/local.json" 2> /dev/null
+          cd "$root"
+          # Copy the gated Work route source and isolated harness, never .env or the People shell.
+          app="$fixture/next-app"
+          mkdir -p "$app/app/api/work-qa" "$app/app/work" "$app/components"
+          cp -R components/work "$app/components/"
+          cp 'app/(app)/work/page.tsx' "$app/app/work/page.tsx"
+          cp tests/fixtures/work-browser/layout.tsx "$app/app/"
+          cp app/globals.css "$app/app/"
+          cp tailwind.config.ts postcss.config.mjs "$app/"
+          cp -R lib "$app/"
+          cp package.json package-lock.json tsconfig.json "$app/"
+          cp tests/fixtures/work-auth/route.ts "$app/app/api/work-qa/route.ts"
+          ln -s "$root/node_modules" "$app/node_modules"
+          WORK_BROWSER_DRIVER="$RUNNER_TEMP/work-auth-driver" node tests/people-work/local-auth-api.cjs "$fixture/local.json" "$app"
+          cd "$fixture"
