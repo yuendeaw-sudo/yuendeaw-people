@@ -27,6 +27,14 @@ export function bangkokDate(now = new Date()) {
   }).format(now);
 }
 
+/** วันหยุดของบริษัทสำหรับวันที่ YYYY-MM-DD: เสาร์-อาทิตย์ หรือวันใน COMPANY_HOLIDAYS (ปีที่ยังไม่ประกาศ เช็กแค่เสาร์-อาทิตย์) */
+export function companyDayOff(date: string): { dayOff: boolean; holidayName: string | null } {
+  const holiday = (COMPANY_HOLIDAYS[Number(date.slice(0, 4))] ?? []).find((h) => h.date === date);
+  if (holiday) return { dayOff: true, holidayName: holiday.name };
+  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return { dayOff: weekday === 0 || weekday === 6, holidayName: null };
+}
+
 export type CalendarLeave = {
   id: string; start_date: string; end_date: string; total_days: number | string;
   status: string; name: string; key: string;

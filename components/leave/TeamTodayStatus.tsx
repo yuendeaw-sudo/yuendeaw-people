@@ -2,11 +2,14 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { Card, Avatar } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { formatThaiDate, todayBangkok } from "@/lib/utils";
+import { companyDayOff } from "@/lib/company-calendar";
 
 // "ทีมวันนี้" — ใครวันนี้ WFH / ออกกอง / ลาหยุด (ทุกคนเห็น เพื่อวางแผนงาน)
 export async function TeamTodayStatus() {
   const admin = createAdminClient();
   const today = todayBangkok();
+  const { dayOff, holidayName } = companyDayOff(today);
+  const dayOffLabel = holidayName ? `วันนี้วันหยุด · ${holidayName}` : "วันนี้วันหยุด 🌿";
   const { data } = await admin
     .from("leave_requests")
     .select(
@@ -35,8 +38,10 @@ export async function TeamTodayStatus() {
         <span className="text-xs font-normal text-muted">{formatThaiDate(today)}</span>
       </h2>
       {groups.length === 0 ? (
-        <p className="text-sm text-muted">วันนี้ทุกคนเข้าออฟฟิศ 🎉</p>
+        <p className="text-sm text-muted">{dayOff ? dayOffLabel : "วันนี้ทุกคนเข้าออฟฟิศ 🎉"}</p>
       ) : (
+        <>
+        {dayOff && <p className="text-xs text-muted mb-3">{dayOffLabel}</p>}
         <div className="grid sm:grid-cols-3 gap-5">
           {groups.map((g) => (
             <div key={g.key}>
@@ -55,6 +60,7 @@ export async function TeamTodayStatus() {
             </div>
           ))}
         </div>
+        </>
       )}
     </Card>
   );

@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Icon } from "@/components/Icon";
 import { toCE } from "@/lib/utils";
 import { CURRENCIES, toTHB } from "@/lib/subscriptions";
+import { Modal, ModalTitle } from "@/components/Modal";
 
 type Opt = { id: string; name: string };
 type Account = { id: string; label: string; email: string | null };
@@ -163,12 +164,11 @@ export function SubscriptionForm({
       )}
 
       {open && (
-        <div className="fixed inset-0 z-50 grid place-items-center p-4 overflow-y-auto">
-          <div className="absolute inset-0 bg-ink/40" onClick={() => setOpen(false)} />
+        <Modal onClose={() => setOpen(false)}>
           <form onSubmit={submit} className="relative card p-6 w-full max-w-lg my-8">
             <div className="flex items-center justify-between mb-5">
-              <h3 className="font-bold text-lg">{existing ? "แก้ไข Subscription" : "เพิ่ม Subscription"}</h3>
-              <button type="button" onClick={() => setOpen(false)} className="text-muted hover:text-ink">
+              <ModalTitle>{existing ? "แก้ไข Subscription" : "เพิ่ม Subscription"}</ModalTitle>
+              <button type="button" onClick={() => setOpen(false)} aria-label="ปิด" className="text-muted hover:text-ink">
                 <Icon name="X" className="size-5" />
               </button>
             </div>
@@ -278,7 +278,7 @@ export function SubscriptionForm({
               {existing && <button type="button" onClick={remove} disabled={busy} className="btn bg-rose-soft text-rose px-4">ลบ</button>}
             </div>
           </form>
-        </div>
+        </Modal>
       )}
     </>
   );

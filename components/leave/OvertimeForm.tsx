@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/Icon";
 import { OT_TYPES, OT_NOT_ELIGIBLE } from "@/lib/ot";
+import { Modal, ModalTitle } from "@/components/Modal";
 
 export function OvertimeForm() {
   const router = useRouter();
@@ -39,68 +40,70 @@ export function OvertimeForm() {
     }
   }
 
-  if (!open) {
-    return (
-      <button onClick={() => setOpen(true)} className="btn-outline">
-        <Icon name="Clock" className="size-4" /> เขียนเบิก OT
-      </button>
-    );
-  }
+  const trigger = (
+    <button onClick={() => setOpen(true)} className="btn-outline">
+      <Icon name="Clock" className="size-4" /> เขียนเบิก OT
+    </button>
+  );
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center p-4">
-      <div className="absolute inset-0 bg-ink/40" onClick={() => setOpen(false)} />
-      <form onSubmit={submit} className="relative card p-6 w-full max-w-md max-h-[90vh] overflow-auto">
-        <div className="flex items-center justify-between mb-1">
-          <h3 className="font-bold text-lg">เขียนเบิก OT</h3>
-          <button type="button" onClick={() => setOpen(false)} className="text-muted hover:text-ink">
-            <Icon name="X" className="size-5" />
-          </button>
-        </div>
-        <p className="text-sm text-muted mb-4">หัวหน้า/ผู้อนุมัติจะตรวจและคิดค่าตอบแทนให้ตามเรตที่บริษัทกำหนด</p>
+    <>
+      {trigger}
+      {open && (
+        <Modal onClose={() => setOpen(false)}>
+          <form onSubmit={submit} className="relative card p-6 w-full max-w-md max-h-[90vh] overflow-auto">
+            <div className="flex items-center justify-between mb-1">
+              <ModalTitle>เขียนเบิก OT</ModalTitle>
+              <button type="button" onClick={() => setOpen(false)} aria-label="ปิด" className="text-muted hover:text-ink">
+                <Icon name="X" className="size-5" />
+              </button>
+            </div>
+            <p className="text-sm text-muted mb-4">หัวหน้า/ผู้อนุมัติจะตรวจและคิดค่าตอบแทนให้ตามเรตที่บริษัทกำหนด</p>
 
-        <div className="space-y-2 mb-4">
-          {OT_TYPES.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              onClick={() => setOtType(t.key)}
-              className={`w-full text-left rounded-xl border px-3 py-3 transition ${
-                otType === t.key ? "border-brand bg-brand-soft" : "border-sand hover:bg-sand/40"
-              }`}
-            >
-              <div className="flex items-center gap-2 font-semibold text-sm">
-                <Icon name={t.icon} className="size-4 text-gold" /> {t.label}
+            <div className="space-y-2 mb-4">
+              {OT_TYPES.map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => setOtType(t.key)}
+                  className={`w-full text-left rounded-xl border px-3 py-3 transition ${
+                    otType === t.key ? "border-brand bg-brand-soft" : "border-sand hover:bg-sand/40"
+                  }`}
+                >
+                  <div className="flex items-center gap-2 font-semibold text-sm">
+                    <Icon name={t.icon} className="size-4 text-gold" /> {t.label}
+                  </div>
+                  <p className="text-xs text-muted mt-1">{t.desc}</p>
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="label">วันที่ทำงาน</label>
+                  <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} required />
+                </div>
+                <div>
+                  <label className="label">จำนวนชั่วโมง</label>
+                  <input type="number" step="0.5" min="0" className="input" placeholder="เช่น 4" value={hours} onChange={(e) => setHours(e.target.value)} required />
+                </div>
               </div>
-              <p className="text-xs text-muted mt-1">{t.desc}</p>
-            </button>
-          ))}
-        </div>
-
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label">วันที่ทำงาน</label>
-              <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} required />
+              <div>
+                <label className="label">รายละเอียดงาน <span className="text-rose">*</span></label>
+                <textarea className="input min-h-[64px]" placeholder="เป็นงานตัวไหน ทำอะไรบ้าง เช่น มาช่วยถ่ายคอนเทนต์ลง TikTok / ออกกองที่เชียงใหม่" value={reason} onChange={(e) => setReason(e.target.value)} required />
+              </div>
+              <p className="text-[11px] text-muted bg-sand/50 rounded-lg px-3 py-2 flex gap-1.5">
+                <Icon name="Info" className="size-3.5 shrink-0 mt-0.5" /> {OT_NOT_ELIGIBLE}
+              </p>
+              {err && <p className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{err}</p>}
+              <button type="submit" disabled={busy} className="btn-brand w-full">
+                {busy ? "กำลังส่ง…" : "ส่งคำขอเบิก OT"}
+              </button>
             </div>
-            <div>
-              <label className="label">จำนวนชั่วโมง</label>
-              <input type="number" step="0.5" min="0" className="input" placeholder="เช่น 4" value={hours} onChange={(e) => setHours(e.target.value)} required />
-            </div>
-          </div>
-          <div>
-            <label className="label">รายละเอียดงาน <span className="text-rose">*</span></label>
-            <textarea className="input min-h-[64px]" placeholder="เป็นงานตัวไหน ทำอะไรบ้าง เช่น มาช่วยถ่ายคอนเทนต์ลง TikTok / ออกกองที่เชียงใหม่" value={reason} onChange={(e) => setReason(e.target.value)} required />
-          </div>
-          <p className="text-[11px] text-muted bg-sand/50 rounded-lg px-3 py-2 flex gap-1.5">
-            <Icon name="Info" className="size-3.5 shrink-0 mt-0.5" /> {OT_NOT_ELIGIBLE}
-          </p>
-          {err && <p className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{err}</p>}
-          <button type="submit" disabled={busy} className="btn-brand w-full">
-            {busy ? "กำลังส่ง…" : "ส่งคำขอเบิก OT"}
-          </button>
-        </div>
-      </form>
-    </div>
+          </form>
+        </Modal>
+      )}
+    </>
   );
 }
