@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Icon } from "@/components/Icon";
+import { Modal, ModalTitle } from "@/components/Modal";
 
 type Tpl = { id: string; name: string; review_cycle: string; dimensions: { key: string; label: string }[] };
 
@@ -85,97 +86,99 @@ export function ReviewForm({
     router.refresh();
   }
 
-  if (!open) {
-    return (
-      <button onClick={() => setOpen(true)} className="btn-brand">
-        <Icon name="Plus" className="size-4" /> ประเมินผลงาน
-      </button>
-    );
-  }
+  const trigger = (
+    <button onClick={() => setOpen(true)} className="btn-brand">
+      <Icon name="Plus" className="size-4" /> ประเมินผลงาน
+    </button>
+  );
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center p-4 overflow-y-auto">
-      <div className="absolute inset-0 bg-ink/40" onClick={() => setOpen(false)} />
-      <form onSubmit={submit} className="relative card p-6 w-full max-w-xl my-8">
-        <div className="flex items-center justify-between mb-5">
-          <h3 className="font-bold text-lg">ประเมินผลงาน (Evidence-based)</h3>
-          <button type="button" onClick={() => setOpen(false)} className="text-muted hover:text-ink">
-            <Icon name="X" className="size-5" />
-          </button>
-        </div>
-        <div className="space-y-4">
-          <div className="grid sm:grid-cols-2 gap-3">
-            <div>
-              <label className="label">พนักงาน</label>
-              <select className="input" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>
-                <option value="">— เลือก —</option>
-                {employees.map((e) => (
-                  <option key={e.id} value={e.id}>{e.name}</option>
-                ))}
-              </select>
+    <>
+      {trigger}
+      {open && (
+        <Modal onClose={() => setOpen(false)}>
+          <form onSubmit={submit} className="relative card p-6 w-full max-w-xl my-8">
+            <div className="flex items-center justify-between mb-5">
+              <ModalTitle>ประเมินผลงาน (Evidence-based)</ModalTitle>
+              <button type="button" onClick={() => setOpen(false)} aria-label="ปิด" className="text-muted hover:text-ink">
+                <Icon name="X" className="size-5" />
+              </button>
             </div>
-            <div>
-              <label className="label">KPI Template</label>
-              <select className="input" value={tplId} onChange={(e) => setTplId(e.target.value)}>
-                <option value="">— เลือก —</option>
-                {templates.map((t) => (
-                  <option key={t.id} value={t.id}>{t.name}</option>
-                ))}
-              </select>
-            </div>
-          </div>
+            <div className="space-y-4">
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="label">พนักงาน</label>
+                  <select className="input" value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>
+                    <option value="">— เลือก —</option>
+                    {employees.map((e) => (
+                      <option key={e.id} value={e.id}>{e.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="label">KPI Template</label>
+                  <select className="input" value={tplId} onChange={(e) => setTplId(e.target.value)}>
+                    <option value="">— เลือก —</option>
+                    {templates.map((t) => (
+                      <option key={t.id} value={t.id}>{t.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
 
-          {dims.length > 0 && (
-            <div className="space-y-3">
-              {dims.map((d) => {
-                const cur = scores[d.key]?.score ?? 3;
-                return (
-                  <div key={d.key} className="rounded-xl bg-sand/40 p-3">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-sm font-medium">{d.label}</span>
-                      <div className="flex gap-1">
-                        {[1, 2, 3, 4, 5].map((n) => (
-                          <button
-                            type="button"
-                            key={n}
-                            onClick={() => setScore(d.key, { score: n })}
-                            className={`size-7 rounded-lg text-xs font-bold ${
-                              cur >= n ? "bg-brand text-ink" : "bg-surface text-muted border border-sand"
-                            }`}
-                          >
-                            {n}
-                          </button>
-                        ))}
+              {dims.length > 0 && (
+                <div className="space-y-3">
+                  {dims.map((d) => {
+                    const cur = scores[d.key]?.score ?? 3;
+                    return (
+                      <div key={d.key} className="rounded-xl bg-sand/40 p-3">
+                        <div className="flex items-center justify-between mb-2">
+                          <span className="text-sm font-medium">{d.label}</span>
+                          <div className="flex gap-1">
+                            {[1, 2, 3, 4, 5].map((n) => (
+                              <button
+                                type="button"
+                                key={n}
+                                onClick={() => setScore(d.key, { score: n })}
+                                className={`size-7 rounded-lg text-xs font-bold ${
+                                  cur >= n ? "bg-brand text-ink" : "bg-surface text-muted border border-sand"
+                                }`}
+                              >
+                                {n}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <input
+                          className="input mb-1.5"
+                          placeholder="ความเห็น"
+                          value={scores[d.key]?.comment ?? ""}
+                          onChange={(e) => setScore(d.key, { comment: e.target.value })}
+                        />
+                        <input
+                          className="input"
+                          placeholder="ลิงก์หลักฐาน (งาน/feedback)"
+                          value={scores[d.key]?.evidence ?? ""}
+                          onChange={(e) => setScore(d.key, { evidence: e.target.value })}
+                        />
                       </div>
-                    </div>
-                    <input
-                      className="input mb-1.5"
-                      placeholder="ความเห็น"
-                      value={scores[d.key]?.comment ?? ""}
-                      onChange={(e) => setScore(d.key, { comment: e.target.value })}
-                    />
-                    <input
-                      className="input"
-                      placeholder="ลิงก์หลักฐาน (งาน/feedback)"
-                      value={scores[d.key]?.evidence ?? ""}
-                      onChange={(e) => setScore(d.key, { evidence: e.target.value })}
-                    />
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                    );
+                  })}
+                </div>
+              )}
 
-          <div>
-            <label className="label">สรุปภาพรวม</label>
-            <textarea className="input" rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} />
-          </div>
-          {error && <p className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{error}</p>}
-          <button type="submit" disabled={loading} className="btn-brand w-full">
-            {loading ? "กำลังบันทึก…" : "บันทึกผลประเมิน"}
-          </button>
-        </div>
-      </form>
-    </div>
+              <div>
+                <label className="label">สรุปภาพรวม</label>
+                <textarea className="input" rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} />
+              </div>
+              {error && <p className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{error}</p>}
+              <button type="submit" disabled={loading} className="btn-brand w-full">
+                {loading ? "กำลังบันทึก…" : "บันทึกผลประเมิน"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
   );
 }

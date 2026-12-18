@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Icon } from "@/components/Icon";
 import { compressImage } from "@/lib/image";
 import type { LeaveLimits } from "@/lib/leave";
+import { Modal, ModalTitle } from "@/components/Modal";
 
 type LeaveType = { id: string; name: string; key?: string; requires_evidence?: boolean };
 
@@ -109,102 +110,104 @@ export function LeaveRequestForm({
     router.refresh();
   }
 
-  if (!open) {
-    return (
-      <button onClick={() => setOpen(true)} className="btn-brand">
-        <Icon name="CalendarPlus" className="size-4" /> ขอลา
-      </button>
-    );
-  }
+  const trigger = (
+    <button onClick={() => setOpen(true)} className="btn-brand">
+      <Icon name="CalendarPlus" className="size-4" /> ขอลา
+    </button>
+  );
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center p-4 overflow-y-auto">
-      <div className="absolute inset-0 bg-ink/40" onClick={() => setOpen(false)} />
-      <form onSubmit={submit} className="relative card p-6 w-full max-w-md my-8">
-        <div className="flex items-center justify-between mb-5">
-          <h3 className="font-bold text-lg">ขอลางาน</h3>
-          <button type="button" onClick={() => setOpen(false)} className="text-muted hover:text-ink">
-            <Icon name="X" className="size-5" />
-          </button>
-        </div>
+    <>
+      {trigger}
+      {open && (
+        <Modal onClose={() => setOpen(false)}>
+          <form onSubmit={submit} className="relative card p-6 w-full max-w-md my-8">
+            <div className="flex items-center justify-between mb-5">
+              <ModalTitle>ขอลางาน</ModalTitle>
+              <button type="button" onClick={() => setOpen(false)} aria-label="ปิด" className="text-muted hover:text-ink">
+                <Icon name="X" className="size-5" />
+              </button>
+            </div>
 
-        <div className="space-y-4">
-          <div>
-            <label className="label">ประเภทการลา</label>
-            <select className="input" value={typeId} onChange={(e) => setTypeId(e.target.value)}>
-              {leaveTypes.map((t) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </select>
-            {annualBlocked ? (
-              <div className="mt-1.5 rounded-xl bg-rose-soft text-rose text-sm px-3 py-2 flex items-center gap-2">
-                <Icon name="Lock" className="size-4 shrink-0" />
-                คุณยังไม่มีสิทธิ์ลาพักร้อน — ต้องอยู่กับเราครบ 1 ปี (อีก {limits?.annual.monthsToUnlock} เดือน)
+            <div className="space-y-4">
+              <div>
+                <label className="label">ประเภทการลา</label>
+                <select className="input" value={typeId} onChange={(e) => setTypeId(e.target.value)}>
+                  {leaveTypes.map((t) => (
+                    <option key={t.id} value={t.id}>{t.name}</option>
+                  ))}
+                </select>
+                {annualBlocked ? (
+                  <div className="mt-1.5 rounded-xl bg-rose-soft text-rose text-sm px-3 py-2 flex items-center gap-2">
+                    <Icon name="Lock" className="size-4 shrink-0" />
+                    คุณยังไม่มีสิทธิ์ลาพักร้อน — ต้องอยู่กับเราครบ 1 ปี (อีก {limits?.annual.monthsToUnlock} เดือน)
+                  </div>
+                ) : remaining != null ? (
+                  <p className="mt-1.5 text-xs text-muted">ยื่นคำขอเพิ่มได้ <b className="text-ink">{remaining}</b> วัน ตามสิทธิปีนี้</p>
+                ) : null}
               </div>
-            ) : remaining != null ? (
-              <p className="mt-1.5 text-xs text-muted">ยื่นคำขอเพิ่มได้ <b className="text-ink">{remaining}</b> วัน ตามสิทธิปีนี้</p>
-            ) : null}
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label">วันที่เริ่ม</label>
-              <input type="date" className="input" value={start} onChange={(e) => setStart(e.target.value)} required />
-            </div>
-            <div>
-              <label className="label">ถึงวันที่</label>
-              <input type="date" className="input" value={end} onChange={(e) => setEnd(e.target.value)} disabled={halfDay} />
-            </div>
-          </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={halfDay} onChange={(e) => setHalfDay(e.target.checked)} />
-            ลาครึ่งวัน (นับ 0.5 วัน)
-          </label>
-          <div>
-            <label className="label">เหตุผล</label>
-            <textarea className="input" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
-          </div>
-
-          {/* evidence upload — shown for sick / emergency */}
-          {needsEvidence && (
-            <div>
-              <label className="label">แนบใบรับรองแพทย์ / หลักฐาน {selected?.key === "sick" && <span className="text-muted font-normal">(แนะนำเมื่อลา 3 วันขึ้นไป)</span>}</label>
-              {file ? (
-                <div className="flex items-center gap-2 rounded-xl border border-sand bg-sand/40 px-3 py-2.5">
-                  <Icon name="FileCheck" className="size-5 text-mint shrink-0" />
-                  <span className="text-sm truncate flex-1">{file.name}</span>
-                  <button type="button" onClick={() => setFile(null)} className="text-muted hover:text-rose">
-                    <Icon name="X" className="size-4" />
-                  </button>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="label">วันที่เริ่ม</label>
+                  <input type="date" className="input" value={start} onChange={(e) => setStart(e.target.value)} required />
                 </div>
-              ) : (
-                <div
-                  onClick={() => fileRef.current?.click()}
-                  onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-                  onDragLeave={() => setDragOver(false)}
-                  onDrop={(e) => { e.preventDefault(); setDragOver(false); pickFile(e.dataTransfer.files?.[0] ?? null); }}
-                  className={`cursor-pointer rounded-xl2 border-2 border-dashed px-4 py-6 text-center transition ${dragOver ? "border-brand bg-brand-soft" : "border-sand bg-sand/20 hover:bg-sand/40"}`}
-                >
-                  <Icon name="UploadCloud" className="size-7 text-muted mx-auto mb-2" />
-                  <p className="text-sm font-medium">ลากไฟล์มาวางที่นี่ หรือคลิกเพื่อเลือก</p>
-                  <p className="text-xs text-muted mt-0.5">รูปภาพ หรือ PDF (ไม่เกิน 10MB)</p>
+                <div>
+                  <label className="label">ถึงวันที่</label>
+                  <input type="date" className="input" value={end} onChange={(e) => setEnd(e.target.value)} disabled={halfDay} />
+                </div>
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={halfDay} onChange={(e) => setHalfDay(e.target.checked)} />
+                ลาครึ่งวัน (นับ 0.5 วัน)
+              </label>
+              <div>
+                <label className="label">เหตุผล</label>
+                <textarea className="input" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
+              </div>
+
+              {/* evidence upload — shown for sick / emergency */}
+              {needsEvidence && (
+                <div>
+                  <label className="label">แนบใบรับรองแพทย์ / หลักฐาน {selected?.key === "sick" && <span className="text-muted font-normal">(แนะนำเมื่อลา 3 วันขึ้นไป)</span>}</label>
+                  {file ? (
+                    <div className="flex items-center gap-2 rounded-xl border border-sand bg-sand/40 px-3 py-2.5">
+                      <Icon name="FileCheck" className="size-5 text-mint shrink-0" />
+                      <span className="text-sm truncate flex-1">{file.name}</span>
+                      <button type="button" onClick={() => setFile(null)} className="text-muted hover:text-rose">
+                        <Icon name="X" className="size-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div
+                      onClick={() => fileRef.current?.click()}
+                      onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+                      onDragLeave={() => setDragOver(false)}
+                      onDrop={(e) => { e.preventDefault(); setDragOver(false); pickFile(e.dataTransfer.files?.[0] ?? null); }}
+                      className={`cursor-pointer rounded-xl2 border-2 border-dashed px-4 py-6 text-center transition ${dragOver ? "border-brand bg-brand-soft" : "border-sand bg-sand/20 hover:bg-sand/40"}`}
+                    >
+                      <Icon name="UploadCloud" className="size-7 text-muted mx-auto mb-2" />
+                      <p className="text-sm font-medium">ลากไฟล์มาวางที่นี่ หรือคลิกเพื่อเลือก</p>
+                      <p className="text-xs text-muted mt-0.5">รูปภาพ หรือ PDF (ไม่เกิน 10MB)</p>
+                    </div>
+                  )}
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,application/pdf"
+                    className="hidden"
+                    onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
+                  />
                 </div>
               )}
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp,application/pdf"
-                className="hidden"
-                onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
-              />
-            </div>
-          )}
 
-          {error && <p className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{error}</p>}
-          <button type="submit" disabled={loading || annualBlocked} className="btn-brand w-full">
-            {loading ? "กำลังส่ง…" : annualBlocked ? "ยังลาพักร้อนไม่ได้" : "ส่งคำขอ"}
-          </button>
-        </div>
-      </form>
-    </div>
+              {error && <p className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{error}</p>}
+              <button type="submit" disabled={loading || annualBlocked} className="btn-brand w-full">
+                {loading ? "กำลังส่ง…" : annualBlocked ? "ยังลาพักร้อนไม่ได้" : "ส่งคำขอ"}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
   );
 }

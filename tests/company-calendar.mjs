@@ -7,7 +7,7 @@ const dir = resolve('.tmp/calendar-test');
 await mkdir(dir, {recursive: true});
 const source = await readFile('lib/company-calendar.ts', 'utf8');
 await writeFile(resolve(dir, 'calendar.mjs'), ts.transpileModule(source, {compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext}}).outputText);
-const {COMPANY_HOLIDAYS, bangkokDate, summarizeLeave} = await import(pathToFileURL(resolve(dir, 'calendar.mjs')));
+const {COMPANY_HOLIDAYS, bangkokDate, summarizeLeave, companyDayOff} = await import(pathToFileURL(resolve(dir, 'calendar.mjs')));
 const holidays = COMPANY_HOLIDAYS[2027];
 assert.equal(holidays.length, 16);
 assert.equal(new Set(holidays.map(h => h.date)).size, 16);
@@ -45,3 +45,10 @@ assert.equal(wfh.wfh,1.5);
 assert.equal(wfh.sick,0);assert.equal(wfh.personal,0);assert.equal(wfh.annual,0);
 assert.equal(wfh.planned.length,0);assert.equal(wfh.pending.length,0);
 console.log('PASS WFH recorded days: approved through selected date only, includes half-days, excludes future/other years/rejected/cancelled/pending; never mixed into leave bookings');
+
+// วันหยุดสำหรับ "ทีมวันนี้"
+assert.deepEqual(companyDayOff('2026-12-19'), {dayOff: true, holidayName: null}); // เสาร์ (ปีที่ยังไม่ประกาศ)
+assert.deepEqual(companyDayOff('2026-12-20'), {dayOff: true, holidayName: null}); // อาทิตย์
+assert.deepEqual(companyDayOff('2026-12-21'), {dayOff: false, holidayName: null}); // จันทร์
+assert.deepEqual(companyDayOff('2027-04-14'), {dayOff: true, holidayName: 'วันสงกรานต์'}); // วันหยุดบริษัทวันพุธ
+assert.deepEqual(companyDayOff('2027-04-16'), {dayOff: false, holidayName: null}); // ศุกร์ทำงาน

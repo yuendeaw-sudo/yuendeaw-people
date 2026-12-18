@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Icon } from "@/components/Icon";
+import { Modal, ModalTitle } from "@/components/Modal";
 
 type Cat = { id: string; name: string };
 
@@ -37,46 +38,48 @@ export function DocForm({ categories, uploaderId }: { categories: Cat[]; uploade
     router.refresh();
   }
 
-  if (!open) {
-    return (
-      <button onClick={() => setOpen(true)} className="btn-brand">
-        <Icon name="Plus" className="size-4" /> เพิ่มเอกสาร
-      </button>
-    );
-  }
+  const trigger = (
+    <button onClick={() => setOpen(true)} className="btn-brand">
+      <Icon name="Plus" className="size-4" /> เพิ่มเอกสาร
+    </button>
+  );
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center p-4">
-      <div className="absolute inset-0 bg-ink/40" onClick={() => setOpen(false)} />
-      <form onSubmit={save} className="relative card p-6 w-full max-w-md space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="font-bold text-lg">เพิ่มเอกสาร / ลิงก์</h3>
-          <button type="button" onClick={() => setOpen(false)} className="text-muted hover:text-ink">
-            <Icon name="X" className="size-5" />
-          </button>
-        </div>
-        <div>
-          <label className="label">ชื่อเอกสาร</label>
-          <input className="input" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
-        </div>
-        <div>
-          <label className="label">หมวดหมู่</label>
-          <select className="input" value={f.category_id} onChange={(e) => setF({ ...f, category_id: e.target.value })}>
-            <option value="">— เลือก —</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="label">ลิงก์ (Google Drive / Notion / URL)</label>
-          <input className="input" placeholder="https://" value={f.external_url} onChange={(e) => setF({ ...f, external_url: e.target.value })} />
-        </div>
-        {error && <p className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{error}</p>}
-        <button disabled={busy} className="btn-brand w-full">
-          {busy ? "กำลังบันทึก…" : "บันทึก"}
-        </button>
-      </form>
-    </div>
+    <>
+      {trigger}
+      {open && (
+        <Modal onClose={() => setOpen(false)}>
+          <form onSubmit={save} className="relative card p-6 w-full max-w-md space-y-4">
+            <div className="flex items-center justify-between">
+              <ModalTitle>เพิ่มเอกสาร / ลิงก์</ModalTitle>
+              <button type="button" onClick={() => setOpen(false)} aria-label="ปิด" className="text-muted hover:text-ink">
+                <Icon name="X" className="size-5" />
+              </button>
+            </div>
+            <div>
+              <label className="label">ชื่อเอกสาร</label>
+              <input className="input" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
+            </div>
+            <div>
+              <label className="label">หมวดหมู่</label>
+              <select className="input" value={f.category_id} onChange={(e) => setF({ ...f, category_id: e.target.value })}>
+                <option value="">— เลือก —</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="label">ลิงก์ (Google Drive / Notion / URL)</label>
+              <input className="input" placeholder="https://" value={f.external_url} onChange={(e) => setF({ ...f, external_url: e.target.value })} />
+            </div>
+            {error && <p className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{error}</p>}
+            <button disabled={busy} className="btn-brand w-full">
+              {busy ? "กำลังบันทึก…" : "บันทึก"}
+            </button>
+          </form>
+        </Modal>
+      )}
+    </>
   );
 }

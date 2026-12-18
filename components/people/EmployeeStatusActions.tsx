@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/Icon";
+import { Modal, ModalTitle } from "@/components/Modal";
 
 const EXIT_REASONS_EMPLOYEE = [
   { v: "resigned", label: "ลาออกเอง" },
@@ -79,12 +80,11 @@ export function EmployeeStatusActions({
       </button>
 
       {open && (
-        <div className="fixed inset-0 z-50 grid place-items-center p-4">
-          <div className="absolute inset-0 bg-ink/40" onClick={() => !busy && setOpen(false)} />
+        <Modal onClose={() => !busy && setOpen(false)}>
           <div className="relative card p-6 w-full max-w-md max-h-[90vh] overflow-auto">
             <div className="flex items-center justify-between mb-5">
-              <h3 className="font-bold text-lg">จัดการสถานะ — {name}</h3>
-              <button onClick={() => setOpen(false)} className="text-muted hover:text-ink">
+              <ModalTitle>จัดการสถานะ — {name}</ModalTitle>
+              <button onClick={() => setOpen(false)} aria-label="ปิด" className="text-muted hover:text-ink">
                 <Icon name="X" className="size-5" />
               </button>
             </div>
@@ -160,15 +160,14 @@ export function EmployeeStatusActions({
 
             {err && <p className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2 mt-4">{err}</p>}
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* ยืนยันชั้นที่สอง */}
       {confirm && (
-        <div className="fixed inset-0 z-[60] grid place-items-center p-4">
-          <div className="absolute inset-0 bg-ink/50" onClick={() => !busy && setConfirm(null)} />
+        <Modal onClose={() => !busy && setConfirm(null)}>
           <div className="relative card p-6 w-full max-w-sm text-center">
-            <p className="font-medium mb-5">{confirm.label}</p>
+            <ModalTitle className="font-medium mb-5">{confirm.label}</ModalTitle>
             <div className="flex gap-2 justify-center">
               <button onClick={() => confirm.run()} disabled={busy} className="btn-brand">
                 <Icon name="Check" className="size-4" /> {busy ? "กำลังทำ…" : "ยืนยัน"}
@@ -176,7 +175,7 @@ export function EmployeeStatusActions({
               <button onClick={() => setConfirm(null)} disabled={busy} className="btn-outline">ยกเลิก</button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </>
   );

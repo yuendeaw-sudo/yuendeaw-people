@@ -4,6 +4,8 @@ import { createClient } from "@/lib/supabase/server";
 import { Card, StatCard } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { formatTHB } from "@/lib/utils";
+import { PeopleTotalNote } from "@/components/PeopleTotalNote";
+import { countPeopleGroups, type PeopleGroupInput } from "@/lib/people-groups";
 import { RunNotificationsButton } from "@/components/notifications/RunNotificationsButton";
 
 export default async function OwnerRoom() {
@@ -18,27 +20,15 @@ export default async function OwnerRoom() {
     return count ?? 0;
   }
 
-  // employment-type cards count by type; ทดลองงาน counts by status
-  const { data: ets } = await supabase
-    .from("employment_types")
-    .select("id, key")
-    .in("key", ["full_time", "intern", "freelance"]);
-  const idByKey: Record<string, string> = {};
-  for (const t of ets ?? []) idByKey[t.key] = t.id;
-  const countByType = (key: string) =>
-    idByKey[key] ? count("employees", (q) => q.eq("employment_type_id", idByKey[key])) : Promise.resolve(0);
-
-  const [active, interns, freelance, probation, pendingLeave, newApps, openIncidents, subsCount] =
-    await Promise.all([
-      countByType("full_time"),
-      countByType("intern"),
-      countByType("freelance"),
-      count("employees", (q) => q.eq("status", "probation")),
-      count("leave_requests", (q) => q.eq("status", "pending")),
-      count("applications", (q) => q.eq("stage", "new")),
-      count("incidents", (q) => q.neq("status", "closed")),
-      count("subscriptions"),
-    ]);
+  // ใช้นิยามกลุ่มเดียวกับ /people (lib/people-groups) ผลรวมการ์ดจึงเท่ากับจำนวนคนทำงานอยู่
+  const [{ data: people }, pendingLeave, newApps, openIncidents, subsCount] = await Promise.all([
+    supabase.from("employees").select("status, employment_types(key)"),
+    count("leave_requests", (q) => q.eq("status", "pending")),
+    count("applications", (q) => q.eq("stage", "new")),
+    count("incidents", (q) => q.neq("status", "closed")),
+    count("subscriptions"),
+  ]);
+  const headcount = countPeopleGroups((people ?? []) as PeopleGroupInput[]);
 
   // cost analytics
   const [{ data: subRows }, { data: bonusRows }] = await Promise.all([
@@ -68,11 +58,12 @@ export default async function OwnerRoom() {
       <section>
         <h2 className="text-sm font-semibold text-muted mb-3">คนในองค์กร</h2>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <StatCard label="พนักงานประจำ" value={active} icon="Users" tone="brand" />
-          <StatCard label="เด็กฝึกงาน" value={interns} icon="GraduationCap" tone="grape" />
-          <StatCard label="ทดลองงาน" value={probation} icon="Clock" tone="amber" />
-          <StatCard label="ฟรีแลนซ์" value={freelance} icon="Briefcase" tone="sand" />
+          <StatCard label="พนักงานประจำ" value={headcount.full_time} icon="Users" tone="brand" />
+          <StatCard label="เด็กฝึกงาน" value={headcount.intern} icon="GraduationCap" tone="grape" />
+          <StatCard label="ทดลองงาน" value={headcount.probation} icon="Clock" tone="amber" />
+          <StatCard label="ฟรีแลนซ์" value={headcount.freelance} icon="Briefcase" tone="sand" />
         </div>
+        <PeopleTotalNote counts={headcount} />
       </section>
 
       <section>
