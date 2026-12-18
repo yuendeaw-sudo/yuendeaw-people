@@ -54,9 +54,7 @@ psql "host=aws-1-ap-southeast-1.pooler.supabase.com port=5432 dbname=postgres \
 2. สร้างผู้ใช้ทดสอบ 6 บัญชีข้างบนผ่าน Supabase Auth (Admin API หรือหน้า Authentication → Add user, ติ๊ก auto confirm)
 3. รัน `supabase/qa/seed.sql` (รันซ้ำได้ ไม่สร้างข้อมูลซ้ำ)
 
-## ความต่างที่พบระหว่างฐานจริงกับไฟล์ migration (18 ธ.ค. 2026)
+## ความต่างที่เคยพบระหว่างฐานจริงกับไฟล์ migration
 
-- ฐานจริงมี storage bucket ที่สร้างด้วยมือ 4 ตัว: `applicant-videos`, `avatars`, `employee-docs`, `leave-evidence`
-  (seed.sql สร้างให้ QA แล้ว ควรย้ายเข้า migration ในงานจัดระเบียบ migration)
-- ฐานจริง **ไม่มี** trigger `trg_gen_employee_code` และฟังก์ชัน `gen_employee_code` จาก `0012_employee_code.sql`
-  (มีแค่คอลัมน์ `employee_code`) แปลว่าพนักงานใหม่บนเว็บจริงที่ไม่ได้กรอกรหัสเอง จะไม่ได้รหัส YD-/TR- อัตโนมัติ — ฐาน QA มี trigger นี้ตามไฟล์
+แก้แล้ว 19 ธ.ค. 2026 (PR #33): bucket 4 ตัวย้ายเข้า `0025_storage_buckets.sql` และรัน 0012 (รหัสพนักงานอัตโนมัติ) ที่ฐานจริงแล้ว
+สถานะล่าสุดของทุกไฟล์ในแต่ละฐานดูที่ [migrations.md](migrations.md)
