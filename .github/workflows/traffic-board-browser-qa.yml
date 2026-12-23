@@ -1,0 +1,52 @@
+name: Traffic Board Fixture Browser QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'components/work/**'
+      - 'lib/work-*.ts'
+      - 'lib/traffic-*.ts'
+      - 'tests/fixtures/work-browser/**'
+      - 'tests/work-browser-fixture.cjs'
+      - '.github/workflows/traffic-board-browser-qa.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixture-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Install isolated browser driver
+        run: npm install --prefix "$RUNNER_TEMP/work-browser-driver" --no-audit --no-fund --ignore-scripts playwright@1.56.1
+      - name: Run synthetic desktop and mobile interactions
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$PWD"
+          fixture="$RUNNER_TEMP/work-browser-app"
+          mkdir -p "$fixture/app" "$fixture/components"
+          cp -R components/work "$fixture/components/"
+          cp -R lib "$fixture/"
+          cp package.json tsconfig.json tailwind.config.ts postcss.config.mjs "$fixture/"
+          cp tests/fixtures/work-browser/page.tsx tests/fixtures/work-browser/layout.tsx "$fixture/app/"
+          cp app/globals.css "$fixture/app/"
+          ln -s "$root/node_modules" "$fixture/node_modules"
+          cd "$fixture"
+          NEXT_TELEMETRY_DISABLED=1 node_modules/.bin/next dev --hostname 127.0.0.1 --port 4173 > "$RUNNER_TEMP/work-fixture.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; tail -n 40 "$RUNNER_TEMP/work-fixture.log"' EXIT
+          for i in {1..90}; do
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:4173/ >/dev/null
+          WORK_BROWSER_DRIVER="$RUNNER_TEMP/work-browser-driver" node "$root/tests/work-browser-fixture.cjs"
