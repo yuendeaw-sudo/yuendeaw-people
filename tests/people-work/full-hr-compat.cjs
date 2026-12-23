@@ -204,7 +204,14 @@ async function main() {
     await new Promise(r=>setTimeout(r,1000));
   }
   assert.deepEqual(profile.data,[{full_name:"Fixture profile"}]);
-  await denied(pm.c.from("app_users").update({is_active:true}).eq("id",pm.user),"self-reactivation");
+  // 0026 keeps the 0024 is_active column grant, so RLS filters the suspended row
+  // (0 rows, no error) and the 0024 trigger blocks own-row changes. Either way: no change.
+  {
+    const self=await pm.c.from("app_users").update({is_active:true}).eq("id",pm.user).select("is_active");
+    assert.ok(self.error||(self.data??[]).length===0,"self-reactivation unexpectedly succeeded");
+    const still=await ok(admin.from("app_users").select("is_active").eq("id",pm.user).single(),"self-reactivation readback");
+    assert.equal(still.is_active,false,"self-reactivation changed the account");
+  }
   assert.deepEqual(await probeWorkAfterAccountWrite(),{directoryVisible:false,workspaceVisible:false,taskCreated:false},"candidate must deny downstream Work access after attempted self-reactivation");
   console.log("Tracked account migration: downstream Work directory, workspace and task creation denied");
   await denied(member.c.from("app_users").update({is_owner:true}).eq("id",member.user),"self-promotion");
