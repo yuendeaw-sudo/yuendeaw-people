@@ -22,7 +22,7 @@ function prepare(fixture){
  const login=path.join(dest,"app/login/page.tsx");
  fs.mkdirSync(path.dirname(login),{recursive:true});
  fs.writeFileSync(login,'export default function Login(){return <h1>Fixture login boundary</h1>;}\n',{flag:"wx"});
- for(const name of ["AppShell","Icon","Logo","NotificationBell","ui"])
+ for(const name of ["AppShell","Icon","Logo","Modal","NotificationBell","ui"])
   copy("components/"+name+".tsx","components/"+name+".tsx");
 }
 

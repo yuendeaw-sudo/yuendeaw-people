@@ -68,7 +68,10 @@ module.exports = async ({admin,owner,pm,member,outsider,ok}) => {
   // Check the self/manager paths that bypass the privileged permission helper.
   // The existing fixture leave is synthetic; only its reason is changed here.
   await ok(admin.from("employees").update({manager_id:pm.employee}).eq("id",member.employee),"fixture manager");
-  const leave=await ok(admin.from("leave_requests").select("id").eq("employee_id",member.employee).single(),"fixture leave");
+  const leave=await ok(admin.from("leave_requests").select("id,status").eq("employee_id",member.employee).single(),"fixture leave");
+  // 0024 (main) lets a requester edit only a still-pending own request, so the
+  // self/manager write checks run on a pending copy of the status and restore it after.
+  await ok(admin.from("leave_requests").update({status:"pending"}).eq("id",leave.id),"fixture leave pending");
   const current=a=>ok(a.c.rpc("current_employee_id"),"HR current employee");
   const manager=a=>ok(a.c.rpc("is_manager_of",{_emp:member.employee}),"HR manager relation");
   const visible=async a=>(await ok(a.c.from("leave_requests").select("id").eq("id",leave.id),"fixture leave visibility")).length===1;
@@ -108,7 +111,7 @@ module.exports = async ({admin,owner,pm,member,outsider,ok}) => {
   }
   assert.equal(await visible(outsider),false);
   await writeLeave(outsider,false,"tracked unrelated employee");
-  await ok(admin.from("leave_requests").update({reason:"trusted fixture leave"}).eq("id",leave.id),"trusted leave write");
+  await ok(admin.from("leave_requests").update({reason:"trusted fixture leave",status:leave.status}).eq("id",leave.id),"trusted leave write");
   assert.deepEqual(await readLeave(),{reason:"trusted fixture leave"});
   console.log("Full HR self/manager leave tracked migration: suspension, scope, same-session restoration and trusted readback passed");
 
