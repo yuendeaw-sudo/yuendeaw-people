@@ -137,8 +137,10 @@ module.exports = async ({admin,owner,pm,member,outsider,ok}) => {
     for(const field of ["full_name","avatar_url"])await profileWrite(a,a,field,false,"tracked suspended "+label);
     if(a===owner)await profileWrite(a,outsider,"full_name",false,"tracked suspended owner cross-profile");
     const before=await profileRead(a);
-    const privilege=await a.c.from("app_users").update({is_active:true}).eq("id",a.user);
-    assert.ok(privilege.error,"tracked protected status column");
+    // 0026 keeps the 0024 is_active grant: a suspended own row is filtered by RLS
+    // (0 rows) and the 0024 trigger blocks own-row is_active; the readback proves no change.
+    const privilege=await a.c.from("app_users").update({is_active:true}).eq("id",a.user).select("is_active");
+    assert.ok(privilege.error||(privilege.data??[]).length===0,"tracked protected status column");
     assert.deepEqual(await profileRead(a),before,"protected status readback");
     await setActive(a,true);
     await profileWrite(a,a,"full_name",true,"tracked restored "+label);
