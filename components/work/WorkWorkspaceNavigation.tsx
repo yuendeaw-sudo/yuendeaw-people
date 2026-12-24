@@ -63,7 +63,7 @@ export function WorkWorkspaceNavigation({ directory: initialDirectory, navigatio
     </form>
     <div className="flex items-center justify-between gap-2 sm:justify-start">
       {link(nav.previous, "สัปดาห์ก่อนหน้า", "‹")}
-      <span className="min-w-0 text-center"><span className="block text-sm font-semibold">{nav.today && nav.week !== nav.today ? <a onClick={stop} href={workNavigationHref(selected.id, nav.today, view)} className="underline">{weekName(nav.week, nav.today)}</a> : weekName(nav.week, nav.today)}</span>
+      <span className="min-w-0 text-center"><span className="block text-sm font-semibold">{nav.today && nav.week !== nav.today ? <a onClick={stop} href={workNavigationHref(selected.id, nav.today, view)} className="inline-flex min-h-11 min-w-11 items-center justify-center px-2 underline">{weekName(nav.week, nav.today)}</a> : weekName(nav.week, nav.today)}</span>
         <span className="block text-xs text-muted">{weekRange(nav.week, nav.today ?? undefined)}</span></span>
       {link(nav.next, "สัปดาห์ถัดไป", "›")}
     </div>

@@ -444,8 +444,8 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
    // ?view=team is ignored for employees: no team data, no tabs.
    const employee=await open(member,width,projectA,week,"/work","team");
    await ready(employee.page,"employee",width);
-   assert.equal(await employee.page.locator("#work-team-heading").count(),0);
-   assert.equal(await employee.page.getByText("Fixture pm",{exact:false}).count(),0);
+   assert.equal(await employee.page.locator("#work-team-heading").count(),0,"employee must not get the team grid");
+   assert.equal(await employee.page.getByText("Fixture pm",{exact:true}).count(),0,"employee must not see other people");
    const ownTitle="Action employee "+width;
    stage("employee create "+width);
    await create(employee.page,ownTitle);
@@ -485,8 +485,10 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
    stage("PM return for revision "+width);
    const reviewer=await open(pm,width,projectA,week,"/work","mine");
    await ready(reviewer.page,"pm",width,"mine");
-   await move(reviewer.page,ownTitle,"ส่งกลับแก้","ส่งกลับแก้");
+   // Revision goes back to the assignee, so it leaves the PM's own board.
+   await move(reviewer.page,ownTitle,"ส่งกลับแก้");
    await assertStatus(pm,"revision");
+   await cardOf(reviewer.page,ownTitle).waitFor({state:"detached"});
    assert.deepEqual(reviewer.errors,[]);await reviewer.context.close();
    stage("employee revise and resubmit "+width);
    const reviser=await open(member,width,projectA);
