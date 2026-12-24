@@ -11,7 +11,7 @@ function load(path,imports={}){
 }
 const projection=load("lib/traffic-workload.ts");
 const {buildWorkReadModel:build}=load("lib/work-read-model.ts",{"./traffic-workload":projection});
-const {WorkTaskOverview}=load("components/work/WorkTaskOverview.tsx");
+const {WorkTaskFacts}=require("./work-ui-load.cjs").createLoader()("components/work/WorkTaskOverview.tsx");
 const {renderToStaticMarkup}=require("react-dom/server");
 const React=require("react");
 const week="2026-12-07",now="2026-12-09T12:00:00Z";
@@ -66,11 +66,12 @@ test("selected week excludes cross-week plan and reported time",()=>{
  s.reported.push({task_id:"assigned",employee_id:"a",work_date:"2026-12-06",reported_minutes:30});
  const m=model(s);assert.equal(m.tasks[0].plannedMinutes,540);assert.equal(m.tasks[0].reportedMinutes,120);assert.equal(m.workload[0].unplannedMinutes,0);
 });
-test("rendered overview distinguishes unknown from zero and keeps queue manager-only",()=>{
- const render=m=>renderToStaticMarkup(React.createElement(WorkTaskOverview,{model:m}));
- assert.match(render(model(null)),/ยังไม่เชื่อมข้อมูล Work/);
- const html=render(model());assert.match(html,/คิวงานรอมอบหมาย/);assert.match(html,/9 ชม\./);assert.match(html,/2 ชม\./);
+test("rendered task facts distinguish unknown from zero and keep people manager-only",()=>{
+ const render=(task,people)=>renderToStaticMarkup(React.createElement(WorkTaskFacts,{task,today:"2026-12-09",people}));
+ const m=model();const html=render(m.tasks.find(t=>t.id==="assigned"),["Fixture A"]);
+ assert.match(html,/9 ชม\./);assert.match(html,/2 ชม\./);assert.match(html,/10 ชม\./);assert.match(html,/Fixture A/);assert.match(html,/กำลังทำ/);
  const s=source();s.tasks.pop();
- const own=render(build(week,now,{mode:"employee",actorId:"a",projectIds:["p"]},[person("a")],s));
- assert.match(own,/งานของฉัน/);assert.doesNotMatch(own,/คิวงานรอมอบหมาย/);
+ const own=build(week,now,{mode:"employee",actorId:"a",projectIds:["p"]},[person("a")],s);
+ assert.doesNotMatch(render(own.tasks[0],null),/ผู้รับผิดชอบ/);
+ assert.match(html,/ไม่มีการอัปเดตอย่างน้อย 24 ชั่วโมง/);assert.match(render({...m.tasks[0],plannedMinutes:0},null),/0 ชม\./);
 });

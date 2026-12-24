@@ -7,6 +7,7 @@ on:
       - 'app/(app)/work/**'
       - 'tests/people-work/local-auth-*.cjs'
       - 'components/work/**'
+      - 'components/Modal.tsx'
       - 'tests/fixtures/work-browser/layout.tsx'
       - 'app/globals.css'
       - 'tailwind.config.ts'
@@ -23,6 +24,7 @@ on:
       - 'app/(app)/work/**'
       - 'tests/people-work/local-auth-*.cjs'
       - 'components/work/**'
+      - 'components/Modal.tsx'
       - 'tests/fixtures/work-browser/layout.tsx'
       - 'app/globals.css'
       - 'tailwind.config.ts'
@@ -73,9 +75,11 @@ jobs:
           cd "$root"
           # Copy the gated Work route source and isolated harness, never .env or the People shell.
           app="$fixture/next-app"
-          mkdir -p "$app/app/api/work-qa" "$app/app/work" "$app/components"
+          mkdir -p "$app/app/api/work-qa" "$app/app/work/settings" "$app/components"
           cp -R components/work "$app/components/"
+          cp components/Modal.tsx "$app/components/"
           cp 'app/(app)/work/page.tsx' "$app/app/work/page.tsx"
+          cp 'app/(app)/work/settings/page.tsx' "$app/app/work/settings/page.tsx"
           cp tests/fixtures/work-browser/layout.tsx "$app/app/"
           cp app/globals.css "$app/app/"
           cp tailwind.config.ts postcss.config.mjs "$app/"

@@ -2,55 +2,33 @@
 import { notFound } from "next/navigation";
 import { workPreviewEnabled } from "@/lib/work-preview-gate";
 import { WorkWorkspaceNavigation } from "@/components/work/WorkWorkspaceNavigation";
-import { WorkOwnerRoles, WorkOwnerEnrollment, WorkOwnerProjectCreate, WorkOwnerSchedule } from "@/components/work/WorkOwnerRoles";
-import { loadSessionScheduleRoster,loadSessionOwnerSchedule,saveSessionOwnerSchedule,loadSessionWorkOwner, createSessionWorkProject, loadSessionEnrollmentRoster, enrollSessionEmployee, loadSessionOwnerRoster, changeSessionProjectRole, loadSessionWorkNavigation } from "@/lib/work-project-read-server";
-import { selectedMonday,weekKey } from "@/lib/traffic-week";
+import { loadSessionWorkOwner, loadSessionWorkNavigation } from "@/lib/work-project-read-server";
 import { runSessionWorkCommand } from "@/lib/work-command-server";
+import { resolveView } from "@/lib/work-board";
+import { WORK_TEXT } from "@/lib/work-labels";
 import type { WorkOperation } from "@/lib/work-commands";
 export const dynamic = "force-dynamic";
 function enabled(){return workPreviewEnabled(process.env);}
-export default async function Page({searchParams}:{searchParams:Promise<{project?:string;week?:string}>}){
+const settingsLink=<a href="/work/settings" className="inline-flex min-h-11 items-center rounded-full border border-sand px-4 text-sm font-semibold">⚙︎ ตั้งค่างาน</a>;
+export default async function Page({searchParams}:{searchParams:Promise<{project?:string;week?:string;view?:string}>}){
   if(!enabled())notFound();
   const params=await searchParams;
   const state=await loadSessionWorkNavigation(params.project,params.week);
   const nav=state.navigation;
-  // Global enrollment must also work for a verified owner with no projects.
-  // Never load owner data for invalid or unavailable navigation.
+  // Owner settings live on /work/settings; here we only need to know whether to show its link.
+  // Never ask for owner data on invalid or unavailable navigation.
   const actorId=(nav.state==="ready"||nav.state==="empty")&&state.directory.state==="ready"?state.directory.actorId:null;
-  const enrollment=actorId?await loadSessionEnrollmentRoster(actorId):null;
-  async function enroll(employeeId:unknown){
-    "use server";
-    if(!enabled()||!actorId)return {ok:false,message:"QA disabled"};
-    return enrollSessionEmployee(actorId,employeeId);
-  }
-  const enrollmentPanel=enrollment?<WorkOwnerEnrollment initial={enrollment} submit={enroll}/>:null;
-  const canCreate=actorId?await loadSessionWorkOwner(actorId):false;
-  async function createProject(name:unknown,requestId:unknown){
-    "use server";
-    if(!enabled()||!actorId)return {ok:false,message:"QA disabled",projectId:null};
-    return createSessionWorkProject(actorId,name,requestId);
-  }
-  const projectPanel=canCreate?<WorkOwnerProjectCreate submit={createProject}/>:null;
-  const scheduleRoster=canCreate&&actorId?await loadSessionScheduleRoster(actorId):null;
-  async function loadSchedule(employeeId:unknown,week:unknown){
-    "use server";
-    if(!enabled()||!actorId)return null;
-    return loadSessionOwnerSchedule(actorId,employeeId,week);
-  }
-  async function saveSchedule(employeeId:unknown,week:unknown,previous:unknown,minutes:unknown){
-    "use server";
-    if(!enabled()||!actorId)return {ok:false,message:"QA disabled",schedule:null};
-    return saveSessionOwnerSchedule(actorId,employeeId,week,previous,minutes);
-  }
-  const schedulePanel=scheduleRoster?<WorkOwnerSchedule initial={scheduleRoster} initialWeek={nav.state==="ready"?nav.week:weekKey(selectedMonday(params.week))} load={loadSchedule} submit={saveSchedule}/>:null;
+  const isOwner=actorId?await loadSessionWorkOwner(actorId):false;
   if(nav.state==="empty")
-    return <section className="space-y-4 p-3 sm:p-6"><h1 className="text-xl font-semibold">งานของฉัน</h1><p role="status">ยังไม่มีโปรเจกต์ในขอบเขตสิทธิ์ของคุณ</p>{projectPanel}{enrollmentPanel}{schedulePanel}</section>;
+    return <section className="space-y-4"><h1 className="text-xl font-bold">งาน</h1><p role="status">{WORK_TEXT.noProject}</p>{isOwner&&settingsLink}</section>;
   if(nav.state==="invalid")
-    return <section className="space-y-2 p-3 sm:p-6"><p role="alert">ไม่สามารถยืนยันสิทธิ์ของโปรเจกต์ได้</p><a href="/work" className="underline">กลับไปยังโปรเจกต์ที่มีสิทธิ์</a></section>;
+    return <section className="space-y-2"><p role="alert">{WORK_TEXT.invalidProject}</p><a href="/work" className="inline-flex min-h-11 items-center underline">{WORK_TEXT.backToWork}</a></section>;
   if(nav.state!=="ready"||state.initial.state!=="ready")
-    return <p role="alert">ไม่สามารถยืนยันสิทธิ์ของโปรเจกต์ได้</p>;
+    return <section className="space-y-2"><p role="alert">{nav.state==="ready"?WORK_TEXT.invalidProject:WORK_TEXT.directoryFailed}</p><a href="/work" className="inline-flex min-h-11 items-center rounded-full border border-sand px-4 font-semibold">{nav.state==="ready"?WORK_TEXT.backToWork:WORK_TEXT.retry}</a></section>;
   const scope={actorId:nav.actorId,projectId:nav.project.id,mode:nav.project.mode};
   const week=nav.week;
+  // Employees always get "งานฉัน", whatever ?view= says (spec B1).
+  const view=resolveView(nav.project.mode,params.view);
   async function submit(op:WorkOperation,input:Record<string,unknown>){
     "use server";
     if(!enabled())return {ok:false as const,message:"QA disabled"};
@@ -61,11 +39,5 @@ export default async function Page({searchParams}:{searchParams:Promise<{project
     if(!enabled())return {directory:{state:"unavailable" as const},navigation:{state:"unavailable" as const},initial:{state:"unavailable" as const}};
     return loadSessionWorkNavigation(scope.projectId,week);
   }
-  const roster=nav.project.mode==="manager"?await loadSessionOwnerRoster(scope.projectId,scope.actorId):null;
-  async function changeRole(employeeId:unknown,role:unknown,previous:unknown){
-    "use server";
-    if(!enabled())return {ok:false,message:"QA disabled",roster:null};
-    return changeSessionProjectRole(scope.projectId,scope.actorId,employeeId,role,previous);
-  }
-  return <section className="mx-auto max-w-7xl space-y-4 p-3 sm:p-6"><WorkWorkspaceNavigation {...state} submit={submit} reload={reload}/>{roster&&<WorkOwnerRoles initial={roster} submit={changeRole}/>}{projectPanel}{enrollmentPanel}{schedulePanel}</section>;
+  return <section className="mx-auto max-w-7xl"><WorkWorkspaceNavigation {...state} view={view} isOwner={isOwner} submit={submit} reload={reload}/></section>;
 }

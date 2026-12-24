@@ -1,35 +1,90 @@
-import type { WorkspaceDay, WorkspaceRow } from "@/lib/work-workspace";
-import type { WorkStatus } from "@/lib/work-read-model";
+"use client";
+import { useState } from "react";
+import { StatusBadge } from "./WorkTaskOverview";
+import { COMPANY_HOLIDAYS } from "@/lib/company-calendar";
+import { dayShort, dueWords, hoursText, minutesToHours, type LoadInfo } from "@/lib/work-labels";
+import type { BoardTask, TeamPerson } from "@/lib/work-board";
+import type { WorkspaceDay } from "@/lib/work-workspace";
 
-const names:Record<WorkStatus,string>={backlog:"งานใหม่",ready:"พร้อมทำ",in_progress:"กำลังทำ",review:"ส่งตรวจ",revision:"แก้ไข",approved:"อนุมัติ",done:"เสร็จ",blocked:"ติดปัญหา"};
-const hrs=(minutes:number|null)=>minutes===null?"ไม่ทราบ":String(Number((minutes/60).toFixed(2)));
-const durationLabel=(minutes:number|null)=>minutes===null?"ไม่ทราบ":`${hrs(minutes)} ชม.`;
-const dayNames=["จ.","อ.","พ.","พฤ.","ศ.","ส.","อา."];
-function Day({day,visible}:{day:WorkspaceDay;visible:Set<string>}){
-  return <div className="min-w-0 space-y-1 text-xs">
-    <div>แผน {durationLabel(day.plannedMinutes)} / พร้อมทำงาน {durationLabel(day.availableMinutes)}</div>
-    <div className="text-muted">รายงาน {durationLabel(day.reportedMinutes)}</div>
-    {day.overloaded===true&&<p className="font-semibold text-red-700">เกินเวลาพร้อมทำงาน</p>}
-    {day.blocks.filter(t=>visible.has(t.id)).map(t=><div key={t.id} className="break-words rounded border border-sand p-1.5"><p className="font-semibold">{t.title}</p><p>{durationLabel(t.minutes)} · {names[t.status]}</p></div>)}
-  </div>;
+const TONE: Record<LoadInfo["tone"], string> = {
+  over: "bg-rose-soft text-red-800", warn: "bg-amber-soft text-[#7a5200]", good: "bg-sand text-ink", ok: "bg-mint-soft text-emerald-800", unknown: "bg-sand text-muted",
+};
+const BAR: Record<LoadInfo["tone"], string> = { over: "bg-red-600", warn: "bg-amber", good: "bg-ink/70", ok: "bg-mint", unknown: "bg-muted/40" };
+export function LoadBadge({ load }: { load: LoadInfo }) {
+  return <span className={"inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-semibold " + TONE[load.tone]}>{load.label}</span>;
 }
-function Total({row}:{row:WorkspaceRow}){
-  return <div className="space-y-1 text-xs">
-    <p className="break-words text-sm font-semibold">{row.label}</p>
-    <p>แผน {durationLabel(row.plannedMinutes)} / พร้อมทำงาน {durationLabel(row.availableMinutes)}</p>
-    <p>รายงาน {durationLabel(row.reportedMinutes)}</p>
-    <p>ยังไม่ลงวัน (ทุกช่วง) {durationLabel(row.unplannedMinutes)}</p>
-    {row.overloaded===true?<p className="font-semibold text-red-700">เกินเวลาพร้อมทำงาน</p>:row.overloaded===null?<p className="text-muted">ยังประเมินไม่ได้</p>:<p>ไม่พบงานเกินในขอบเขตนี้</p>}
-  </div>;
+export function LoadBar({ load }: { load: LoadInfo }) {
+  const width = load.ratio === null ? (load.rank === 0 ? 100 : 0) : Math.min(100, Math.round(load.ratio * 100));
+  return <div aria-hidden="true" className="h-2 w-full overflow-hidden rounded-full bg-sand"><div className={"h-full rounded-full " + BAR[load.tone]} style={{ width: width + "%" }} /></div>;
 }
-export function WorkWeeklyGrid({rows,visibleIds}:{rows:readonly WorkspaceRow[];visibleIds:readonly string[]}){
-  const visible=new Set(visibleIds);
-  return <section className="space-y-3 rounded-xl border border-sand p-3">
-    <h2 className="font-semibold">ตารางงานรายสัปดาห์</h2>
-    <p className="text-sm text-muted">เฉพาะโปรเจกต์ที่เลือก · พร้อมทำงาน = เวลาหลังหักวันลาและวันหยุด แต่ยังไม่หักแผนงาน · ไม่รวมแผนจากโปรเจกต์อื่น · ตัวเลขรวมไม่เปลี่ยนตามตัวกรองสถานะ · เวลารายงานไม่ใช่เวลาที่อนุมัติ</p>
-    {!rows.length?<p role="status" className="text-sm text-muted">ไม่มีพนักงานตรงกับขอบเขตนี้</p>:<>
-      <div className="hidden overflow-x-auto lg:block"><table className="w-full table-fixed border-collapse text-left"><caption className="sr-only">ตารางงานรายสัปดาห์ (ชั่วโมง)</caption><thead><tr><th scope="col" className="w-40 border border-sand p-2 text-sm">พนักงาน</th>{rows[0].days.map((d,i)=><th scope="col" key={d.date} className="border border-sand p-2 text-xs">{dayNames[i]} {d.date.slice(8,10)}/{d.date.slice(5,7)}</th>)}</tr></thead><tbody>{rows.map(row=><tr key={row.employeeId}><th scope="row" className="border border-sand p-2 align-top font-normal"><Total row={row}/></th>{row.days.map(day=><td key={day.date} className="border border-sand p-2 align-top"><Day day={day} visible={visible}/></td>)}</tr>)}</tbody></table></div>
-      <div className="space-y-3 lg:hidden">{rows.map(row=><article key={row.employeeId} className="space-y-2 rounded-lg border border-sand p-3"><Total row={row}/>{row.days.map((day,i)=><details key={day.date} className="border-t border-sand py-2"><summary className="cursor-pointer text-sm">{dayNames[i]} {day.date.slice(8,10)}/{day.date.slice(5,7)} · {durationLabel(day.plannedMinutes)}{day.overloaded===true?" · เกินเวลา":""}</summary><Day day={day} visible={visible}/></details>)}</article>)}</div>
-    </>}
+export function holidaysIn(days: readonly { date: string }[]) {
+  return days.filter(d => (COMPANY_HOLIDAYS[Number(d.date.slice(0, 4))] ?? []).some(h => h.date === d.date)).map(d => d.date);
+}
+const num = (m: number | null) => m === null ? "?" : String(minutesToHours(m));
+/** Plan / available for one day; 0 and unknown stay different (unknown is "?" / "ไม่ทราบ"). */
+function DayFigure({ day }: { day: WorkspaceDay }) {
+  return <><span aria-hidden="true">{num(day.plannedMinutes)} / {num(day.availableMinutes)}</span><span className="sr-only">แผน {hoursText(day.plannedMinutes)} / พร้อม {hoursText(day.availableMinutes)}</span></>;
+}
+function Summary({ person, holidays }: { person: TeamPerson; holidays: number }) {
+  const { row, load } = person;
+  return <span className="block space-y-1.5">
+    <span className="flex items-start justify-between gap-2"><span className="min-w-0 break-words font-semibold">{row.label}</span><LoadBadge load={load} /></span>
+    <LoadBar load={load} />
+    <span className="flex flex-wrap gap-x-2 text-xs text-muted"><span>แผน {hoursText(row.plannedMinutes)} / พร้อม {hoursText(row.availableMinutes)}</span>
+      {holidays > 0 && <span className="font-semibold text-ink">หยุดบริษัท {holidays} วัน</span>}</span>
+  </span>;
+}
+function TaskButton({ task, minutes, today, onOpen }: { task: BoardTask; minutes?: number; today: string; onOpen?: (t: BoardTask) => void }) {
+  const due = dueWords(task.dueDate, today, task.status === "approved" || task.status === "done");
+  const body = <><span className="line-clamp-2 break-words text-left text-xs font-semibold">{task.title}</span>
+    <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[12px] text-muted"><StatusBadge status={task.status} />{minutes !== undefined && <span>{hoursText(minutes)}</span>}<span className={due.overdue ? "text-red-700" : ""}>{due.text}</span></span></>;
+  return onOpen ? <button type="button" onClick={() => onOpen(task)} className="block min-h-11 w-full rounded-lg border border-sand bg-surface p-1.5 text-left hover:bg-sand/40">{body}</button>
+    : <div className="rounded-lg border border-sand p-1.5">{body}</div>;
+}
+
+/** Assigned work with no day planned this week, so it can still be opened from the desktop grid. */
+function Unscheduled({ person, today, onOpen }: { person: TeamPerson; today: string; onOpen?: (t: BoardTask) => void }) {
+  const loose = person.tasks.filter(t => !person.row.days.some(d => d.blocks.some(b => b.id === t.id)));
+  if (!loose.length) return null;
+  return <div className="mt-2 space-y-1"><p className="text-xs text-muted">ยังไม่ลงวัน</p>{loose.map(t => <TaskButton key={t.id} task={t} today={today} onOpen={onOpen} />)}</div>;
+}
+/** Team week (spec B4): compact grid ≥1024px, per-person cards below. Order comes from teamPeople (overloaded first). */
+export function WorkWeeklyGrid({ people, weekStart, today, onOpen }: { people: readonly TeamPerson[]; weekStart: string; today: string; onOpen?: (t: BoardTask) => void }) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const days = people[0]?.row.days ?? Array.from({ length: 7 }, (_, i) => ({ date: new Date(Date.parse(weekStart + "T00:00:00Z") + i * 86400000).toISOString().slice(0, 10) }));
+  const closed = new Set(holidaysIn(days));
+  if (!people.length) return <p role="status" className="rounded-xl border border-dashed border-sand p-6 text-center text-sm text-muted">ไม่มีคนตรงกับตัวกรองนี้</p>;
+  return <section aria-labelledby="work-team-heading" className="space-y-3">
+    <h2 id="work-team-heading" className="sr-only">ตารางงานรายสัปดาห์</h2>
+    <div className="hidden lg:block"><table className="w-full table-fixed border-collapse text-left text-sm">
+      <caption className="sr-only">ตารางงานรายสัปดาห์ แต่ละช่องคือ แผน / พร้อม (ชั่วโมง)</caption>
+      <thead><tr><th scope="col" className="w-48 border-b border-sand p-2 text-xs font-semibold text-muted">คน · แผน / พร้อม (ชม.)</th>
+        {days.map(d => <th scope="col" key={d.date} className="border-b border-sand p-2 text-xs font-semibold">{dayShort(d.date)} {Number(d.date.slice(8, 10))}{closed.has(d.date) && <span className="ml-1 font-normal text-muted">หยุด</span>}</th>)}</tr></thead>
+      <tbody>{people.map(p => <tr key={p.row.employeeId} className="align-top">
+        <th scope="row" className="border-b border-sand p-2 font-normal"><Summary person={p} holidays={closed.size} /><Unscheduled person={p} today={today} onOpen={onOpen} /></th>
+        {p.row.days.map(day => <td key={day.date} className={"border-b border-sand p-1.5 " + (day.overloaded === true ? "bg-rose-soft/60" : "")}>
+          <div className="mb-1 text-xs tabular-nums"><DayFigure day={day} />{day.overloaded === true && <span className="ml-1 font-semibold text-red-700">ล้น</span>}</div>
+          <div className="space-y-1">{day.blocks.map(b => { const t = p.tasks.find(x => x.id === b.id); return t ? <TaskButton key={b.id} task={t} minutes={b.minutes} today={today} onOpen={onOpen} /> : null; })}</div>
+        </td>)}
+      </tr>)}</tbody>
+    </table></div>
+    <ul className="space-y-3 lg:hidden">{people.map(p => {
+      const expanded = openId === p.row.employeeId, panel = "work-person-" + p.row.employeeId;
+      return <li key={p.row.employeeId}><article aria-label={p.row.label} className="rounded-xl border border-sand bg-surface p-3 shadow-card">
+        <button type="button" aria-expanded={expanded} aria-controls={panel} onClick={() => setOpenId(expanded ? null : p.row.employeeId)} className="block min-h-11 w-full text-left">
+          <Summary person={p} holidays={closed.size} /><span className="mt-1 block text-xs text-muted">{expanded ? "ซ่อนงานรายวัน" : "แตะเพื่อดูงานรายวัน"}</span>
+        </button>
+        <div id={panel} hidden={!expanded} className="mt-3 space-y-3">
+          <ol aria-label={"7 วันของ " + p.row.label} className="grid grid-cols-7 gap-1">{p.row.days.map(day => <li key={day.date}
+            className={"min-w-0 rounded-lg p-1 text-center text-xs " + (day.overloaded === true ? "bg-rose-soft text-red-800" : closed.has(day.date) ? "bg-sand text-muted" : "bg-sand/50")}>
+            <span className="block">{dayShort(day.date)}</span>
+            <span className="block font-semibold tabular-nums">{closed.has(day.date) ? "หยุด" : num(day.plannedMinutes)}</span>
+            <span className="sr-only">แผน {hoursText(day.plannedMinutes)} / พร้อม {hoursText(day.availableMinutes)}{day.overloaded === true ? " ล้น" : ""}</span>
+          </li>)}</ol>
+          {p.tasks.length ? <ul className="space-y-1.5">{p.tasks.map(t => <li key={t.id}><TaskButton task={t} minutes={p.row.days.reduce((s, d) => s + d.blocks.filter(b => b.id === t.id).reduce((x, b) => x + b.minutes, 0), 0)} today={today} onOpen={onOpen} /></li>)}</ul>
+            : <p className="text-sm text-muted">ยังไม่มีงานในโปรเจกต์นี้</p>}
+        </div>
+      </article></li>;
+    })}</ul>
   </section>;
 }

@@ -7,7 +7,7 @@ const p={id:id(1),name:"Fixture manager",mode:"manager"},q={id:id(2),name:"Fixtu
 test("Bangkok week navigation preserves project",()=>{const n=resolve(directory,q.id,undefined,now);assert.equal(n.week,"2026-12-07");assert.equal(n.previous,"2026-11-30");assert.equal(n.next,"2026-12-14");assert.equal(href(n.project.id,n.next),"?project="+q.id+"&week=2026-12-14");});
 test("unavailable empty and denied directory are distinct",()=>{assert.equal(resolve({state:"unavailable"},p.id,undefined,now).state,"unavailable");assert.equal(resolve({state:"ready",actorId:id(8),projects:[]},undefined,undefined,now).state,"empty");assert.equal(resolve(directory,id(9),undefined,now).state,"invalid");});
 test("bounded dates and mismatched workspace rejected",()=>{const n=resolve(directory,p.id,"1900-01-01",now);assert.equal(n.previous,null);const w={state:"ready",actorId:id(8),projectId:p.id,weekStart:n.week,model:{mode:"manager"}};assert.equal(accept(n,w),w);for(const v of [{...w,actorId:id(9)},{...w,projectId:q.id},{...w,weekStart:"2026-12-07"},{...w,model:{mode:"employee"}}])assert.equal(accept(n,v).state,"unavailable");});
-test("project picker and week links render (static only)",()=>{const React=require("react"),{renderToStaticMarkup}=require("react-dom/server");const {WorkWorkspaceNavigation}=load("components/work/WorkWorkspaceNavigation.tsx",{"./WorkProjectWorkspace":{WorkProjectWorkspace:()=>null},"@/lib/work-navigation":navLib},true);const props={directory,navigation:resolve(directory,p.id,undefined,now),initial:{state:"unavailable"},submit:async()=>({ok:true}),reload:async()=>({state:"unavailable"})};const html=renderToStaticMarkup(React.createElement(WorkWorkspaceNavigation,props));assert.match(html,/method="get"/);assert.match(html,/name="week" value="2026-12-07"/);assert.match(html,/Fixture manager/);assert.match(html,/week=2026-12-14/);assert.doesNotMatch(renderToStaticMarkup(React.createElement(WorkWorkspaceNavigation,{...props,navigation:{state:"invalid"}})),/Fixture manager/);});
+test("project picker and week links render (static only)",()=>{const React=require("react"),{renderToStaticMarkup}=require("react-dom/server");const {WorkWorkspaceNavigation}=require("./work-ui-load.cjs").createLoader({"./WorkProjectWorkspace":{WorkProjectWorkspace:({toolbar})=>toolbar}})("components/work/WorkWorkspaceNavigation.tsx");const props={directory,navigation:resolve(directory,p.id,undefined,now),initial:{state:"unavailable"},submit:async()=>({ok:true}),reload:async()=>({state:"unavailable"})};const html=renderToStaticMarkup(React.createElement(WorkWorkspaceNavigation,props));assert.match(html,/method="get"/);assert.match(html,/name="week" value="2026-12-07"/);assert.match(html,/Fixture manager/);assert.match(html,/week=2026-12-14/);assert.match(html,/สัปดาห์นี้/);assert.match(html,/7–13 ธ\.ค\./);assert.doesNotMatch(html,/เปิดโปรเจกต์/);assert.match(renderToStaticMarkup(React.createElement(WorkWorkspaceNavigation,{...props,view:"queue"})),/week=2026-12-14&amp;view=queue/);const invalid=renderToStaticMarkup(React.createElement(WorkWorkspaceNavigation,{...props,navigation:{state:"invalid"}}));assert.doesNotMatch(invalid,/Fixture manager/);assert.match(invalid,/เปิดโปรเจกต์นี้ไม่ได้ อาจไม่มีสิทธิ์แล้ว/);assert.match(invalid,/กลับไปหน้างาน/);assert.match(renderToStaticMarkup(React.createElement(WorkWorkspaceNavigation,{...props,navigation:{state:"unavailable"}})),/โหลดรายการโปรเจกต์ไม่สำเร็จ/);});
 
 test("navigation boundary does not read denied or empty projects",async()=>{
  let calls=0;
@@ -90,7 +90,7 @@ test("shell Work entry requires matching active directory, not legacy role or pr
  for(const authorized of [directory,{...directory,projects:[]},{...directory,projects:[q]}]){
   const next=await navLib.withWorkShellLink(groups,true,id(8),async()=>authorized);
   assert.equal(next[0].items.length,2);
-  assert.equal(next[0].items[1].href,"/work");
+  assert.equal(next[0].items[1].href,"/work");assert.equal(next[0].items[1].label,"งาน");
   assert.equal(next[1],groups[1]);assert.equal(groups[0].items.length,1);
   assert.equal(await navLib.withWorkShellLink(next,true,id(8),async()=>{throw Error("duplicate must not query");}),next);
  }
@@ -99,26 +99,39 @@ test("shell Work entry requires matching active directory, not legacy role or pr
  assert.equal(await navLib.withWorkShellLink(groups,true,id(8),async()=>{throw Error("unavailable");}),groups);
 });
 
-test("actual Work route mounts enrollment and schedule for verified zero-project owner only",async()=>{
+test("actual Work routes: /work links owner settings only; /work/settings is owner-only",async()=>{
  const React=require("react"),{renderToStaticMarkup}=require("react-dom/server");
- let state={directory:{state:"ready",actorId:id(8),projects:[]},navigation:{state:"empty"},initial:{state:"unavailable"}},roster={actorId:id(8),rows:[]},reads=0,scheduleReads=0,owner=true;
- const {default:Page}=load("app/(app)/work/page.tsx",{
-  "next/navigation":{notFound:()=>{throw Error("disabled");}},
+ const {createLoader}=require("./work-ui-load.cjs");
+ let state={directory:{state:"ready",actorId:id(8),projects:[]},navigation:{state:"empty"},initial:{state:"unavailable"}},roster={actorId:id(8),rows:[]},reads=0,scheduleReads=0,owner=true,ownerReads=0;
+ const server={loadSessionWorkNavigation:async()=>state,loadSessionWorkDirectory:async()=>state.directory,loadSessionWorkOwner:async actor=>{assert.equal(actor,id(8));ownerReads++;return owner;},loadSessionEnrollmentRoster:async actor=>{assert.equal(actor,id(8));reads++;return roster;},loadSessionScheduleRoster:async actor=>{assert.equal(actor,id(8));scheduleReads++;return roster;},loadSessionOwnerRoster:async()=>null};
+ const mocks={
+  "next/navigation":{notFound:()=>{throw Error("not found");}},
   "@/lib/work-preview-gate":{workPreviewEnabled:()=>true},
-  "@/components/work/WorkWorkspaceNavigation":{WorkWorkspaceNavigation:()=>null},
-  "@/lib/traffic-week":load("lib/traffic-week.ts"),
+  "@/components/work/WorkWorkspaceNavigation":{WorkWorkspaceNavigation:({view,isOwner})=>React.createElement("div",null,"Workspace "+view+" owner="+isOwner)},
   "@/components/work/WorkOwnerRoles":{WorkOwnerRoles:()=>null,WorkOwnerEnrollment:()=>React.createElement("div",null,"Enrollment panel"),WorkOwnerProjectCreate:()=>React.createElement("div",null,"Project creation panel"),WorkOwnerSchedule:({initialWeek})=>React.createElement("div",null,"Schedule panel "+initialWeek)},
-  "@/lib/work-project-read-server":{loadSessionWorkNavigation:async()=>state,loadSessionWorkOwner:async actor=>{assert.equal(actor,id(8));return owner;},loadSessionEnrollmentRoster:async actor=>{assert.equal(actor,id(8));reads++;return roster;},loadSessionScheduleRoster:async actor=>{assert.equal(actor,id(8));scheduleReads++;return roster;}},
+  "@/lib/work-project-read-server":server,
   "@/lib/work-command-server":{}
- },true);
- // VM loader supplies an empty environment and no real database.
- const props={searchParams:Promise.resolve({week:"2027-02-01"})};
- const render=async()=>renderToStaticMarkup(await Page(props));
- const first=await render();assert.match(first,/Enrollment panel/);assert.match(first,/Project creation panel/);assert.match(first,/Schedule panel 2027-02-01/);
- roster=null;owner=false;const denied=await render();assert.doesNotMatch(denied,/Enrollment panel/);assert.doesNotMatch(denied,/Project creation panel/);assert.doesNotMatch(denied,/Schedule panel/);
- state={...state,navigation:{state:"invalid"}};assert.doesNotMatch(await render(),/Enrollment panel/);
- state={...state,directory:{state:"unavailable"},navigation:{state:"unavailable"}};assert.doesNotMatch(await render(),/Enrollment panel/);
- assert.equal(reads,2);assert.equal(scheduleReads,1);
+ };
+ const load=createLoader(mocks);
+ const {default:Page}=load("app/(app)/work/page.tsx");
+ const {default:Settings}=load("app/(app)/work/settings/page.tsx");
+ const props={searchParams:Promise.resolve({week:"2027-02-01",view:"team"})};
+ const render=async P=>renderToStaticMarkup(await P(props));
+ // /work no longer mounts owner panels; it only links to settings for an owner.
+ const first=await render(Page);assert.match(first,/ยังไม่มีโปรเจกต์ที่คุณอยู่/);assert.match(first,/\/work\/settings/);assert.doesNotMatch(first,/Enrollment panel/);
+ const settings=await render(Settings);assert.match(settings,/Enrollment panel/);assert.match(settings,/Project creation panel/);assert.match(settings,/Schedule panel 2027-02-01/);
+ owner=false;assert.doesNotMatch(await render(Page),/\/work\/settings/);await assert.rejects(render(Settings),/not found/);
+ assert.equal(reads,1);assert.equal(scheduleReads,1);
+ // Employees get "mine" whatever ?view= says; owner data is never read on invalid/unavailable navigation.
+ const proj={id:id(1),name:"P",mode:"employee"};
+ state={directory:{state:"ready",actorId:id(8),projects:[proj]},navigation:{state:"ready",actorId:id(8),project:proj,week:"2027-02-01"},initial:{state:"ready"}};
+ assert.match(await render(Page),/Workspace mine owner=false/);
+ state={...state,navigation:{...state.navigation,project:{...proj,mode:"manager"}}};owner=true;
+ assert.match(await render(Page),/Workspace team owner=true/);
+ const before=ownerReads;
+ state={...state,navigation:{state:"invalid"}};assert.match(await render(Page),/เปิดโปรเจกต์นี้ไม่ได้/);
+ state={directory:{state:"unavailable"},navigation:{state:"unavailable"},initial:{state:"unavailable"}};assert.match(await render(Page),/โหลดรายการโปรเจกต์ไม่สำเร็จ/);
+ assert.equal(ownerReads,before);
 });
 
 test("project creation normalizes bounded nonempty names",()=>{

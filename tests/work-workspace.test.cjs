@@ -49,13 +49,15 @@ test("employee view contains only own time and assignment blocks",()=>{
  assert.equal(w.state,"ready");assert.equal(w.rows.length,1);assert.equal(w.rows[0].employeeId,other);
  assert.equal(w.form.tasks[0].reported[0].minutes,90);assert.equal(w.model.unassigned.length,0);
 });
+const ui=require("./work-ui-load.cjs").createLoader();
+const team=w=>ui("lib/work-board.ts").teamPeople(w);
 test("weekly grid renders desktop and mobile summaries with explicit warnings (static markup only)",()=>{
- const {WorkWeeklyGrid}=load("components/work/WorkWeeklyGrid.tsx",{},true);
+ const {WorkWeeklyGrid}=ui("components/work/WorkWeeklyGrid.tsx");
  const React=require("react"),{renderToStaticMarkup}=require("react-dom/server");
  const w=read();
- const html=renderToStaticMarkup(React.createElement(WorkWeeklyGrid,{rows:w.rows,visibleIds:[task]}));
+ const html=renderToStaticMarkup(React.createElement(WorkWeeklyGrid,{people:team(w),weekStart:week,today:"2026-12-10"}));
  assert.match(html,/<table/);assert.match(html,/<article/);assert.match(html,/Fixture planned/);
- assert.match(html,/เกินเวลาพร้อมทำงาน/);assert.doesNotMatch(html,/Fixture queue/);
+ assert.match(html,/ล้น/);assert.doesNotMatch(html,/Fixture queue/);
 });
 
 test("historical or suspended manager row stays unknown on company holidays; reported history is preserved",()=>{
@@ -75,16 +77,16 @@ test("historical or suspended manager row stays unknown on company holidays; rep
 });
 
 test("weekly grid labels net capacity, not free time, and distinguishes explicit zero from unknown on both layouts",()=>{
- const {WorkWeeklyGrid}=load("components/work/WorkWeeklyGrid.tsx",{},true);
+ const {WorkWeeklyGrid}=ui("components/work/WorkWeeklyGrid.tsx");
  const React=require("react"),{renderToStaticMarkup}=require("react-dom/server");
  const cap={...source,schedule:source.schedule.map(s=>s.employee_id===other&&s.work_date===dates[1]?{...s,scheduled_minutes:0}:s.employee_id===other&&s.work_date===dates[2]?{...s,scheduled_minutes:null}:s)};
  const w=read(raw,cap);assert.equal(w.state,"ready");
  const row=w.rows.find(r=>r.employeeId===other);
  assert.equal(row.days[1].availableMinutes,0);assert.equal(row.days[2].availableMinutes,null);
- const html=renderToStaticMarkup(React.createElement(WorkWeeklyGrid,{rows:[row],visibleIds:[task]}));
+ const html=renderToStaticMarkup(React.createElement(WorkWeeklyGrid,{people:team({...w,rows:[row]}),weekStart:week,today:"2026-12-10"}));
  for(const layout of [html.match(/<table[\s\S]*?<\/table>/)[0],html.match(/<article[\s\S]*?<\/article>/)[0]]){
-  assert.match(layout,/แผน 2 ชม\. \/ พร้อมทำงาน 1 ชม\./);
-  assert.match(layout,/พร้อมทำงาน 0 ชม\./);assert.match(layout,/พร้อมทำงาน ไม่ทราบ/);
+  assert.match(layout,/แผน 2 ชม\. \/ พร้อม 1 ชม\./);
+  assert.match(layout,/พร้อม 0 ชม\./);assert.match(layout,/พร้อม ไม่ทราบ/);
   assert.doesNotMatch(layout,/ว่าง|ไม่ทราบ ชม\./u);
  }
 });

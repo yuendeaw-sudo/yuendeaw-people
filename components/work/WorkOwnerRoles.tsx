@@ -69,7 +69,7 @@ export function WorkOwnerProjectCreate({submit}:{submit:(name:string,requestId:s
  return <section aria-label="สร้างโปรเจกต์ Work" className="space-y-3 rounded-xl border border-sand p-4">
   <h2 className="text-lg font-semibold">สร้างโปรเจกต์ (Owner)</h2>
   <p className="text-sm text-muted">สร้างโปรเจกต์ใน People Work แล้วจึงกำหนดสมาชิกและ PM ไม่เปลี่ยนสิทธิ์พนักงานโดยอัตโนมัติ</p>
-  {result?.ok&&result.projectId?<a className="underline" href={"/work?project="+encodeURIComponent(result.projectId)}>เปิดโปรเจกต์ใหม่</a>:<form className="grid gap-3 sm:grid-cols-2" onSubmit={async e=>{
+  {result?.ok&&result.projectId?<a className="underline" href={"/work/settings?project="+encodeURIComponent(result.projectId)}>เปิดโปรเจกต์ใหม่</a>:<form className="grid gap-3 sm:grid-cols-2" onSubmit={async e=>{
    e.preventDefault();const clean=normalizeWorkProjectName(name);
    if(busy.current||!clean)return;
    busy.current=true;setPending(true);setResult(null);

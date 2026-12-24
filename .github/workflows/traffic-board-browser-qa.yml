@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'components/work/**'
+      - 'components/Modal.tsx'
+      - 'app/globals.css'
       - 'lib/work-*.ts'
       - 'lib/traffic-*.ts'
       - 'tests/fixtures/work-browser/**'
@@ -35,6 +37,7 @@ jobs:
           fixture="$RUNNER_TEMP/work-browser-app"
           mkdir -p "$fixture/app" "$fixture/components"
           cp -R components/work "$fixture/components/"
+          cp components/Modal.tsx "$fixture/components/"
           cp -R lib "$fixture/"
           cp package.json tsconfig.json tailwind.config.ts postcss.config.mjs "$fixture/"
           cp tests/fixtures/work-browser/page.tsx tests/fixtures/work-browser/layout.tsx "$fixture/app/"

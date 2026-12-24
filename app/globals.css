@@ -42,3 +42,18 @@ body {
     @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold;
   }
 }
+
+/* People Work effects (spec B8). Off when the user disables them or the device prefers reduced motion. */
+@keyframes work-confetti-fall {
+  0% { transform: translate3d(0, -40px, 0) rotate(0deg); opacity: 1; }
+  100% { transform: translate3d(var(--drift, 0px), 55vh, 0) rotate(540deg); opacity: 0; }
+}
+.work-confetti { animation: work-confetti-fall 900ms ease-out forwards; }
+@keyframes work-pop { 0% { transform: scale(0.4); opacity: 0; } 45% { transform: scale(1.25); opacity: 1; } 100% { transform: scale(1); opacity: 0; } }
+.work-pop { animation: work-pop 700ms ease-out forwards; }
+@keyframes work-undo { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.work-undo-bar { transform-origin: left; animation: work-undo 4s linear forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .work-confetti, .work-pop { animation: none; display: none; }
+  .work-undo-bar { animation: none; }
+}

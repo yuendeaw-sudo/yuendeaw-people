@@ -48,13 +48,13 @@ test("executor makes one validated RPC only and sanitizes failures",async()=>{
  const lost=await execute("employee","create",data,async()=>{calls++;throw Error("secret");});
  assert.equal(lost.ok,false);assert.match(lost.message,/ยังยืนยันผลไม่ได้/);assert.equal(calls,2);
 });
-test("rendered command form distinguishes employee and manager operations",()=>{
- const {WorkCommandForm}=load("components/work/WorkCommandForm.tsx",{"@/lib/work-commands":api});
- const React=require("react"),{renderToStaticMarkup}=require("react-dom/server");
- const render=mode=>renderToStaticMarkup(React.createElement(WorkCommandForm,{mode,projects:[{id,label:"Fixture project"}],tasks:[],submit:async()=>({ok:true})}));
- const own=render("employee"),manager=render("manager");
- assert.match(own,/จัดการงานของฉัน/);assert.doesNotMatch(own,/มอบหมายงาน/);assert.match(manager,/มอบหมายงาน/);
- assert.match(own,/Fixture project/);assert.match(own,/datetime-local/);assert.match(own,/required/);
+test("UI status buttons are derived from the same transitions",()=>{
+ const labels=load("lib/work-labels.ts",{"./work-commands":api});
+ for(const mode of ["employee","manager"])for(const s of ["backlog","ready","in_progress","review","revision","approved","done","blocked"]){
+  const a=labels.statusActions(mode,s);
+  for(const m of [a.primary,...a.secondary,a.block].filter(Boolean))assert.ok(api.nextWorkStatuses(mode,s).includes(m.status));
+ }
+ assert.equal(labels.statusActions("employee","review").primary,null);
 });
 
 test("next statuses mirror SQL and do not permit employee approval",()=>{

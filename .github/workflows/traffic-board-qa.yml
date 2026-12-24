@@ -6,6 +6,7 @@ on:
       - 'app/(app)/work/**'
       - 'lib/work-preview-gate.ts'
       - 'components/work/**'
+      - 'components/Modal.tsx'
       - 'lib/traffic-week.ts'
       - 'lib/traffic-workload.ts'
       - 'lib/work-read-model.ts'
@@ -60,7 +61,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Lint Traffic Board files
-        run: npx eslint 'app/(app)/traffic-board/page.tsx' 'app/(app)/work/page.tsx' lib/work-preview-gate.ts components/work/WeekNavigator.tsx components/work/WorkloadMatrix.tsx components/work/TrafficBoardView.tsx lib/traffic-week.ts lib/traffic-workload.ts lib/work-read-model.ts lib/work-capacity.ts components/work/WorkTaskOverview.tsx lib/work-commands.ts lib/work-session-command.ts lib/work-command-server.ts lib/work-project-snapshot.ts lib/work-project-read-server.ts components/work/WorkCommandForm.tsx lib/work-form-options.ts lib/work-workspace.ts components/work/WorkWeeklyGrid.tsx components/work/WorkProjectWorkspace.tsx lib/work-capacity-snapshot.ts lib/work-directory.ts lib/work-navigation.ts components/work/WorkWorkspaceNavigation.tsx lib/work-owner-roles.ts components/work/WorkOwnerRoles.tsx
+        run: npx eslint 'app/(app)/traffic-board/page.tsx' 'app/(app)/work/page.tsx' lib/work-preview-gate.ts components/work/WeekNavigator.tsx components/work/WorkloadMatrix.tsx components/work/TrafficBoardView.tsx lib/traffic-week.ts lib/traffic-workload.ts lib/work-read-model.ts lib/work-capacity.ts components/work/WorkTaskOverview.tsx lib/work-commands.ts lib/work-session-command.ts lib/work-command-server.ts lib/work-project-snapshot.ts lib/work-project-read-server.ts components/work/WorkSheets.tsx components/work/WorkBoard.tsx components/work/WorkTeam.tsx components/work/WorkEffects.tsx lib/work-labels.ts lib/work-board.ts 'app/(app)/work/settings/page.tsx' lib/work-form-options.ts lib/work-workspace.ts components/work/WorkWeeklyGrid.tsx components/work/WorkProjectWorkspace.tsx lib/work-capacity-snapshot.ts lib/work-directory.ts lib/work-navigation.ts components/work/WorkWorkspaceNavigation.tsx lib/work-owner-roles.ts components/work/WorkOwnerRoles.tsx
       - name: Traffic Board regression tests
         run: npm run test:traffic
       - name: Type check
@@ -212,7 +213,7 @@ jobs:
           console.log(JSON.stringify({nextPostcssInstalled:version,relativePath:require('node:path').relative(process.cwd(),resolved)}));
           NODE
           npm run test:traffic
-          npx eslint 'app/(app)/traffic-board/page.tsx' components/work/WeekNavigator.tsx components/work/WorkloadMatrix.tsx components/work/TrafficBoardView.tsx lib/traffic-week.ts lib/traffic-workload.ts lib/work-read-model.ts lib/work-capacity.ts components/work/WorkTaskOverview.tsx lib/work-commands.ts lib/work-session-command.ts lib/work-command-server.ts lib/work-project-snapshot.ts lib/work-project-read-server.ts components/work/WorkCommandForm.tsx lib/work-form-options.ts lib/work-workspace.ts components/work/WorkWeeklyGrid.tsx components/work/WorkProjectWorkspace.tsx lib/work-capacity-snapshot.ts lib/work-directory.ts lib/work-navigation.ts components/work/WorkWorkspaceNavigation.tsx lib/work-owner-roles.ts components/work/WorkOwnerRoles.tsx
+          npx eslint 'app/(app)/traffic-board/page.tsx' components/work/WeekNavigator.tsx components/work/WorkloadMatrix.tsx components/work/TrafficBoardView.tsx lib/traffic-week.ts lib/traffic-workload.ts lib/work-read-model.ts lib/work-capacity.ts components/work/WorkTaskOverview.tsx lib/work-commands.ts lib/work-session-command.ts lib/work-command-server.ts lib/work-project-snapshot.ts lib/work-project-read-server.ts components/work/WorkSheets.tsx components/work/WorkBoard.tsx components/work/WorkTeam.tsx components/work/WorkEffects.tsx lib/work-labels.ts lib/work-board.ts 'app/(app)/work/settings/page.tsx' lib/work-form-options.ts lib/work-workspace.ts components/work/WorkWeeklyGrid.tsx components/work/WorkProjectWorkspace.tsx lib/work-capacity-snapshot.ts lib/work-directory.ts lib/work-navigation.ts components/work/WorkWorkspaceNavigation.tsx lib/work-owner-roles.ts components/work/WorkOwnerRoles.tsx
           npx tsc --noEmit
           node --test tests/people-work/retry-candidate-build.test.cjs
           node tests/people-work/retry-candidate-build.cjs
@@ -338,9 +339,11 @@ jobs:
           cd "$root"
           # Copy the gated Work route source and isolated harness, never .env or the People shell.
           app="$fixture/next-app"
-          mkdir -p "$app/app/api/work-qa" "$app/app/work" "$app/components"
+          mkdir -p "$app/app/api/work-qa" "$app/app/work/settings" "$app/components"
           cp -R components/work "$app/components/"
+          cp components/Modal.tsx "$app/components/"
           cp 'app/(app)/work/page.tsx' "$app/app/work/page.tsx"
+          cp 'app/(app)/work/settings/page.tsx' "$app/app/work/settings/page.tsx"
           cp tests/fixtures/work-browser/layout.tsx "$app/app/"
           cp app/globals.css "$app/app/"
           cp tailwind.config.ts postcss.config.mjs "$app/"

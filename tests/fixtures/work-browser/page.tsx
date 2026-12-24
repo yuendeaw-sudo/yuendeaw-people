@@ -4,6 +4,7 @@ import {WorkWorkspaceNavigation} from "@/components/work/WorkWorkspaceNavigation
 import {decodeProjectSnapshot} from "@/lib/work-project-snapshot";
 import {buildWorkWorkspace,type WorkWorkspace} from "@/lib/work-workspace";
 import {resolveWorkNavigation,type WorkNavigationState} from "@/lib/work-navigation";
+import {resolveView} from "@/lib/work-board";
 import type {WorkDirectory,WorkProjectChoice} from "@/lib/work-directory";
 import {buildWorkRpc,nextWorkStatuses,type WorkOperation,type WorkCommandResult} from "@/lib/work-commands";
 
@@ -97,5 +98,5 @@ export default function FixturePage(){
   const fresh:WorkDirectory={state:"ready",actorId:actor,projects:[{id:project,name:"Fixture only project",mode}]};
   return {directory:fresh,navigation:resolveWorkNavigation(fresh,project,week,new Date(now)),initial:getWorkspace()};
  }
- return <main className="mx-auto max-w-6xl p-4" data-fixture-ready="true"><p>Browser QA fixture — synthetic only</p><WorkWorkspaceNavigation directory={directory} navigation={nav} initial={getWorkspace()} submit={submit} reload={reload}/></main>;
+ return <main className="mx-auto max-w-6xl p-4" data-fixture-ready="true"><p>Browser QA fixture — synthetic only</p><WorkWorkspaceNavigation directory={directory} navigation={nav} initial={getWorkspace()} view={resolveView(mode,params.get("view")??undefined)} submit={submit} reload={reload}/></main>;
 }

@@ -13,7 +13,7 @@ export function resolveWorkNavigation(directory:WorkDirectory,project:unknown,we
  if(!key)return {state:"invalid"};
  return {state:"ready",actorId:directory.actorId,project:selected,week:key,previous:bounded(shift(date,-7)),next:bounded(shift(date,7)),today:bounded(mondayOf(now))};
 }
-export function workNavigationHref(project:string,week:string):string{return "?project="+encodeURIComponent(project)+"&week="+encodeURIComponent(week);}
+export function workNavigationHref(project:string,week:string,view?:string):string{return "?project="+encodeURIComponent(project)+"&week="+encodeURIComponent(week)+(view?"&view="+encodeURIComponent(view):"");}
 export function acceptWorkNavigationWorkspace(nav:WorkNavigation,workspace:WorkWorkspace):WorkWorkspace{
  if(nav.state!=="ready"||workspace.state!=="ready"||workspace.actorId!==nav.actorId||workspace.projectId!==nav.project.id||workspace.weekStart!==nav.week||workspace.model.mode!==nav.project.mode)return {state:"unavailable"};
  return workspace;
@@ -63,7 +63,7 @@ export async function withWorkShellLink(
   try{
     const directory=await loadDirectory();
     if(directory.state!=="ready"||directory.actorId!==employeeId)return groups;
-    const item:NavItem={key:"work",label:"People Work",href:"/work",icon:"ClipboardList"};
+    const item:NavItem={key:"work",label:"งาน",href:"/work",icon:"ClipboardList"};
     if(!groups.some(g=>g.section==="ของฉัน"))return groups;
     return groups.map(g=>g.section==="ของฉัน"?{...g,items:[...g.items,item]}:g);
   }catch{return groups;}

@@ -102,15 +102,21 @@ async function run({actors,cookies,projectA,projectB,week,sql,uuid}){
     const main=page.getByRole("main");
     await main.waitFor();
     if(heading){
-     await main.getByRole("heading",{name:heading,exact:true,level:1}).waitFor();
-     await main.getByRole("heading",{name:"ตารางงานรายสัปดาห์"}).waitFor();
+     await main.getByRole("heading",{name:"งาน",exact:true,level:1}).waitFor();
+     if(heading==="pm"){
+      await main.getByRole("tablist",{name:"มุมมอง"}).waitFor();
+      await main.locator("#work-team-heading").waitFor({state:"attached"});
+     }else{
+      assert.equal(await main.getByRole("tablist",{name:"มุมมอง"}).count(),0,"employee must not get team/queue tabs");
+      assert.equal(await main.locator("#work-team-heading").count(),0);
+     }
      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"shell viewport overflow");
     }else{
-     await main.getByRole("alert").filter({hasText:"ไม่สามารถยืนยันสิทธิ์ของโปรเจกต์ได้"}).waitFor();
-     assert.equal(await main.getByRole("button",{name:"สร้างงาน",exact:true}).count(),0);
+     await main.locator("[role=alert],[role=status]").filter({hasText:/เปิดโปรเจกต์นี้ไม่ได้ อาจไม่มีสิทธิ์แล้ว|โหลดรายการโปรเจกต์ไม่สำเร็จ/}).first().waitFor();
+     assert.equal(await main.locator("button",{hasText:"+ งานใหม่"}).count(),0);
     }
     const sidebar=await menu(page,width);
-    const link=sidebar.getByRole("link",{name:"People Work",exact:true});
+    const link=sidebar.getByRole("link",{name:"งาน",exact:true});
     if(hasLink){
      await link.waitFor({state:"visible"});
      assert.equal(await link.getAttribute("href"),"/work");
@@ -120,8 +126,8 @@ async function run({actors,cookies,projectA,projectB,week,sql,uuid}){
   };
   for(const width of [1280,390]){
    for(const [actor,project,heading,link] of [
-    [pm,projectA,"PM Traffic Board",true],[member,projectA,"งานของฉัน",true],
-    [owner,projectB,"PM Traffic Board",true],[disabled,projectA,null,false],
+    [pm,projectA,"pm",true],[member,projectA,"employee",true],
+    [owner,projectB,"pm",true],[disabled,projectA,null,false],
     [outsider,projectA,null,true]
    ]){
     stage("actual shell "+actor.label+" "+width);
@@ -132,7 +138,7 @@ async function run({actors,cookies,projectA,projectB,week,sql,uuid}){
   // getAccessContext now denies the entire People shell before rendering.
   for(const width of [1280,390]){
    for(const [actor,project,heading] of [
-    [pm,projectA,"PM Traffic Board"],[member,projectA,"งานของฉัน"],[owner,projectB,"PM Traffic Board"]
+    [pm,projectA,"pm"],[member,projectA,"employee"],[owner,projectB,"pm"]
    ]){
     stage("same-session People suspension in actual shell "+actor.label+" "+width);
     const cookie=cookies.get(actor);
@@ -145,8 +151,8 @@ async function run({actors,cookies,projectA,projectB,week,sql,uuid}){
       await page.getByRole("heading",{name:"Fixture login boundary",exact:true}).waitFor();
       assert.equal(await page.getByRole("main").count(),0,"protected shell rendered");
       assert.equal(await page.locator("aside").count(),0,"protected sidebar rendered");
-      assert.equal(await page.getByRole("link",{name:"People Work",exact:true}).count(),0);
-      assert.equal(await page.getByRole("button",{name:"สร้างงาน",exact:true}).count(),0);
+      assert.equal(await page.getByRole("link",{name:"งาน",exact:true}).count(),0);
+      assert.equal(await page.locator("button",{hasText:"+ งานใหม่"}).count(),0);
       assert.deepEqual(view.errors,[]);
      }finally{await view.context.close();}
     }finally{sql("update public.app_users set is_active=true where id="+uuid(actor.id)+";");}
@@ -161,9 +167,9 @@ async function run({actors,cookies,projectA,projectB,week,sql,uuid}){
    const view=await open(outsider,1280);
    try{
     const main=view.page.getByRole("main");
-    await main.getByRole("status").filter({hasText:"ยังไม่มีโปรเจกต์ในขอบเขตสิทธิ์ของคุณ"}).waitFor();
-    assert.equal(await main.getByRole("button",{name:"สร้างงาน",exact:true}).count(),0);
-    await (await menu(view.page,1280)).getByRole("link",{name:"People Work",exact:true}).waitFor();
+    await main.getByRole("status").filter({hasText:"ยังไม่มีโปรเจกต์ที่คุณอยู่ ขอให้หัวหน้าเพิ่มชื่อคุณเข้าโปรเจกต์"}).waitFor();
+    assert.equal(await main.locator("button",{hasText:"+ งานใหม่"}).count(),0);
+    await (await menu(view.page,1280)).getByRole("link",{name:"งาน",exact:true}).waitFor();
     assert.deepEqual(view.errors,[]);
    }finally{await view.context.close();}
   }finally{sql("insert into public.work_project_members values ("+uuid(projectB)+","+uuid(outsider.employee)+",'member');");}
