@@ -50,7 +50,7 @@ module.exports = async function hrRouteAuthority({cfg,api,admin,owner,member,out
       fs.mkdirSync(path.dirname(dest),{recursive:true});
       fs.copyFileSync(path.join(root,rel),dest);
     };
-    for(const rel of ["package.json","tsconfig.json","lib/auth.ts","lib/office-policy.ts","lib/permissions.ts","lib/supabase/server.ts","lib/supabase/admin.ts","app/api/profile/route.ts","app/api/employee/status/route.ts"])copy(rel);
+    for(const rel of ["package.json","tsconfig.json","lib/auth.ts","lib/office-policy.ts","lib/permissions.ts","lib/supabase/server.ts","lib/supabase/admin.ts","lib/utils.ts","app/api/profile/route.ts","app/api/employee/status/route.ts"])copy(rel);
     fs.symlinkSync(path.join(root,"node_modules"),path.join(app,"node_modules"),"dir");
     const env=Object.fromEntries(["PATH","HOME","TMPDIR","LANG"].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
     const child=spawn(process.execPath,[require.resolve("next/dist/bin/next"),"dev","--hostname","127.0.0.1","--port","4176"],{

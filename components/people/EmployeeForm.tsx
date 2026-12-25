@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Card } from "@/components/ui";
 import { Icon } from "@/components/Icon";
-import { formatTHB, formatThaiDate, toCE } from "@/lib/utils";
+import { formatTHB, formatThaiDate, toCE, todayBangkok } from "@/lib/utils";
 import { WORK_MODES } from "@/lib/phase2-labels";
 
 type Opt = { id: string; name: string };
@@ -214,7 +214,7 @@ export function EmployeeForm({
         employee_id: empId,
         comp_type: comp.comp_type,
         amount: Number(comp.amount),
-        effective_date: toCE(comp.effective_date) || new Date().toISOString().slice(0, 10),
+        effective_date: toCE(comp.effective_date) || todayBangkok(),
       });
       if (error) return fail(error.message);
     }

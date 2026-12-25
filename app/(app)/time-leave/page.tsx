@@ -4,7 +4,7 @@ import { can } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader, Card, Badge, statusBadge, EmptyState } from "@/components/ui";
 import { Icon } from "@/components/Icon";
-import { formatThaiDate } from "@/lib/utils";
+import { formatThaiDate, todayBangkok } from "@/lib/utils";
 import { LeaveRequestForm } from "@/components/leave/LeaveRequestForm";
 import { SpecialLeaveForm } from "@/components/leave/SpecialLeaveForm";
 import { ConfirmLeaveRow } from "@/components/leave/ConfirmLeaveRow";
@@ -13,7 +13,7 @@ import { LeaveBalances } from "@/components/leave/LeaveBalances";
 import { WorkArrangement } from "@/components/leave/WorkArrangement";
 import { OvertimeCard } from "@/components/leave/OvertimeCard";
 import { TeamOTOverview } from "@/components/leave/TeamOTOverview";
-import { bangkokToday, addDays, UPCOMING_LEAVE_WINDOW_DAYS, NON_ABSENCE_LEAVE_KEYS } from "@/lib/team-overview";
+import { addDays, UPCOMING_LEAVE_WINDOW_DAYS, NON_ABSENCE_LEAVE_KEYS } from "@/lib/team-overview";
 import { CompDayOffCard } from "@/components/leave/CompDayOffCard";
 import { CompDayOffGrant } from "@/components/leave/CompDayOffGrant";
 import { LeavePolicyGuide } from "@/components/leave/LeavePolicyGuide";
@@ -83,7 +83,7 @@ export default async function TimeLeavePage() {
   async function loadTeamLeaves() {
     if (!ctx.isOwner) return { teamLeaves: [] as any[], onLeaveToday: [] as any[] };
     // DATA-07: กรองด้วยวันที่ (เวลาไทย) แทนการจำกัด 60 แถว ซึ่งเดิมนับ WFH/ออกกองก่อนกรองทิ้งด้วย
-    const today = bangkokToday();
+    const today = todayBangkok();
     const { data } = await supabase
       .from("leave_requests")
       .select(
@@ -121,7 +121,7 @@ export default async function TimeLeavePage() {
   // OWNER VIEW — หน้าบริหารคน: อนุมัติ + ภาพรวมทีม + ให้สิทธิ์ (ไม่มีวันลา/OT ส่วนตัว)
   // ===========================================================================
   if (ctx.isOwner) {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayBangkok();
     return (
       <div className="space-y-6">
         <PageHeader

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Icon } from "@/components/Icon";
+import { todayBangkok } from "@/lib/utils";
 
 // เลื่อนวันที่ไปอีก n รอบ (รายเดือน +n เดือน, รายปี +n ปี)
 function addPeriods(ymd: string, cycle: string, n: number): string {
@@ -31,7 +32,7 @@ export function RenewControls({
 
   async function renew() {
     setBusy("renew");
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayBangkok();
     // เลื่อนไปข้างหน้าจนกว่าจะเป็นวันในอนาคต (เผื่อค้างหลายรอบ)
     let n = 1;
     let next = addPeriods(renewalDate, cycle, n);

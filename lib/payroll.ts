@@ -2,6 +2,7 @@
 // Reads sensitive comp data — callers must already be gated by sensitive_view/finance.
 
 import { stipendDays, stipendAmount, DEFAULT_STIPEND } from "@/lib/intern";
+import { todayBangkok } from "@/lib/utils";
 
 // ประกันสังคม ม.33: 5% ของฐานค่าจ้าง ฐานต่ำสุด 1,650 เพดาน 17,500/เดือน
 export const SSO_RATE = 0.05;
@@ -47,7 +48,7 @@ export async function computePayroll(supabase: any, year: number, month: number,
   const lastDay = new Date(year, month, 0).getDate();
   const start = `${year}-${mm}-01`;
   const end = `${year}-${mm}-${String(lastDay).padStart(2, "0")}`;
-  const todayYmd = new Date().toISOString().slice(0, 10);
+  const todayYmd = todayBangkok();
 
   const [{ data: emps }, { data: comp }, { data: bonus }, { data: welfare }, { data: internLogs }, { data: ot }] = await Promise.all([
     supabase
