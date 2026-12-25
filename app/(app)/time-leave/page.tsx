@@ -168,7 +168,7 @@ export default async function TimeLeavePage() {
         </p>
 
         {/* ภาพรวม OT ของทีม */}
-        <TeamOTOverview />
+        <TeamOTOverview viewer={{ isOwner: ctx.isOwner, employeeId: ctx.employeeId }} />
 
         {/* การลารออนุมัติ */}
         <Card>
@@ -260,7 +260,7 @@ export default async function TimeLeavePage() {
       {ctx.employeeId && <CompDayOffCard employeeId={ctx.employeeId} />}
 
       {/* ภาพรวม OT ของทีม (ผู้อนุมัติเห็น) */}
-      {(ctx.isOwner || can(ctx, "time_leave", "approve")) && <TeamOTOverview />}
+      {(ctx.isOwner || can(ctx, "time_leave", "approve")) && <TeamOTOverview viewer={{ isOwner: ctx.isOwner, employeeId: ctx.employeeId }} />}
 
       {/* approvals */}
       {canApprove && (

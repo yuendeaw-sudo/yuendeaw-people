@@ -1,9 +1,10 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { Card, Badge } from "@/components/ui";
 import { OTApprovalRow } from "@/components/leave/OTApprovalRow";
+import { visiblePendingOT, type OTDecider } from "@/lib/ot-approval";
 
 // คิวอนุมัติ OT — เห็นโดยเจ้าของ/ผู้มีสิทธิ์อนุมัติลา
-export async function OTApprovals() {
+export async function OTApprovals({ viewer }: { viewer: OTDecider }) {
   const admin = createAdminClient();
   const { data } = await admin
     .from("ot_requests")
@@ -11,7 +12,7 @@ export async function OTApprovals() {
     .eq("status", "pending")
     .order("created_at", { ascending: true });
 
-  const pending = (data ?? []).filter((r: any) => r.employees);
+  const pending = visiblePendingOT(viewer, (data ?? []).filter((r: any) => r.employees)); // DATA-17
   if (pending.length === 0) return null; // ไม่มีคิว → ไม่ต้องโชว์
 
   return (

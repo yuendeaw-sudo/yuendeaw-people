@@ -4,9 +4,10 @@ import { Icon } from "@/components/Icon";
 import { formatThaiDate, formatTHB } from "@/lib/utils";
 import { OT_TYPE_LABEL } from "@/lib/ot";
 import { OTApprovalRow } from "@/components/leave/OTApprovalRow";
+import { visiblePendingOT, type OTDecider } from "@/lib/ot-approval";
 
 // ภาพรวม OT ของทีม — รออนุมัติ (กดอนุมัติได้) + ยอดเดือนนี้ + ประวัติล่าสุด
-export async function TeamOTOverview() {
+export async function TeamOTOverview({ viewer }: { viewer: OTDecider }) {
   const admin = createAdminClient();
   const { data } = await admin
     .from("ot_requests")
@@ -17,7 +18,8 @@ export async function TeamOTOverview() {
     .limit(60);
 
   const all = (data ?? []).filter((r: any) => r.employees);
-  const pending = all.filter((r: any) => r.status === "pending");
+  // DATA-17: ไม่แสดงคำขอของตัวเองในรายการรออนุมัติ (ยอดเดือนนี้และประวัติยังนับทุกคน)
+  const pending = visiblePendingOT(viewer, all.filter((r: any) => r.status === "pending"));
   const month = new Date().toISOString().slice(0, 7);
   const approvedMonth = all.filter((r: any) => r.status === "approved" && (r.work_date || "").startsWith(month));
   const monthTotal = approvedMonth.reduce((s: number, r: any) => s + Number(r.amount || 0), 0);

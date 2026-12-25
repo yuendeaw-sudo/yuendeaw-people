@@ -3,6 +3,7 @@ import { can } from "@/lib/permissions";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { OT_TYPE_LABEL, otRate } from "@/lib/ot";
 import { formatThaiDate } from "@/lib/utils";
+import { mayDecideOT, OWNER_MAY_DECIDE_OWN_OT, SELF_OT_MESSAGE } from "@/lib/ot-approval";
 
 export const runtime = "nodejs";
 
@@ -20,7 +21,19 @@ export async function POST(req: Request) {
     return new Response("ข้อมูลไม่ถูกต้อง", { status: 400 });
 
   const admin = createAdminClient();
-  const { data: row, error } = await admin
+  const viewer = { isOwner: ctx.isOwner, employeeId: ctx.employeeId };
+
+  // DATA-17: ห้ามตัดสิน OT ของตัวเอง (owner ตามค่า OWNER_MAY_DECIDE_OWN_OT ใน lib/ot-approval.ts)
+  const { data: target, error: readError } = await admin
+    .from("ot_requests")
+    .select("employee_id")
+    .eq("id", id)
+    .maybeSingle();
+  if (readError) return new Response(readError.message, { status: 500 });
+  if (!target) return new Response("ไม่พบคำขอ หรือถูกตัดสินไปแล้ว", { status: 404 });
+  if (!mayDecideOT(viewer, target)) return new Response(SELF_OT_MESSAGE, { status: 403 });
+
+  let update = admin
     .from("ot_requests")
     .update({
       status,
@@ -29,9 +42,10 @@ export async function POST(req: Request) {
       reviewer_comment: body.comment ? String(body.comment).trim() : null,
     })
     .eq("id", id)
-    .eq("status", "pending") // กันกดซ้ำ
-    .select("employee_id, ot_type, work_date, amount")
-    .maybeSingle();
+    .eq("status", "pending"); // กันกดซ้ำ
+  // กันซ้ำในคำสั่งเขียนเดียวกัน: แถวของผู้อนุมัติเองจะไม่ถูกแก้ แม้ข้อมูลเปลี่ยนระหว่างทาง
+  if (ctx.employeeId && !(ctx.isOwner && OWNER_MAY_DECIDE_OWN_OT)) update = update.neq("employee_id", ctx.employeeId);
+  const { data: row, error } = await update.select("employee_id, ot_type, work_date, amount").maybeSingle();
   if (error) return new Response(error.message, { status: 500 });
   if (!row) return new Response("ไม่พบคำขอ หรือถูกตัดสินไปแล้ว", { status: 404 });
 
