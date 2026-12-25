@@ -45,7 +45,7 @@ Production Assistant, HR assistant, or any other department-specific agent.
 - No Discord route or Discord credentials are copied.
 
 ## Required database migration — NOT yet applied
-File: `supabase/migrations/0022_ai_line_webhook_dedupe.sql`.
+File: `supabase/migrations/0032_ai_line_webhook_dedupe.sql`.
 - Add small `public.ai_line_webhook_events` table with primary-key dedupe.
 - Enable RLS and revoke ordinary user access. Only `service_role` can read/write.
 - Apply to **People OS Supabase only**, not ai-workspace, STANd or Communeed.
