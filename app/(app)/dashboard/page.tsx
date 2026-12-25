@@ -9,6 +9,8 @@ import { LeaveBalances } from "@/components/leave/LeaveBalances";
 import { LeavePolicyGuide } from "@/components/leave/LeavePolicyGuide";
 import { InternDailyLog } from "@/components/intern/InternDailyLog";
 import { TeamTodayStatus } from "@/components/leave/TeamTodayStatus";
+import { PeopleTotalNote } from "@/components/PeopleTotalNote";
+import { countPeopleGroups, type PeopleGroupInput } from "@/lib/people-groups";
 import { stipendDays, stipendAmount, evalDueFromStart, DEFAULT_STIPEND } from "@/lib/intern";
 
 export default async function DashboardPage() {
@@ -53,35 +55,14 @@ export default async function DashboardPage() {
   }
 
   async function loadHR() {
-    const counts = { active: 0, intern: 0, probation: 0, freelance: 0 };
+    const counts = countPeopleGroups([]);
     if (!isHR) return { counts, newApps: 0 };
-    // employment-type cards count by type; ทดลองงาน counts by status
-    const { data: ets } = await supabase
-      .from("employment_types")
-      .select("id, key")
-      .in("key", ["full_time", "intern", "freelance"]);
-    const idByKey: Record<string, string> = {};
-    for (const t of ets ?? []) idByKey[t.key] = t.id;
-    const countByType = async (key: string) => {
-      if (!idByKey[key]) return 0;
-      const { count } = await supabase
-        .from("employees")
-        .select("*", { count: "exact", head: true })
-        .eq("employment_type_id", idByKey[key]);
-      return count ?? 0;
-    };
-    const [ft, it, fl, pb, na] = await Promise.all([
-      countByType("full_time"),
-      countByType("intern"),
-      countByType("freelance"),
-      supabase.from("employees").select("*", { count: "exact", head: true }).eq("status", "probation"),
+    // ใช้นิยามกลุ่มเดียวกับ /people (lib/people-groups) ผลรวมการ์ดจึงเท่ากับจำนวนคนทำงานอยู่
+    const [{ data: people }, na] = await Promise.all([
+      supabase.from("employees").select("status, employment_types(key)"),
       supabase.from("applications").select("*", { count: "exact", head: true }).eq("stage", "new"),
     ]);
-    counts.active = ft;
-    counts.intern = it;
-    counts.freelance = fl;
-    counts.probation = pb.count ?? 0;
-    return { counts, newApps: na.count ?? 0 };
+    return { counts: countPeopleGroups((people ?? []) as PeopleGroupInput[]), newApps: na.count ?? 0 };
   }
 
   async function loadLeave() {
@@ -156,11 +137,12 @@ export default async function DashboardPage() {
         <section>
           <h2 className="text-sm font-semibold text-muted mb-3">ภาพรวมทีม</h2>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <StatCard label="พนักงานประจำ" value={counts.active} icon="Users" tone="brand" />
+            <StatCard label="พนักงานประจำ" value={counts.full_time} icon="Users" tone="brand" />
             <StatCard label="เด็กฝึกงาน" value={counts.intern} icon="GraduationCap" tone="grape" />
             <StatCard label="ทดลองงาน" value={counts.probation} icon="Clock" tone="amber" />
             <StatCard label="ฟรีแลนซ์" value={counts.freelance} icon="Briefcase" tone="sand" />
           </div>
+          <PeopleTotalNote counts={counts} />
           <div className="grid sm:grid-cols-2 gap-3 mt-3">
             <Link href="/time-leave">
               <div className="card p-4 hover:shadow-pop transition flex items-center justify-between">

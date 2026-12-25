@@ -6,14 +6,9 @@ import { createClient } from "@/lib/supabase/server";
 import { PageHeader, Avatar, Badge, statusBadge, EmptyState } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { tenureLabel } from "@/lib/utils";
+import { PEOPLE_GROUPS, OTHER_GROUP, isAlumni, peopleGroupOf } from "@/lib/people-groups";
 
-// แสดงเป็น section ตามรูปแบบการจ้างงาน: ประจำ → ฝึกงาน → ฟรีแลนซ์ → อื่น ๆ
-const SECTIONS: { key: string; label: string; icon: string }[] = [
-  { key: "full_time", label: "พนักงานประจำ", icon: "Users" },
-  { key: "intern", label: "เด็กฝึกงาน", icon: "GraduationCap" },
-  { key: "freelance", label: "ฟรีแลนซ์", icon: "Briefcase" },
-];
-const KNOWN = SECTIONS.map((s) => s.key);
+// แสดงเป็น section ตามกลุ่มกลาง (lib/people-groups): ประจำ → ทดลองงาน → ฝึกงาน → ฟรีแลนซ์ → อื่น ๆ
 
 // อยู่กับเรานานสุดขึ้นก่อน (start_date เก่าสุดก่อน), คนไม่มีวันเริ่มไว้ท้าย
 function byTenure(a: any, b: any) {
@@ -38,17 +33,12 @@ export default async function PeoplePage() {
     .order("created_at", { ascending: false });
 
   const list = employees ?? [];
-  const isAlumni = (e: any) => e.status === "alumni" || e.status === "inactive";
   const active = list.filter((e) => !isAlumni(e));
   const alumni = list.filter(isAlumni).sort(byTenure);
-  const groupOf = (e: any) => {
-    const k = e.employment_types?.key;
-    return KNOWN.includes(k) ? k : "other";
-  };
 
   const sections = [
-    ...SECTIONS.map((s) => ({ ...s, people: active.filter((e) => groupOf(e) === s.key).sort(byTenure) })),
-    { key: "other", label: "อื่น ๆ", icon: "User", people: active.filter((e) => groupOf(e) === "other").sort(byTenure) },
+    ...PEOPLE_GROUPS.map((s) => ({ ...s, people: active.filter((e) => peopleGroupOf(e) === s.key).sort(byTenure) })),
+    { ...OTHER_GROUP, people: active.filter((e) => peopleGroupOf(e) === "other").sort(byTenure) },
     { key: "alumni", label: "ศิษย์เก่า / ออกแล้ว", icon: "Archive", people: alumni },
   ].filter((s) => s.people.length > 0);
 

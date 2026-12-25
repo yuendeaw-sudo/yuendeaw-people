@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Icon } from "@/components/Icon";
+import { Modal, ModalTitle } from "@/components/Modal";
 
 type Prompt = { id: string; title: string; category: string | null; body: string };
 
@@ -75,12 +76,11 @@ export function PromptLibrary({
       )}
 
       {open && (
-        <div className="fixed inset-0 z-50 grid place-items-center p-4">
-          <div className="absolute inset-0 bg-ink/40" onClick={() => setOpen(false)} />
+        <Modal onClose={() => setOpen(false)}>
           <form onSubmit={save} className="relative card p-6 w-full max-w-md space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-lg">เพิ่ม Prompt</h3>
-              <button type="button" onClick={() => setOpen(false)} className="text-muted hover:text-ink">
+              <ModalTitle>เพิ่ม Prompt</ModalTitle>
+              <button type="button" onClick={() => setOpen(false)} aria-label="ปิด" className="text-muted hover:text-ink">
                 <Icon name="X" className="size-5" />
               </button>
             </div>
@@ -100,7 +100,7 @@ export function PromptLibrary({
               {busy ? "กำลังบันทึก…" : "บันทึก"}
             </button>
           </form>
-        </div>
+        </Modal>
       )}
     </div>
   );

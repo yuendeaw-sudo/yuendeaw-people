@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import { useDialogBehavior } from "@/components/Modal";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -80,7 +81,7 @@ export function AppShell({
             <div className="truncate text-sm font-semibold">{user.name}</div>
             <div className="truncate text-[11px] text-muted">{user.roleLabel}</div>
           </div>
-          <button onClick={signOut} title="ออกจากระบบ" className="text-muted hover:text-rose p-1.5">
+          <button onClick={signOut} title="ออกจากระบบ" aria-label="ออกจากระบบ" className="text-muted hover:text-rose p-1.5">
             <Icon name="LogOut" className="size-[18px]" />
           </button>
         </div>
@@ -96,17 +97,12 @@ export function AppShell({
       </aside>
 
       {/* Mobile drawer */}
-      {open && (
-        <div className="fixed inset-0 z-40 lg:hidden">
-          <div className="absolute inset-0 bg-ink/30" onClick={() => setOpen(false)} />
-          <aside className="absolute left-0 top-0 h-full w-72 bg-surface shadow-pop">{SidebarInner}</aside>
-        </div>
-      )}
+      {open && <MobileDrawer onClose={() => setOpen(false)}>{SidebarInner}</MobileDrawer>}
 
       <div className="flex-1 min-w-0">
         {/* Mobile topbar */}
         <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between h-14 px-4 bg-surface/90 backdrop-blur border-b border-sand/70">
-          <button onClick={() => setOpen(true)} className="p-2 -ml-2">
+          <button onClick={() => setOpen(true)} aria-label="เปิดเมนู" aria-expanded={open} className="p-2 -ml-2">
             <Icon name="Menu" className="size-5" />
           </button>
           <span className="font-extrabold">People OS</span>
@@ -123,6 +119,18 @@ export function AppShell({
 
         <main className="p-4 sm:p-6 lg:px-8 lg:pb-8 lg:pt-2 max-w-6xl mx-auto w-full">{children}</main>
       </div>
+    </div>
+  );
+}
+
+// เมนูมือถือ: Esc ปิด, focus อยู่ในเมนูขณะเปิด และกลับไปปุ่มเมนูเมื่อปิด
+function MobileDrawer({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useDialogBehavior(ref, onClose);
+  return (
+    <div ref={ref} role="dialog" aria-modal="true" aria-label="เมนู" tabIndex={-1} className="fixed inset-0 z-40 lg:hidden outline-none">
+      <div className="absolute inset-0 bg-ink/30" aria-hidden="true" onClick={onClose} />
+      <aside className="absolute left-0 top-0 h-full w-72 bg-surface shadow-pop">{children}</aside>
     </div>
   );
 }

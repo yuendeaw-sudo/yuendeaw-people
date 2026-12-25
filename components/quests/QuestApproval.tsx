@@ -11,6 +11,7 @@ import {
   questType, QUEST_STATUS, rewardKind, REWARD_KINDS, TIERS, COMPLETION,
   computeBase, performancePoints, suggestTier,
 } from "@/lib/quests";
+import { Modal, ModalTitle } from "@/components/Modal";
 
 export function QuestApproval({ q, badges = [] }: { q: any; badges?: { name: string; tier: string }[] }) {
   const router = useRouter();
@@ -156,10 +157,9 @@ export function QuestApproval({ q, badges = [] }: { q: any; badges?: { name: str
 
       {/* APPROVE modal */}
       {mode === "approve" && (
-        <div className="fixed inset-0 z-50 grid place-items-center p-4 overflow-y-auto">
-          <div className="absolute inset-0 bg-ink/40" onClick={() => setMode(null)} />
+        <Modal onClose={() => setMode(null)}>
           <div className="relative card p-6 w-full max-w-lg my-8 space-y-4">
-            <h3 className="font-bold text-lg">ตรวจ & ให้น้ำหนักภารกิจ</h3>
+            <ModalTitle>ตรวจ & ให้น้ำหนักภารกิจ</ModalTitle>
             <div className="space-y-2.5">
               <div><div className="label">ความยาก</div><Pick n={4} val={diff} set={setDiff} labels={["ง่าย", "กลาง", "ยาก", "ยากมาก"]} /></div>
               <div><div className="label">ผลต่อธุรกิจ</div><Pick n={4} val={impact} set={setImpact} labels={["ต่ำ", "กลาง", "สูง", "สูงมาก"]} /></div>
@@ -187,15 +187,14 @@ export function QuestApproval({ q, badges = [] }: { q: any; badges?: { name: str
               <button onClick={() => setMode(null)} className="btn-ghost">ยกเลิก</button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* COMPLETE modal */}
       {mode === "complete" && (
-        <div className="fixed inset-0 z-50 grid place-items-center p-4 overflow-y-auto">
-          <div className="absolute inset-0 bg-ink/40" onClick={() => setMode(null)} />
+        <Modal onClose={() => setMode(null)}>
           <div className="relative card p-6 w-full max-w-md my-8 space-y-4">
-            <h3 className="font-bold text-lg">ปิดภารกิจ & ให้รางวัล 🏆</h3>
+            <ModalTitle>ปิดภารกิจ & ให้รางวัล 🏆</ModalTitle>
             <div>
               <div className="label">ระดับความสำเร็จ</div>
               <div className="space-y-1.5">
@@ -225,7 +224,7 @@ export function QuestApproval({ q, badges = [] }: { q: any; badges?: { name: str
               <button onClick={() => setMode(null)} className="btn-ghost">ยกเลิก</button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

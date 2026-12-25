@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/Icon";
 import { HR_SCORE_FIELDS, HR_RECOMMENDATION, DEFAULT_TAGS } from "@/lib/applications";
+import { Modal, ModalTitle } from "@/components/Modal";
 
 type Opt = { id: string; name: string };
 
@@ -215,12 +216,11 @@ function InterviewModal({ app, employees, onClose, onDone }: { app: any; employe
   }
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center p-4 overflow-y-auto">
-      <div className="absolute inset-0 bg-ink/40" onClick={onClose} />
+    <Modal onClose={onClose}>
       <div className="relative card p-6 w-full max-w-md my-8">
         <div className="flex items-center justify-between mb-4">
-          <h3 className="font-bold text-lg">นัดสัมภาษณ์</h3>
-          <button onClick={onClose} className="text-muted hover:text-ink"><Icon name="X" className="size-5" /></button>
+          <ModalTitle>นัดสัมภาษณ์</ModalTitle>
+          <button onClick={onClose} aria-label="ปิด" className="text-muted hover:text-ink"><Icon name="X" className="size-5" /></button>
         </div>
         {result ? (
           <div className="space-y-3 text-center">
@@ -269,7 +269,7 @@ function InterviewModal({ app, employees, onClose, onDone }: { app: any; employe
           </div>
         )}
       </div>
-    </div>
+    </Modal>
   );
 }
 
