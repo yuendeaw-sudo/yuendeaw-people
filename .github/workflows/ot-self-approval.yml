@@ -5,7 +5,7 @@ on:
       - 'lib/ot-approval.ts'
       - 'app/api/ot/**'
       - 'components/leave/TeamOTOverview.tsx'
-      - 'components/leave/OTApprovals.tsx'
+      - 'components/leave/**'
       - 'app/(app)/time-leave/**'
       - 'tests/ot-self-approval.test.cjs'
       - '.github/workflows/ot-self-approval.yml'

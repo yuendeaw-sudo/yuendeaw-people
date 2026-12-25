@@ -58,6 +58,8 @@ export async function POST(req: Request) {
   let amount = Number(row.amount);
   if (status === "approved") {
     amount = otRate((emp as any)?.ot_rate);
+    // ลำดับสำคัญ: บรรทัดนี้รันหลัง update ด้านบนสำเร็จแล้วเท่านั้น (ผ่าน 403 ของ mayDecideOT, .eq("status","pending")
+    // และ .neq("employee_id") แล้ว ถ้าไม่ผ่าน row เป็น null และ return 404 ไปก่อน) จึงไม่ต้องใส่ด่านซ้ำที่นี่
     await admin.from("ot_requests").update({ amount }).eq("id", id);
   }
   if (emp?.user_id) {

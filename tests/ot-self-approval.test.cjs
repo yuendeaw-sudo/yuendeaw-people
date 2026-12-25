@@ -157,10 +157,10 @@ test("API: unknown or already decided request → 404", async () => {
 
 // ---------- screens use the same rule ----------
 test("pending OT lists filter with visiblePendingOT and receive the viewer", () => {
-  for (const f of ["components/leave/TeamOTOverview.tsx", "components/leave/OTApprovals.tsx"]) {
-    const src = fs.readFileSync(f, "utf8");
-    assert.match(src, /visiblePendingOT\(viewer,/, f);
-  }
+  const src = fs.readFileSync("components/leave/TeamOTOverview.tsx", "utf8");
+  assert.match(src, /visiblePendingOT\(viewer,/);
+  // OTApprovals.tsx was an unused second approval list (no page imported it); removed so no list can skip the rule
+  assert.equal(fs.existsSync("components/leave/OTApprovals.tsx"), false);
   const page = fs.readFileSync("app/(app)/time-leave/page.tsx", "utf8");
   assert.equal((page.match(/<TeamOTOverview viewer=\{\{ isOwner: ctx\.isOwner, employeeId: ctx\.employeeId \}\} \/>/g) || []).length, 2);
 });
