@@ -14,19 +14,9 @@ import { JobDescriptionCard } from "@/components/people/JobDescriptionCard";
 import { stipendDays, stipendAmount, evalDueFromStart, internEvalState, DEFAULT_STIPEND } from "@/lib/intern";
 import { platformOf } from "@/lib/social";
 import { EmployeeLeaveSummary } from "@/components/leave/EmployeeLeaveSummary";
+import { tenureLabel, todayBangkok } from "@/lib/utils";
 
-function tenure(start?: string | null) {
-  if (!start) return null;
-  const s = new Date(start);
-  if (isNaN(s.getTime())) return null;
-  const now = new Date();
-  let months = (now.getFullYear() - s.getFullYear()) * 12 + (now.getMonth() - s.getMonth());
-  if (now.getDate() < s.getDate()) months -= 1;
-  if (months < 0) months = 0;
-  const y = Math.floor(months / 12);
-  const m = months % 12;
-  return `${y > 0 ? `${y} ปี ` : ""}${m} เดือน`.trim();
-}
+const tenure = tenureLabel; // อายุงานตามวันที่ไทย (DATA-09)
 
 export default async function EmployeeDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -110,7 +100,7 @@ export default async function EmployeeDetail({ params }: { params: Promise<{ id:
   let intern: any = null;
   if (et?.key === "intern") {
     const admin = createAdminClient();
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayBangkok();
     const [{ data: logs }, { data: evals }] = await Promise.all([
       admin.from("intern_logs").select("log_date, content").eq("intern_id", id).order("log_date", { ascending: false }),
       admin.from("intern_evaluations").select("evaluator_id, status, score, comment, evaluated_at").eq("intern_id", id).order("created_at", { ascending: false }),

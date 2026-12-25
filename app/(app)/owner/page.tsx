@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { getAccessContext } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { Card, StatCard } from "@/components/ui";
+import { StatCard } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { formatTHB } from "@/lib/utils";
 import { PeopleTotalNote } from "@/components/PeopleTotalNote";
@@ -84,16 +84,6 @@ export default async function OwnerRoom() {
           <StatCard label="โบนัสอนุมัติแล้ว" value={formatTHB(bonusApproved)} icon="Gift" tone="mint" />
         </div>
       </section>
-
-      <Card>
-        <h2 className="font-semibold mb-2 flex items-center gap-2">
-          <Icon name="Sparkles" className="size-4 text-gold" /> กำลังจะมาในเฟสถัดไป
-        </h2>
-        <p className="text-sm text-muted">
-          Performance overview · Top performers · Risk signals · Promotion candidates · Payroll estimate ·
-          Welfare cost · AI workplace usage · Company knowledge updates
-        </p>
-      </Card>
     </div>
   );
 }

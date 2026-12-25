@@ -1,5 +1,6 @@
 import { getAccessContext } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { todayBangkok } from "@/lib/utils";
 
 export const runtime = "nodejs";
 
@@ -36,7 +37,7 @@ export async function POST(req: Request) {
   if (!employeeId) return new Response("employeeId required", { status: 400 });
 
   const admin = createAdminClient();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayBangkok();
 
   const log = (action: string, meta: Record<string, any>) =>
     admin.from("audit_logs").insert({

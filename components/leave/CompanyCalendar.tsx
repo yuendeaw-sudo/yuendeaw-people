@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Card, Badge, statusBadge } from "@/components/ui";
 import { Icon } from "@/components/Icon";
-import { COMPANY_HOLIDAYS, summarizeLeave, type CalendarLeave } from "@/lib/company-calendar";
+import { COMPANY_HOLIDAYS, shiftMonth, summarizeLeave, type CalendarLeave } from "@/lib/company-calendar";
 
 const MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
 const shortDate = (date: string) => new Intl.DateTimeFormat("th-TH", {
@@ -14,13 +14,21 @@ const shortDate = (date: string) => new Intl.DateTimeFormat("th-TH", {
 export function CompanyCalendar({ requests, today, hasEmployee, loadError }: {
   requests: CalendarLeave[]; today: string; hasEmployee: boolean; loadError: boolean;
 }) {
+  // PPL-05 D1: เปิดที่เดือนและปีปัจจุบันตามเวลาไทยเสมอ (เดิมกระโดดไปปี 2570 ตั้งแต่ต้นปี)
   const currentYear = Number(today.slice(0, 4));
-  const initialYear = Math.max(2027, currentYear);
-  const [year, setYear] = useState(initialYear);
-  const [month, setMonth] = useState(initialYear === currentYear ? Number(today.slice(5, 7)) - 1 : 0);
+  const [year, setYear] = useState(currentYear);
+  const [month, setMonth] = useState(Number(today.slice(5, 7)) - 1);
   const [view, setView] = useState<"month" | "year">("month");
-  const years = [...new Set([currentYear, 2027, ...requests.map(r => Number(r.start_date.slice(0, 4)))])].sort((a, b) => b - a);
+  const holidayYears = Object.keys(COMPANY_HOLIDAYS).map(Number);
+  const years = [...new Set([currentYear, currentYear + 1, year, ...holidayYears, ...requests.map(r => Number(r.start_date.slice(0, 4)))])].sort((a, b) => b - a);
   const holidays = COMPANY_HOLIDAYS[year];
+  const nextYearHasHolidays = !holidays && Boolean(COMPANY_HOLIDAYS[year + 1]);
+  const stepMonth = (delta: number) => {
+    const next = shiftMonth(year, month, delta);
+    setYear(next.year);
+    setMonth(next.month);
+  };
+  const showNextYear = () => { setYear(year + 1); setMonth(0); };
   const summary = summarizeLeave(requests, year, today);
   const prefix = `${year}-${String(month + 1).padStart(2, "0")}`;
   const monthHolidays = (holidays ?? []).filter(h => h.date.startsWith(prefix));
@@ -46,7 +54,9 @@ export function CompanyCalendar({ requests, today, hasEmployee, loadError }: {
         <h2 className="font-semibold flex items-center gap-2"><Icon name="CalendarDays" className="size-5 text-gold" />วันหยุดบริษัท ปี {year + 543}</h2>
         {holidays && <Badge tone="brand">{holidays.length} วัน</Badge>}
       </div>
-      {!holidays && <p className="text-sm text-muted mt-2">ยังไม่ประกาศวันหยุดปีนี้</p>}
+      {!holidays && <p className="text-sm text-muted mt-2" data-holiday-empty>ยังไม่ประกาศวันหยุดบริษัทปี {year + 543}
+        {nextYearHasHolidays && <> · <button type="button" className="inline-flex items-center min-h-[44px] lg:min-h-0 font-semibold text-gold underline underline-offset-2 hover:text-ink" onClick={showNextYear}>ดูปี {year + 1 + 543}</button></>}
+      </p>}
     </Card>
 
     {hasEmployee && (loadError ? <Card><p role="alert" className="text-sm text-rose">โหลดข้อมูลการลาส่วนตัวไม่สำเร็จ กรุณาลองใหม่ วันหยุดบริษัทยังดูได้ตามปกติ</p></Card> : <section aria-label="บันทึกการลาของฉัน" className="space-y-3">
@@ -65,8 +75,12 @@ export function CompanyCalendar({ requests, today, hasEmployee, loadError }: {
       </li>)}</ul> : <p className="text-sm text-muted">จะแสดงรายการเมื่อมีประกาศสำหรับปีนี้</p>}
     </Card> : <Card className="!p-3 sm:!p-5">
       <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
-        <h2 className="font-semibold">{MONTHS[month]} {year + 543}</h2>
-        <select className="input !w-auto" aria-label="เดือนปฏิทิน" value={month} onChange={e => setMonth(Number(e.target.value))}>{MONTHS.map((m, i) => <option key={m} value={i}>{m}</option>)}</select>
+        <h2 className="font-semibold" data-calendar-heading>{MONTHS[month]} {year + 543}</h2>
+        <div className="flex items-center gap-1">
+          <button type="button" aria-label="เดือนก่อนหน้า" className="grid place-items-center size-11 lg:size-9 rounded-xl hover:bg-sand/60" onClick={() => stepMonth(-1)}><Icon name="ChevronLeft" className="size-5" aria-hidden="true" /></button>
+          <select className="input !w-auto" aria-label="เดือนปฏิทิน" value={month} onChange={e => setMonth(Number(e.target.value))}>{MONTHS.map((m, i) => <option key={m} value={i}>{m}</option>)}</select>
+          <button type="button" aria-label="เดือนถัดไป" className="grid place-items-center size-11 lg:size-9 rounded-xl hover:bg-sand/60" onClick={() => stepMonth(1)}><Icon name="ChevronRight" className="size-5" aria-hidden="true" /></button>
+        </div>
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted mb-3"><span>● วันหยุดบริษัท</span><span className="text-mint">● ลาของฉันที่อนุมัติ</span><span className="text-gold">○ รออนุมัติ / รอยืนยัน</span></div>
       <div className="grid grid-cols-7 gap-1" role="group" aria-label={`ปฏิทิน ${MONTHS[month]} ${year + 543}`}>

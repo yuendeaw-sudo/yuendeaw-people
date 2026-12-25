@@ -1,11 +1,15 @@
 "use client";
 
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Icon } from "@/components/Icon";
 import { Modal, ModalTitle } from "@/components/Modal";
+import { friendlyError } from "@/lib/friendly-error";
+import { announceSuccess } from "@/components/StatusToast";
+import { formatThaiDate } from "@/lib/utils";
+import { useOpenFormRequest } from "@/lib/open-form";
 
 export function WorkArrangementForm({
   employeeId,
@@ -20,6 +24,8 @@ export function WorkArrangementForm({
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  useOpenFormRequest("wfh", () => setOpen(true)); // C1
+  const uid = useId();
   const [mode, setMode] = useState<"wfh" | "onsite">("wfh");
   const [date, setDate] = useState("");
   const [note, setNote] = useState("");
@@ -43,22 +49,33 @@ export function WorkArrangementForm({
     }
     setLoading(true);
     setError(null);
-    // self-service log — auto-approved (not a leave day)
-    const { error } = await createClient().from("leave_requests").insert({
-      employee_id: employeeId,
-      leave_type_id: typeId,
-      start_date: date,
-      end_date: date,
-      total_days: 1,
-      reason: note || null,
-      status: "approved",
-    });
-    setLoading(false);
-    if (error) return setError(error.message);
-    setOpen(false);
-    setDate("");
-    setNote("");
-    router.refresh();
+    try {
+      // self-service log — auto-approved (not a leave day)
+      const { error } = await createClient().from("leave_requests").insert({
+        employee_id: employeeId,
+        leave_type_id: typeId,
+        start_date: date,
+        end_date: date,
+        total_days: 1,
+        reason: note || null,
+        status: "approved",
+      });
+      if (error) {
+        console.error("work arrangement failed", error);
+        setError(friendlyError(error, "บันทึกไม่สำเร็จ ลองอีกครั้ง"));
+        return;
+      }
+      announceSuccess(`บันทึกทำงานนอกออฟฟิศ ${formatThaiDate(date)} แล้ว`); // B2
+      setOpen(false);
+      setDate("");
+      setNote("");
+      router.refresh();
+    } catch (e) {
+      console.error("work arrangement failed", e);
+      setError(friendlyError(e, "บันทึกไม่สำเร็จ ลองอีกครั้ง"));
+    } finally {
+      setLoading(false);
+    }
   }
 
   const trigger = (
@@ -100,14 +117,14 @@ export function WorkArrangementForm({
             </div>
             <div className="space-y-4">
               <div>
-                <label className="label">วันที่</label>
-                <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} required />
+                <label htmlFor={`${uid}-date`} className="label">วันที่</label>
+                <input id={`${uid}-date`} type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} required />
               </div>
               <div>
-                <label className="label">หมายเหตุ (ถ้ามี)</label>
-                <input className="input" placeholder={mode === "onsite" ? "เช่น ออกกองที่..." : "เช่น ทำงานที่บ้าน"} value={note} onChange={(e) => setNote(e.target.value)} />
+                <label htmlFor={`${uid}-note`} className="label">หมายเหตุ (ถ้ามี)</label>
+                <input id={`${uid}-note`} className="input" placeholder={mode === "onsite" ? "เช่น ออกกองที่..." : "เช่น ทำงานที่บ้าน"} value={note} onChange={(e) => setNote(e.target.value)} />
               </div>
-              {error && <p className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{error}</p>}
+              {error && <p role="alert" className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{error}</p>}
               <button type="submit" disabled={loading} className="btn-brand w-full">
                 {loading ? "กำลังบันทึก…" : "บันทึก"}
               </button>

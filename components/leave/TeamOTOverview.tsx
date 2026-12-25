@@ -4,24 +4,36 @@ import { Icon } from "@/components/Icon";
 import { formatThaiDate, formatTHB } from "@/lib/utils";
 import { OT_TYPE_LABEL } from "@/lib/ot";
 import { OTApprovalRow } from "@/components/leave/OTApprovalRow";
+import { bangkokToday, monthRange, otMonthTotals } from "@/lib/team-overview";
+import { visiblePendingOT, type OTDecider } from "@/lib/ot-approval";
 
 // ภาพรวม OT ของทีม — รออนุมัติ (กดอนุมัติได้) + ยอดเดือนนี้ + ประวัติล่าสุด
-export async function TeamOTOverview() {
+// DATA-07: ไม่ดึง "60 ใบล่าสุด" แล้วคำนวณจากชุดนั้นอีกต่อไป
+//  - รออนุมัติ: ดึงครบทุกใบ (เก่าสุดก่อน)
+//  - เดือนนี้: ดึงเฉพาะใบอนุมัติที่ work_date อยู่ในเดือนตามเวลาไทย
+//  - ล่าสุด: 10 ใบที่ตัดสินแล้ว (แสดงอย่างเดียว ไม่ใช้คำนวณ)
+export async function TeamOTOverview({ viewer }: { viewer: OTDecider }) {
   const admin = createAdminClient();
-  const { data } = await admin
-    .from("ot_requests")
-    .select(
-      "id, employee_id, work_date, ot_type, amount, hours, reason, status, created_at, employees!ot_requests_employee_id_fkey(first_name, nickname)"
-    )
-    .order("created_at", { ascending: false })
-    .limit(60);
+  const range = monthRange(bangkokToday());
+  const cols =
+    "id, employee_id, work_date, ot_type, amount, hours, reason, status, created_at, employees!ot_requests_employee_id_fkey(first_name, nickname)";
+  const [pendingRes, monthRes, historyRes] = await Promise.all([
+    admin.from("ot_requests").select(cols).eq("status", "pending").order("created_at", { ascending: true }),
+    admin
+      .from("ot_requests")
+      .select("id, status, work_date, amount, employees!ot_requests_employee_id_fkey(first_name)")
+      .eq("status", "approved")
+      .gte("work_date", range.start)
+      .lte("work_date", range.end),
+    admin.from("ot_requests").select(cols).neq("status", "pending").order("created_at", { ascending: false }).limit(10),
+  ]);
+  const loadError = !!(pendingRes.error || monthRes.error || historyRes.error);
 
-  const all = (data ?? []).filter((r: any) => r.employees);
-  const pending = all.filter((r: any) => r.status === "pending");
-  const month = new Date().toISOString().slice(0, 7);
-  const approvedMonth = all.filter((r: any) => r.status === "approved" && (r.work_date || "").startsWith(month));
-  const monthTotal = approvedMonth.reduce((s: number, r: any) => s + Number(r.amount || 0), 0);
-  const history = all.filter((r: any) => r.status !== "pending").slice(0, 10);
+  // DATA-17: ไม่แสดงคำขอของตัวเองในรายการรออนุมัติ (ยอดเดือนนี้และประวัติยังนับทุกคน)
+  const pending = visiblePendingOT(viewer, (pendingRes.data ?? []).filter((r: any) => r.employees));
+  const month = otMonthTotals((monthRes.data ?? []).filter((r: any) => r.employees) as any[], range);
+  const history = (historyRes.data ?? []).filter((r: any) => r.employees);
+  const isEmpty = pending.length + history.length + month.count === 0;
 
   return (
     <Card>
@@ -36,11 +48,11 @@ export async function TeamOTOverview() {
         </div>
         <div className="rounded-xl bg-sand/40 p-3">
           <div className="text-xs text-muted">อนุมัติเดือนนี้</div>
-          <div className="text-2xl font-extrabold">{approvedMonth.length}</div>
+          <div className="text-2xl font-extrabold">{month.count}</div>
         </div>
         <div className="rounded-xl bg-sand/40 p-3">
           <div className="text-xs text-muted">ยอดเดือนนี้</div>
-          <div className="text-2xl font-extrabold">{formatTHB(monthTotal)}</div>
+          <div className="text-2xl font-extrabold">{formatTHB(month.total)}</div>
         </div>
       </div>
 
@@ -82,7 +94,8 @@ export async function TeamOTOverview() {
         </div>
       )}
 
-      {all.length === 0 && <p className="text-sm text-muted">ยังไม่มีการเบิก OT</p>}
+      {loadError && <p role="alert" className="text-sm text-rose">โหลดข้อมูล OT ไม่ครบ กรุณารีเฟรชหน้า</p>}
+      {!loadError && isEmpty && <p className="text-sm text-muted">ยังไม่มีการเบิก OT</p>}
     </Card>
   );
 }

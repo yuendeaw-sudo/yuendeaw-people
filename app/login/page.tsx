@@ -114,15 +114,18 @@ function LoginInner() {
           {/* Admin fallback — email + password */}
           <div className="mt-8">
             <button
+              type="button"
               onClick={() => setShowEmail((v) => !v)}
-              className="text-xs text-muted hover:text-ink flex items-center gap-1 mx-auto"
+              aria-expanded={showEmail}
+              aria-controls="admin-email-login"
+              className="min-h-[44px] px-4 text-sm text-muted hover:text-ink flex items-center gap-1 mx-auto"
             >
               <Icon name={showEmail ? "ChevronUp" : "ChevronDown"} className="size-3.5" />
               เข้าสู่ระบบด้วยอีเมล (สำหรับแอดมิน)
             </button>
 
             {showEmail && (
-              <form onSubmit={submitEmail} className="mt-4 space-y-4">
+              <form id="admin-email-login" onSubmit={submitEmail} className="mt-4 space-y-4">
                 <div>
                   <label className="label">อีเมล</label>
                   <input

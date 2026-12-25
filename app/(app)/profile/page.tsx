@@ -2,7 +2,7 @@ import { getAccessContext } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { Card, PageHeader, Badge, statusBadge, EmptyState } from "@/components/ui";
-import { formatThaiDate } from "@/lib/utils";
+import { formatThaiDate, todayBangkok } from "@/lib/utils";
 import { workModeLabel } from "@/lib/phase2-labels";
 import { stipendDays, stipendAmount, DEFAULT_STIPEND } from "@/lib/intern";
 import { Icon } from "@/components/Icon";
@@ -73,7 +73,7 @@ export default async function ProfilePage() {
   let internData: any = null;
   if (et?.key === "intern") {
     const admin = createAdminClient();
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayBangkok();
     const [{ data: logs }, { data: ev }] = await Promise.all([
       admin.from("intern_logs").select("log_date, content").eq("intern_id", ctx.employeeId).order("log_date", { ascending: false }),
       admin.from("intern_evaluations").select("status").eq("intern_id", ctx.employeeId).order("created_at", { ascending: false }).limit(1).maybeSingle(),
