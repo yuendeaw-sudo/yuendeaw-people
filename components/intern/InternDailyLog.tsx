@@ -24,11 +24,14 @@ export function InternDailyLog({
   todayLog,
   recentLogs,
   stipend,
+  logsWarning = null,
 }: {
   todayDate: string;
   todayLog: string;
   recentLogs: Log[];
   stipend: Stipend;
+  /** DATA-14: รายการ/ยอดรวม/บันทึกวันนี้โหลดไม่สำเร็จ */
+  logsWarning?: string | null;
 }) {
   const router = useRouter();
   const [content, setContent] = useState(todayLog);
@@ -125,6 +128,9 @@ export function InternDailyLog({
       </div>
 
       {/* ประวัติบันทึก */}
+      {logsWarning && (
+        <p role="alert" data-testid="intern-logs-warning" className="text-xs rounded-lg bg-amber-soft px-3 py-2 text-ink/80">⚠️ {logsWarning}</p>
+      )}
       {recentLogs.length > 0 && (
         <div>
           <h4 className="text-sm font-semibold text-muted mb-2">บันทึกย้อนหลัง ({recentLogs.length.toLocaleString("th-TH")} รายการล่าสุด)</h4>

@@ -392,6 +392,9 @@ export function EmployeeTabs({
             ) : null}
 
             <h4 className="text-sm font-semibold text-muted mb-2">บันทึกประจำวัน ({(intern.logTotal ?? intern.logs.length).toLocaleString("th-TH")})</h4>
+            {intern.logsWarning && (
+              <p role="alert" data-testid="intern-logs-warning" className="mb-2 text-xs rounded-lg bg-amber-soft px-2 py-1 text-ink/80">⚠️ {intern.logsWarning}</p>
+            )}
             {intern.logs.length ? (
               <div className="space-y-2">
                 {intern.logs.map((l: any) => (

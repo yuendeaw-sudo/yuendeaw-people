@@ -220,7 +220,6 @@ test("applications: แก้เฉพาะแบ่งหน้า — สิ�
 
 test("incidents / quests แบ่งหน้า และตัวเลขสรุปนับจากฐาน", () => {
   assert.match(pages.incidents, /\.range\(from, to\)/);
-  assert.match(pages.incidents, /subtitle=\{`\$\{total\} เคส · \$\{open\} เปิดอยู่`\}/);
   assert.match(pages.incidents, /count: "exact", head: true/);
   assert.match(pages.quests, /\.range\(from, to\)/);
   assert.match(pages.quests, /countStatus\("in_progress"\)/);
@@ -267,7 +266,7 @@ test("B1: ปุ่มเปลี่ยนหน้า ≥44px บนจอ <64
   assert.equal((s.match(/className=\{PAGER_BTN\}/g) ?? []).length, 2);
   assert.match(s, /toLocaleString\("th-TH"\)/);
   assert.match(s, /แสดง \{n\(first\)\}–\{n\(last\)\} จาก \{n\(total\)\}/);
-  assert.match(s, /className="btn-brand min-h-\[44px\]"[\s\S]*กลับหน้าแรก/);
+  assert.match(s, /className="btn-brand min-h-\[44px\] sm:min-h-0"[\s\S]*กลับหน้าแรก/); // R2 PPL-37
   assert.match(pages.myInterns, /logTotal\.toLocaleString\("th-TH"\)/);
 });
 
@@ -298,4 +297,46 @@ test("N1/N2 applications: ป้าย 'ในหน้านี้' เมื�
     "if (tag && !(a.tags ?? []).includes(tag)) return false;",
     "if (minScore && Number(a.score || 0) < minScore) return false;",
   ]) assert.ok(b.includes(line), line);
+});
+
+// ---- PPL-37: R1 จุลภาคที่เหลือ · R2 ปุ่มหน้าว่าง · SNOW (ต่ำ) รายการ/ยอดรวมโหลดไม่สำเร็จต้องเตือน ----
+test("R1: incidents subtitle และ approvals badge ใช้จุลภาค", () => {
+  assert.match(pages.incidents, /\$\{total\.toLocaleString\("th-TH"\)\} เคส · \$\{open\.toLocaleString\("th-TH"\)\} เปิดอยู่/);
+  assert.match(pages.approvals, /<Badge tone=\{g\.tone\}>\{groupTotal\.toLocaleString\("th-TH"\)\}<\/Badge>/);
+  assert.match(pages.approvals, /แสดง \{items\.length\.toLocaleString\("th-TH"\)\} รายการล่าสุด/);
+  assert.match(read("components/ListPager.tsx"), /className="btn-ghost min-h-\[44px\] sm:min-h-0">\s*ไปหน้าสุดท้าย/);
+});
+
+test("intern-logs: รายการล่าสุด / ยอดรวม / บันทึกวันนี้ โหลดไม่สำเร็จ → listWarning ไม่เงียบ", async () => {
+  const logs = daysBack(TODAY, 40).map((d) => ({ intern_id: "i1", log_date: d, content: "x" }));
+  const base = fakeClient({ intern_logs: logs });
+  // fail only the query that matches `which` (recent = .limit, count = head:true, today = .maybeSingle)
+  const failOn = (which) => ({
+    from(t) {
+      const b = base.from(t);
+      const fail = () => { b.then = (res, rej) => Promise.resolve({ data: null, count: null, error: { message: "boom-" + which } }).then(res, rej); return b; };
+      if (which === "recent") { const o = b.limit; b.limit = (...a) => { o(...a); return fail(); }; }
+      if (which === "count") { const o = b.select; b.select = (c, opt) => { o(c, opt); return opt?.head ? fail() : b; }; }
+      if (which === "today") { b.maybeSingle = () => fail(); }
+      return b;
+    },
+  });
+  for (const which of ["recent", "count", "today"]) {
+    const s = await internLogs.loadInternLogSummary(failOn(which), "i1", { stipendStart: "2026-07-01", today: TODAY, recent: 10 });
+    assert.equal(s.listError, "boom-" + which, which);
+    assert.match(s.listWarning, /โหลดรายการบันทึกล่าสุดหรือจำนวนทั้งหมดไม่สำเร็จ/, which);
+    assert.equal(s.error, null, which + ": ช่วงคำนวณเบี้ยยังโหลดได้ ไม่เตือนเรื่องเบี้ย");
+  }
+  const ok = await internLogs.loadInternLogSummary(base, "i1", { stipendStart: "2026-07-01", today: TODAY, recent: 10 });
+  assert.equal(ok.listError, null);
+  assert.equal(ok.listWarning, null);
+});
+
+test("intern-logs: ข้อความเตือนรายการแสดงทุกหน้าที่มีรายการบันทึก", () => {
+  for (const k of ["profile", "dashboard"]) assert.match(pages[k], /logsWarning: logSum\.listWarning/, k);
+  assert.match(pages.person, /logsWarning: logSum\.listWarning/);
+  assert.match(pages.myInterns, /logsWarning: sum\?\.listWarning \?\? null/);
+  assert.match(pages.myInterns, /\{logsWarning && \(/);
+  assert.match(read("components/intern/InternDailyLog.tsx"), /\{logsWarning && \(/);
+  assert.match(read("components/people/EmployeeTabs.tsx"), /\{intern\.logsWarning && \(/);
 });

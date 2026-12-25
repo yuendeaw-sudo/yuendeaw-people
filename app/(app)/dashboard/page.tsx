@@ -105,6 +105,7 @@ export default async function DashboardPage() {
       todayDate: today,
       todayLog: logSum.todayLog?.content ?? "",
       recentLogs: logSum.recent,
+      logsWarning: logSum.listWarning,
       stipend: {
         evalStatus: (ev as any)?.status ?? null,
         stipendStart,

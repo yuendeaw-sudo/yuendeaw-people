@@ -70,6 +70,7 @@ export default async function MyInternsPage() {
         monthDays: stipendDays(logDates, start, today, monthStart),
         totalDays: stipendDays(logDates, start, today),
         logWarning: sum?.warning ?? null,
+        logsWarning: sum?.listWarning ?? null,
         due: evalDueFromStart((it as any).start_date),
         state,
       };
@@ -82,7 +83,7 @@ export default async function MyInternsPage() {
 
       {rows.length ? (
         <div className="space-y-5">
-          {rows.map(({ it, logs, logTotal, rate, monthDays, totalDays, due, state, logWarning }) => (
+          {rows.map(({ it, logs, logTotal, rate, monthDays, totalDays, due, state, logWarning, logsWarning }) => (
             <Card key={it.id} className={state.finallyPassed ? "opacity-80" : ""}>
               <div className="flex flex-wrap items-center gap-3 mb-4">
                 <Avatar name={it.nickname || it.first_name} size={42} />
@@ -123,6 +124,9 @@ export default async function MyInternsPage() {
                   <span className="font-normal"> · แสดง {logs.length.toLocaleString("th-TH")} รายการล่าสุด</span>
                 )}
               </h4>
+              {logsWarning && (
+                <p role="alert" data-testid="intern-logs-warning" className="mb-2 text-xs rounded-lg bg-amber-soft px-2 py-1 text-ink/80">⚠️ {logsWarning}</p>
+              )}
               {logs.length ? (
                 <div className="space-y-2 max-h-96 overflow-auto pr-1">
                   {logs.map((l) => (

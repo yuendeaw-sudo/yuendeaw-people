@@ -125,6 +125,7 @@ export default async function EmployeeDetail({ params }: { params: Promise<{ id:
       employeeId: id,
       logs: logSum.recent,
       logTotal: logSum.total,
+      logsWarning: logSum.listWarning,
       evals: evals ?? [],
       stage: evState.stage,
       dueDate: evalDueFromStart((emp as any).start_date),

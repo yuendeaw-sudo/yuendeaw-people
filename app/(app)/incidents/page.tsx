@@ -51,7 +51,7 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
       <PageHeader
         title="วินัย & เหตุการณ์"
         icon="ShieldAlert"
-        subtitle={`${total} เคส · ${open} เปิดอยู่`}
+        subtitle={`${total.toLocaleString("th-TH")} เคส · ${open.toLocaleString("th-TH")} เปิดอยู่`}
         action={canCreate ? <IncidentForm employees={employees} reporterId={ctx.employeeId} /> : undefined}
       />
 

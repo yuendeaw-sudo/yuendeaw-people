@@ -86,9 +86,9 @@ export default async function QuestApprovalsPage() {
         return (
           <section key={g.title}>
             <h2 className="text-sm font-semibold text-muted mb-3 flex items-center gap-2">
-              {g.title} <Badge tone={g.tone}>{groupTotal}</Badge>
+              {g.title} <Badge tone={g.tone}>{groupTotal.toLocaleString("th-TH")}</Badge>
               {groupTotal > items.length && (
-                <span className="text-xs font-normal">แสดง {items.length} รายการล่าสุด</span>
+                <span className="text-xs font-normal">แสดง {items.length.toLocaleString("th-TH")} รายการล่าสุด</span>
               )}
             </h2>
             <div className="grid md:grid-cols-2 gap-4">

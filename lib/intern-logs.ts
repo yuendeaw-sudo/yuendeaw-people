@@ -26,6 +26,10 @@ export type InternLogSummary = {
   error: string | null;
   /** ข้อความเตือนสำหรับแสดงข้างตัวเลขเบี้ยฝึก เมื่อดึงไม่สำเร็จหรือไม่ครบ (null = ไม่ต้องเตือน) */
   warning: string | null;
+  /** ข้อความผิดพลาดตอนดึงรายการล่าสุด / ยอดรวม / บันทึกวันนี้ (null = ดึงได้) · SNOW (ต่ำ) PPL-37 */
+  listError: string | null;
+  /** ข้อความเตือนสำหรับแสดงเหนือรายการบันทึก (null = ไม่ต้องเตือน) */
+  listWarning: string | null;
 };
 
 /** ข้อความเตือนเมื่อวันที่สำหรับคำนวณเบี้ยฝึกโหลดไม่สำเร็จหรือไม่ครบ */
@@ -33,6 +37,11 @@ export function logSummaryWarning(s: { error: string | null; truncated: boolean 
   if (s.error) return "โหลดบันทึกสำหรับคำนวณเบี้ยฝึกไม่สำเร็จ ตัวเลขวันและเงินด้านบนอาจน้อยกว่าจริง ลองรีเฟรชหน้า";
   if (s.truncated) return "บันทึกสำหรับคำนวณเบี้ยฝึกมีมากเกินกว่าที่โหลดได้ ตัวเลขวันและเงินด้านบนอาจน้อยกว่าจริง แจ้งทีมระบบ";
   return null;
+}
+
+/** ข้อความเตือนเมื่อรายการบันทึกล่าสุด ยอดรวม หรือบันทึกวันนี้โหลดไม่สำเร็จ */
+export function logListWarning(listError: string | null): string | null {
+  return listError ? "โหลดรายการบันทึกล่าสุดหรือจำนวนทั้งหมดไม่สำเร็จ รายการและตัวเลขด้านล่างอาจไม่ครบ ลองรีเฟรชหน้า" : null;
 }
 
 /** วันแรกที่ต้องมี log จึงนับเบี้ย = วันที่ช้ากว่าระหว่างวันเริ่มเบี้ยกับ LOG_REQUIRED_FROM; ยังไม่มีเบี้ย → null */
@@ -77,6 +86,10 @@ export async function loadInternLogSummary(
   ]);
 
   const recent: InternLog[] = (recentRes?.data ?? []) as InternLog[];
+  // เดิมเงียบ: ดึงรายการ/ยอดรวมไม่สำเร็จ → รายการว่างและยอด 0 เหมือน "ยังไม่มีบันทึก"
+  const listError: string | null =
+    recentRes?.error?.message ?? countRes?.error?.message ?? todayRes?.error?.message ??
+    (recentRes?.error || countRes?.error || todayRes?.error ? "error" : null);
   return {
     recent,
     total: typeof countRes?.count === "number" ? countRes.count : recent.length,
@@ -85,5 +98,7 @@ export async function loadInternLogSummary(
     truncated: dates.truncated,
     error: dates.error,
     warning: logSummaryWarning(dates),
+    listError,
+    listWarning: logListWarning(listError),
   };
 }

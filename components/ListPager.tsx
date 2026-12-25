@@ -73,11 +73,11 @@ export function PageOutOfRange({
         หน้า {n(page)} ไม่มีแล้ว{total > 0 ? ` (ตอนนี้มีทั้งหมด ${n(pages)} หน้า)` : ""}
       </p>
       <div className="flex flex-wrap justify-center gap-2">
-        <Link href={basePath} className="btn-brand min-h-[44px]">
+        <Link href={basePath} className="btn-brand min-h-[44px] sm:min-h-0">
           กลับหน้าแรก
         </Link>
         {pages > 1 ? (
-          <Link href={`${basePath}?page=${pages}`} className="btn-ghost min-h-[44px]">
+          <Link href={`${basePath}?page=${pages}`} className="btn-ghost min-h-[44px] sm:min-h-0">
             ไปหน้าสุดท้าย
           </Link>
         ) : null}
