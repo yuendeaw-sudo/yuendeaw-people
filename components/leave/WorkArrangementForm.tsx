@@ -39,7 +39,7 @@ export function WorkArrangementForm({
       return;
     }
     if (mode === "wfh" && wfhRemaining <= 0) {
-      setError("WFH ปีนี้ครบ 20 ครั้งแล้ว");
+      setError("WFH ปีนี้ใช้ครบโควตาแล้ว");
       return;
     }
     const typeId = mode === "wfh" ? wfhTypeId : onsiteTypeId;
@@ -104,7 +104,7 @@ export function WorkArrangementForm({
                 className={`rounded-xl border px-3 py-3 text-sm font-semibold ${mode === "wfh" ? "border-brand bg-brand-soft text-gold" : "border-sand"}`}
               >
                 🏠 Work from home
-                <div className="text-xs font-normal text-muted mt-0.5">เหลือ {wfhRemaining}/20 ครั้ง</div>
+                <div className="text-xs font-normal text-muted mt-0.5">เหลือ {wfhRemaining} วัน</div>
               </button>
               <button
                 type="button"

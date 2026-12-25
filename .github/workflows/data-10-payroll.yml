@@ -1,0 +1,34 @@
+name: DATA-10 payroll comp types
+on:
+  pull_request:
+    paths:
+      - 'lib/payroll.ts'
+      - 'lib/payroll-period.ts'
+      - 'app/(app)/payroll/**'
+      - 'app/api/payroll/**'
+      - 'lib/supabase/admin.ts'
+      - 'supabase/migrations/**'
+      - 'tests/payroll-ot.test.cjs'
+      - 'tests/data-10-payroll.test.cjs'
+      - 'components/leave/WorkArrangement.tsx'
+      - 'components/leave/WorkArrangementForm.tsx'
+      - '.github/workflows/data-10-payroll.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-fund
+      - run: node --test tests/payroll-ot.test.cjs tests/data-10-payroll.test.cjs
+      - run: npx eslint lib/payroll.ts lib/payroll-period.ts 'app/(app)/payroll/page.tsx' app/api/payroll/export/route.ts components/leave/WorkArrangement.tsx components/leave/WorkArrangementForm.tsx
+      - run: npx tsc --noEmit
+      - run: git diff --check

@@ -1,0 +1,208 @@
+// DATA-10: payroll knows the compensation type, uses only compensation active in the month,
+// has a month picker that matches the CSV export, and WFH counts approved days only.
+// Synthetic data only, no network.
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const ts = require("typescript");
+
+function load(path, mocks = {}) {
+  const exports = {};
+  const src = ts.transpileModule(fs.readFileSync(path, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText;
+  const req = (id) => {
+    if (id in mocks) return mocks[id];
+    throw new Error(`unexpected import ${id} in ${path}`);
+  };
+  vm.runInNewContext(src, { exports, console, require: req, Response, Request, URL, URLSearchParams, RegExp, Promise, Set, Math, Number, String, Date, Object, Array, JSON });
+  return exports;
+}
+const J = (v) => JSON.stringify(v);
+
+function fakeClient(tables) {
+  return {
+    from(table) {
+      const filters = [];
+      const b = {
+        select: () => b,
+        order: () => b,
+        in: (c, v) => (filters.push((r) => v.includes(r[c])), b),
+        eq: (c, v) => (filters.push((r) => r[c] === v), b),
+        gte: (c, v) => (filters.push((r) => r[c] >= v), b),
+        lte: (c, v) => (filters.push((r) => r[c] <= v), b),
+        then(resolve, reject) {
+          let rows = tables[table] ?? [];
+          for (const f of filters) rows = rows.filter(f);
+          return Promise.resolve({ data: rows, error: null }).then(resolve, reject);
+        },
+      };
+      return b;
+    },
+  };
+}
+
+const intern = { stipendDays: () => 0, stipendAmount: () => 0, DEFAULT_STIPEND: 200 };
+const payroll = load("lib/payroll.ts", { "@/lib/intern": intern });
+
+const EMP = (id, extra = {}) => ({ id, employee_code: id.toUpperCase(), first_name: `QA ${id}`, last_name: null, nickname: null, status: "active", start_date: "2025-01-06", social_security: "enrolled", employment_types: { name: "ประจำ", key: "full_time" }, ...extra });
+// newest first, like the real query
+const COMP = (employee_id, comp_type, amount, effective_date, end_date = null) => ({ employee_id, comp_type, amount, effective_date, end_date });
+const byId = (rows) => Object.fromEntries(rows.map((r) => [r.employeeId, r]));
+
+async function run(employees, comp, y = 2026, m = 12) {
+  comp = comp.slice().sort((a, b) => (a.effective_date < b.effective_date ? 1 : -1));
+  const c = fakeClient({ employees, employee_compensation: comp, bonus_requests: [], welfare_payments: [], intern_logs: [], ot_requests: [] });
+  return payroll.computePayroll(c, y, m, c);
+}
+
+test("DATA-10: 4 non-monthly types are shown with a label and kept out of pay/net; monthly is paid", async () => {
+  const { rows, total } = await run(
+    [EMP("m"), EMP("d", { social_security: "none" }), EMP("h", { social_security: "none" }), EMP("s", { status: "freelance", social_security: "none" }), EMP("p", { status: "freelance", social_security: "none" })],
+    [COMP("m", "monthly_salary", 20000, "2026-01-01"), COMP("d", "per_day", 800, "2026-01-01"), COMP("h", "hourly", 150, "2026-01-01"), COMP("s", "per_show", 3000, "2026-01-01"), COMP("p", "project", 15000, "2026-01-01")]
+  );
+  const r = byId(rows);
+  assert.equal(r.m.pay, 20000);
+  assert.equal(r.m.sso, payroll.computeSSO(20000));
+  assert.equal(J(r.m.otherComp), "[]");
+  const expect = { d: ["per_day", "รายวัน", "วัน", 800], h: ["hourly", "รายชั่วโมง", "ชั่วโมง", 150], s: ["per_show", "ต่อโชว์", "โชว์", 3000], p: ["project", "ต่อโปรเจกต์", "โปรเจกต์", 15000] };
+  for (const [id, [compType, label, unit, rate]] of Object.entries(expect)) {
+    assert.equal(r[id].pay, 0, `${id}: not treated as a monthly salary any more`);
+    assert.equal(r[id].net, 0, `${id}: not in net`);
+    assert.equal(r[id].wht, 0, `${id}: no tax on an amount that is not paid here`);
+    assert.equal(J(r[id].otherComp), J([{ compType, label, unit, rate }]), id);
+  }
+  assert.equal(total, r.m.net, "total = monthly salaries only");
+});
+
+test("DATA-10: only compensation active in the month is used (effective/end dates)", async () => {
+  const { rows } = await run(
+    [EMP("a"), EMP("b"), EMP("c"), EMP("d"), EMP("e")],
+    [
+      // a: raise mid-December counts for December (latest effective ≤ month end, same as before)
+      COMP("a", "monthly_salary", 20000, "2026-01-01"), COMP("a", "monthly_salary", 22000, "2026-12-15"),
+      // b: raise from January is not used in December
+      COMP("b", "monthly_salary", 18000, "2026-01-01"), COMP("b", "monthly_salary", 25000, "2027-01-01"),
+      // c: salary ended in November → nothing in December (old code still paid it)
+      COMP("c", "monthly_salary", 30000, "2026-01-01", "2026-11-30"),
+      // d: salary ended mid-December still counts for December; a per_day rate that ended in October is ignored
+      COMP("d", "monthly_salary", 15000, "2026-01-01", "2026-12-15"), COMP("d", "per_day", 500, "2026-01-01", "2026-10-31"),
+      // e: monthly salary ended, switched to per_day → shows the per_day label, pay 0 (old code paid 900 as a monthly salary)
+      COMP("e", "monthly_salary", 16000, "2025-01-01", "2026-06-30"), COMP("e", "per_day", 900, "2026-07-01"),
+    ]
+  );
+  const r = byId(rows);
+  assert.equal(r.a.pay, 22000);
+  assert.equal(r.b.pay, 18000);
+  assert.equal(r.c.pay, 0);
+  assert.equal(r.d.pay, 15000);
+  assert.equal(J(r.d.otherComp), "[]");
+  assert.equal(r.e.pay, 0);
+  assert.equal(J(r.e.otherComp.map((o) => [o.compType, o.rate])), J([["per_day", 900]]));
+});
+
+test("DATA-10: a past month uses that month's compensation", async () => {
+  const comp = [COMP("a", "monthly_salary", 20000, "2026-01-01"), COMP("a", "monthly_salary", 22000, "2026-12-15")];
+  assert.equal((await run([EMP("a")], comp, 2026, 11)).rows[0].pay, 20000);
+  assert.equal((await run([EMP("a")], comp, 2026, 12)).rows[0].pay, 22000);
+});
+
+test("DATA-10: owner-pending settings keep the old behaviour by default and switch in one place", async () => {
+  assert.equal(payroll.PAYROLL_SETTINGS.midMonthJoiner, "full_month");
+  assert.equal(payroll.PAYROLL_SETTINGS.socialSecurityWhenBlank, "enrolled");
+  const emps = [EMP("j", { start_date: "2026-12-16" }), EMP("x", { social_security: null })];
+  const comp = [COMP("j", "monthly_salary", 31000, "2026-12-16"), COMP("x", "monthly_salary", 20000, "2026-01-01")];
+
+  let r = byId((await run(emps, comp)).rows);
+  assert.equal(r.j.pay, 31000, "joiner on 16 Dec gets the full month (old behaviour)");
+  assert.equal(r.x.sso, payroll.computeSSO(20000), "blank social security = enrolled (old behaviour)");
+  assert.equal(r.x.wht, 0);
+
+  payroll.PAYROLL_SETTINGS.midMonthJoiner = "prorate";
+  payroll.PAYROLL_SETTINGS.socialSecurityWhenBlank = "not_enrolled";
+  try {
+    r = byId((await run(emps, comp)).rows);
+    assert.equal(r.j.pay, 16000, "16–31 Dec = 16/31 of 31,000");
+    assert.equal(r.x.sso, 0);
+    assert.equal(r.x.wht, Math.round(20000 * payroll.WHT_RATE));
+  } finally {
+    payroll.PAYROLL_SETTINGS.midMonthJoiner = "full_month";
+    payroll.PAYROLL_SETTINGS.socialSecurityWhenBlank = "enrolled";
+  }
+  assert.equal(payroll.salaryForMonth(31000, "2026-12-01", "2026-12-01", "2026-12-31", "prorate"), 31000, "start on the 1st = full month");
+  assert.equal(payroll.salaryForMonth(31000, "2026-11-20", "2026-12-01", "2026-12-31", "prorate"), 31000, "started earlier = full month");
+});
+
+// ---- page month picker: same period parser and same computePayroll call as the CSV export ----
+function harness() {
+  const seen = { compute: [], props: [] };
+  const perms = load("lib/permissions.ts");
+  const rec = (type, props) => (seen.props.push(props ?? {}), null);
+  const mocks = {
+    "@/lib/auth": { getAccessContext: async () => ({ userId: "u", email: "qa@example.com", isOwner: true, employeeId: "e", perms: new Set() }) },
+    "@/lib/permissions": { can: perms.can },
+    "@/lib/supabase/server": { createClient: async () => ({ tag: "user" }) },
+    "@/lib/supabase/admin": { createAdminClient: () => ({ tag: "admin" }) },
+    "@/lib/payroll-period": load("lib/payroll-period.ts"),
+    "@/lib/payroll": {
+      computePayroll: async (...args) => {
+        seen.compute.push(args.slice(1, 3));
+        return { rows: [{ employeeId: "a", code: "A", name: "QA a", type: "ฟรีแลนซ์", status: "freelance", pay: 0, otherComp: [{ compType: "per_day", label: "รายวัน", unit: "วัน", rate: 800 }], ot: 0, bonus: 0, welfare: 0, sso: 0, wht: 0, net: 0, bankName: null, bankAccount: null }], total: 0, period: `${String(args[2]).padStart(2, "0")}/${args[1]}` };
+      },
+    },
+    "next/navigation": { redirect: (to) => { throw new Error("REDIRECT " + to); } },
+    "react/jsx-runtime": { jsx: rec, jsxs: rec, Fragment: "Fragment" },
+    "@/components/ui": new Proxy({}, { get: (_, k) => (k === "statusBadge" ? () => ({ tone: "mint", label: "ทำงาน" }) : () => null) }),
+    "@/components/Icon": { Icon: () => null },
+    "@/lib/utils": { formatTHB: (n) => String(n) },
+  };
+  return { seen, mocks };
+}
+
+test("DATA-10: month picker reads ?year=&month=, links the CSV for the same month, and the CSV computes the same period", async () => {
+  const h = harness();
+  await load("app/(app)/payroll/page.tsx", h.mocks).default({ searchParams: Promise.resolve({ year: "2026", month: "3" }) });
+  assert.equal(J(h.seen.compute[0]), J([2026, 3]));
+  const hrefs = h.seen.props.map((p) => p.href).filter(Boolean);
+  assert.ok(hrefs.includes("/api/payroll/export?year=2026&month=3"), "CSV link for the chosen month");
+  assert.ok(hrefs.includes("/payroll?year=2026&month=2") && hrefs.includes("/payroll?year=2026&month=4"), "prev/next month links");
+  const selects = h.seen.props.filter((p) => p.name === "month" || p.name === "year").map((p) => [p.name, p.defaultValue]);
+  assert.equal(J(selects), J([["month", "3"], ["year", "2026"]]));
+
+  const csvRes = await load("app/api/payroll/export/route.ts", h.mocks).GET(new Request("http://localhost/api/payroll/export?year=2026&month=3"));
+  assert.equal(csvRes.status, 200);
+  assert.equal(J(h.seen.compute[1]), J([2026, 3]), "CSV uses the same year/month");
+  const csv = await csvRes.text();
+  assert.match(csv.split("\r\n")[0], /ค่าตอบแทนแบบอื่น \(ไม่รวมในยอด\)$/);
+  assert.match(csv, /รายวัน 800\/วัน/);
+  const cols = csv.split("\r\n").map((l) => l.split(",").length);
+  assert.ok(cols.every((n) => n === cols[0]), "every CSV line has the same number of columns");
+});
+
+test("DATA-10: January/December wrap and a bad month falls back to this month with a Thai notice", async () => {
+  let h = harness();
+  await load("app/(app)/payroll/page.tsx", h.mocks).default({ searchParams: Promise.resolve({ year: "2026", month: "1" }) });
+  assert.ok(h.seen.props.some((p) => p.href === "/payroll?year=2025&month=12"));
+  h = harness();
+  await load("app/(app)/payroll/page.tsx", h.mocks).default({ searchParams: Promise.resolve({ year: "2026", month: "13" }) });
+  const now = new Date();
+  assert.equal(J(h.seen.compute[0]), J([now.getFullYear(), now.getMonth() + 1]));
+  assert.ok(h.seen.props.some((p) => p.role === "alert"), "shows a notice instead of a silent empty month");
+});
+
+test("DATA-10: WFH counts approved days only (not rows, not cancelled/rejected)", () => {
+  const wa = load("components/leave/WorkArrangement.tsx", {
+    "react/jsx-runtime": { jsx: () => null, jsxs: () => null },
+    "@/lib/supabase/server": { createClient: async () => null },
+    "@/components/ui": { Card: () => null },
+    "@/components/Icon": { Icon: () => null },
+    "@/components/leave/WorkArrangementForm": { WorkArrangementForm: () => null },
+  });
+  const W = (status, total_days, key = "wfh") => ({ status, total_days, leave_types: { key } });
+  const rows = [W("approved", 1), W("approved", 2), W("cancelled", 1), W("rejected", 1), W("pending", 1), W("approved", 1, "onsite"), W("approved", "0.5")];
+  assert.equal(wa.countArrangementDays(rows, "wfh"), 3.5);
+  assert.equal(wa.countArrangementDays(rows, "onsite"), 1);
+  const src = fs.readFileSync("components/leave/WorkArrangement.tsx", "utf8");
+  assert.match(src, /\.eq\("status", "approved"\)/, "query reads approved rows only");
+});

@@ -8,21 +8,40 @@ import { PageHeader, Card, StatCard, Badge, EmptyState, statusBadge } from "@/co
 import { Icon } from "@/components/Icon";
 import { formatTHB, bangkokYearMonth } from "@/lib/utils";
 import { computePayroll } from "@/lib/payroll";
+import { parsePayrollPeriod, PAYROLL_MIN_YEAR } from "@/lib/payroll-period";
 
 const TH_MONTHS = ["ม.ค.","ก.พ.","มี.ค.","เม.ย.","พ.ค.","มิ.ย.","ก.ค.","ส.ค.","ก.ย.","ต.ค.","พ.ย.","ธ.ค."];
 
-export default async function PayrollPage() {
+type SP = { year?: string | string[]; month?: string | string[] };
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
+
+export default async function PayrollPage({ searchParams }: { searchParams: Promise<SP> }) {
   const ctx = (await getAccessContext())!;
   if (!can(ctx, "people", "sensitive_view") && !can(ctx, "finance", "view")) redirect("/dashboard");
   const supabase = await createClient();
 
-  const { year, month } = bangkokYearMonth(); // เดือนตามเวลาไทย (DATA-09)
+  // เลือกเดือนได้ (?year=&month=) ใช้ตัวตรวจเดียวกับ CSV export ยอดบนหน้าจึงตรงกับไฟล์ที่ดาวน์โหลด
+  // ค่าเริ่มต้นและช่วงปีใช้เดือนตามเวลาไทย (DATA-09) ไม่ใช่เวลาเครื่อง
+  const sp: SP = (await searchParams) ?? {};
+  const now = new Date();
+  const current = bangkokYearMonth(now);
+  const parsed = parsePayrollPeriod(new URLSearchParams({ year: one(sp.year), month: one(sp.month) }), now);
+  const year = parsed.ok ? parsed.year : current.year;
+  const month = parsed.ok ? parsed.month : current.month;
+  const prev = month === 1 ? { y: year - 1, m: 12 } : { y: year, m: month - 1 };
+  const next = month === 12 ? { y: year + 1, m: 1 } : { y: year, m: month + 1 };
+  const maxYear = current.year + 1;
+  const years: number[] = [];
+  for (let y = maxYear; y >= Math.max(PAYROLL_MIN_YEAR, current.year - 5); y--) years.push(y);
+  if (!years.includes(year)) years.push(year);
   // ผ่านด่านสิทธิ์ payroll ด้านบนแล้วเท่านั้น จึงอ่าน OT ด้วย admin client (ot_requests ไม่มี SELECT policy · DATA-19)
   const { rows, total } = await computePayroll(supabase, year, month, createAdminClient());
 
   const paying = rows.filter((r) => r.net > 0).length;
-  // PPL-05 D3: ยอด 0 เพราะยังไม่มีใครตั้งเงินเดือน ไม่ใช่ "จ่าย 0 บาท" (ไม่เปลี่ยนสูตร)
-  const notSetUp = total === 0 && !rows.some((r) => r.pay);
+  const otherCount = rows.filter((r) => r.otherComp.length).length;
+  // PPL-05 D3: ยอด 0 เพราะยังไม่มีใครตั้งค่าตอบแทน ไม่ใช่ "จ่าย 0 บาท" (ไม่เปลี่ยนสูตร)
+  // คนที่มีค่าตอบแทนแบบอื่น (รายวัน/ต่อโชว์ ฯลฯ) ถือว่าตั้งค่าแล้ว ต้องไม่ขึ้น "ยังไม่มีข้อมูลเงินเดือน" (DATA-10)
+  const notSetUp = total === 0 && !rows.some((r) => r.pay || r.otherComp.length);
 
   return (
     <div className="space-y-6">
@@ -37,6 +56,33 @@ export default async function PayrollPage() {
         }
       />
 
+      <Card>
+        <form method="get" className="flex flex-wrap items-end gap-3" aria-label="เลือกเดือนเงินเดือน">
+          <a href={`/payroll?year=${prev.y}&month=${prev.m}`} className="btn-ghost min-h-[44px] inline-flex items-center gap-1" aria-label="เดือนก่อนหน้า">
+            <Icon name="ChevronLeft" className="size-4" /> ก่อนหน้า
+          </a>
+          <div>
+            <label className="label" htmlFor="payroll-month">เดือน</label>
+            <select id="payroll-month" name="month" defaultValue={String(month)} className="input min-h-[44px]">
+              {TH_MONTHS.map((m, i) => <option key={m} value={String(i + 1)}>{m}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="label" htmlFor="payroll-year">ปี (พ.ศ.)</label>
+            <select id="payroll-year" name="year" defaultValue={String(year)} className="input min-h-[44px]">
+              {years.map((y) => <option key={y} value={String(y)}>{y + 543}</option>)}
+            </select>
+          </div>
+          <button type="submit" className="btn-brand min-h-[44px]">ดูเดือนนี้</button>
+          {next.y <= maxYear && (
+            <a href={`/payroll?year=${next.y}&month=${next.m}`} className="btn-ghost min-h-[44px] inline-flex items-center gap-1" aria-label="เดือนถัดไป">
+              ถัดไป <Icon name="ChevronRight" className="size-4" />
+            </a>
+          )}
+        </form>
+        {!parsed.ok && <p role="alert" className="text-sm text-rose mt-3">{parsed.error} · แสดงเดือนปัจจุบันแทน</p>}
+      </Card>
+
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
         <StatCard label="ค่าจ้างรวมประมาณ" value={notSetUp ? "ยังไม่ตั้งค่า" : formatTHB(total)} icon="Wallet" tone="brand" />
         <StatCard label="คนที่มีค่าตอบแทน" value={paying} icon="Users" tone="mint" />
@@ -49,6 +95,12 @@ export default async function PayrollPage() {
           <span>ยังไม่มีข้อมูลเงินเดือน ตั้งค่าได้ที่หน้าข้อมูลพนักงาน (บุคลากร → เลือกคน → ค่าตอบแทน)</span>
           <Link href="/people" className="inline-flex items-center min-h-[44px] lg:min-h-0 font-semibold underline underline-offset-2">ไปหน้าบุคลากร</Link>
         </div>
+      )}
+
+      {otherCount > 0 && (
+        <p className="text-sm text-muted">
+          <Icon name="Info" className="size-3.5 inline" /> มี {otherCount} คนที่มีค่าตอบแทนแบบรายวัน/รายชั่วโมง/ต่อโชว์/ต่อโปรเจกต์ในเดือนนี้ ยอดส่วนนั้นยังไม่รวมในตาราง ให้คิดตามจำนวนจริงแยกต่างหาก
+        </p>
       )}
 
       {rows.length ? (
@@ -81,7 +133,14 @@ export default async function PayrollPage() {
                         </div>
                       </td>
                       <td className="px-2 py-3 text-muted">{r.type ?? "—"}</td>
-                      <td className="px-2 py-3 text-right">{r.pay ? formatTHB(r.pay) : "—"}</td>
+                      <td className="px-2 py-3 text-right">
+                        {r.pay ? formatTHB(r.pay) : "—"}
+                        {r.otherComp.map((o) => (
+                          <div key={o.compType} className="mt-1">
+                            <Badge tone="sand">{o.label} {formatTHB(o.rate)}/{o.unit} · ไม่รวมในยอด</Badge>
+                          </div>
+                        ))}
+                      </td>
                       <td className="px-2 py-3 text-right">{r.ot ? <span className="text-mint">+{formatTHB(r.ot)}</span> : "—"}</td>
                       <td className="px-2 py-3 text-right">{r.bonus ? formatTHB(r.bonus) : "—"}</td>
                       <td className="px-2 py-3 text-right">{r.welfare ? formatTHB(r.welfare) : "—"}</td>
@@ -105,7 +164,7 @@ export default async function PayrollPage() {
             </table>
           </div>
           <p className="text-xs text-muted mt-3">
-            <Icon name="Info" className="size-3.5 inline" /> เงินเดือน/เบี้ย = เงินเดือนล่าสุด + เบี้ยฝึก (เด็กฝึกมีแค่เบี้ย) · OT = เบิกที่อนุมัติแล้วในเดือนนั้น · หักประกันสังคม 5% (ฐาน 1,650–17,500) สำหรับผู้มีสิทธิ์ · หัก ณ ที่จ่าย 3% สำหรับคนไม่มีประกันสังคมและเด็กฝึก — เป็นยอดประมาณการ ตรวจกับฝ่ายการเงินก่อนจ่ายจริง
+            <Icon name="Info" className="size-3.5 inline" /> เงินเดือน/เบี้ย = เงินเดือนรายเดือนที่มีผลในเดือนนี้ + เบี้ยฝึก (เด็กฝึกมีแค่เบี้ย) · ค่าตอบแทนรายวัน/รายชั่วโมง/ต่อโชว์/ต่อโปรเจกต์ แสดงเป็นป้าย ไม่รวมในยอด เพราะระบบยังไม่มีจำนวนวันหรืองานจริง · OT = เบิกที่อนุมัติแล้วในเดือนนั้น · หักประกันสังคม 5% (ฐาน 1,650–17,500) สำหรับผู้มีสิทธิ์ · หัก ณ ที่จ่าย 3% สำหรับคนไม่มีประกันสังคมและเด็กฝึก — เป็นยอดประมาณการ ตรวจกับฝ่ายการเงินก่อนจ่ายจริง
           </p>
         </Card>
       ) : (
