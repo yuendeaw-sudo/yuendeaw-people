@@ -51,7 +51,7 @@ test("D1: calendar opens on today's year and month, with a next-year link when t
 test("D3: payroll shows 'ยังไม่ตั้งค่า' only when nobody has pay, formula untouched", () => {
   const s = read("app/(app)/payroll/page.tsx");
   // DATA-10: people with another compensation type (otherComp) also count as set up
-  assert.match(s, /const notSetUp = total === 0 && !rows\.some\(\(r\) => r\.pay( \|\| r\.otherComp\.length)?\);/);
+  assert.match(s, /const notSetUp = total === 0 && !rows\.some\(\(r\) => r\.pay \|\| r\.otherComp\.length\);/);
   assert.match(s, /value=\{notSetUp \? "ยังไม่ตั้งค่า" : formatTHB\(total\)\}/);
   assert.match(s, /ยังไม่มีข้อมูลเงินเดือน ตั้งค่าได้ที่หน้าข้อมูลพนักงาน \(บุคลากร → เลือกคน → ค่าตอบแทน\)/);
   assert.match(s, /href="\/people"/);
