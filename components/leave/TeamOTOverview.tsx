@@ -5,13 +5,14 @@ import { formatThaiDate, formatTHB } from "@/lib/utils";
 import { OT_TYPE_LABEL } from "@/lib/ot";
 import { OTApprovalRow } from "@/components/leave/OTApprovalRow";
 import { bangkokToday, monthRange, otMonthTotals } from "@/lib/team-overview";
+import { visiblePendingOT, type OTDecider } from "@/lib/ot-approval";
 
 // ภาพรวม OT ของทีม — รออนุมัติ (กดอนุมัติได้) + ยอดเดือนนี้ + ประวัติล่าสุด
 // DATA-07: ไม่ดึง "60 ใบล่าสุด" แล้วคำนวณจากชุดนั้นอีกต่อไป
 //  - รออนุมัติ: ดึงครบทุกใบ (เก่าสุดก่อน)
 //  - เดือนนี้: ดึงเฉพาะใบอนุมัติที่ work_date อยู่ในเดือนตามเวลาไทย
 //  - ล่าสุด: 10 ใบที่ตัดสินแล้ว (แสดงอย่างเดียว ไม่ใช้คำนวณ)
-export async function TeamOTOverview() {
+export async function TeamOTOverview({ viewer }: { viewer: OTDecider }) {
   const admin = createAdminClient();
   const range = monthRange(bangkokToday());
   const cols =
@@ -28,7 +29,8 @@ export async function TeamOTOverview() {
   ]);
   const loadError = !!(pendingRes.error || monthRes.error || historyRes.error);
 
-  const pending = (pendingRes.data ?? []).filter((r: any) => r.employees);
+  // DATA-17: ไม่แสดงคำขอของตัวเองในรายการรออนุมัติ (ยอดเดือนนี้และประวัติยังนับทุกคน)
+  const pending = visiblePendingOT(viewer, (pendingRes.data ?? []).filter((r: any) => r.employees));
   const month = otMonthTotals((monthRes.data ?? []).filter((r: any) => r.employees) as any[], range);
   const history = (historyRes.data ?? []).filter((r: any) => r.employees);
   const isEmpty = pending.length + history.length + month.count === 0;

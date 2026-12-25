@@ -188,7 +188,7 @@ export default async function TimeLeavePage() {
 
         {/* ภาพรวม OT ของทีม */}
         <div id="ot-approvals" className="scroll-mt-20">
-          <TeamOTOverview />
+          <TeamOTOverview viewer={{ isOwner: ctx.isOwner, employeeId: ctx.employeeId }} />
         </div>
 
         {/* ภาพรวมการลาของทีม */}
@@ -272,7 +272,7 @@ export default async function TimeLeavePage() {
       {/* ภาพรวม OT ของทีม (ผู้อนุมัติเห็น) */}
       {seesTeamOT(ctx) && (
         <div id="ot-approvals" className="scroll-mt-20">
-          <TeamOTOverview />
+          <TeamOTOverview viewer={{ isOwner: ctx.isOwner, employeeId: ctx.employeeId }} />
         </div>
       )}
 
