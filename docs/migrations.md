@@ -140,6 +140,7 @@ from supabase_migrations.schema_migrations order by version;
    insert into supabase_migrations.schema_migrations (version, name) values ('NNNN', 'ชื่อสั้น');
    ```
 4. merge แล้วรันที่ **Production** → บันทึกบรรทัดเดียวกัน → เปลี่ยน `—` เป็น `✓` ในไฟล์นี้
+5. **รัน CI ใหม่หลัง merge ทุกตัว**: เทสต์ทะเบียนดูแค่ไฟล์ใน branch ของตัวเอง ถ้าสอง PR จองเลขเดียวกันจะจับได้ก็ต่อเมื่อรันใหม่หลังอีกตัว merge แล้ว · workflow `data-15-migration-registry.yml` รันเองทุกครั้งที่ push เข้า `main` และทุก PR ที่เปิดอยู่ให้กด Re-run (หรือ rebase) หลังมี PR อื่นที่แตะ `supabase/migrations/` merge
 
 ## กติกาเลขไฟล์
 

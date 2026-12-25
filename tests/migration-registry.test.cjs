@@ -79,5 +79,41 @@ test("the Vercel list names every LINE_AI_* value PR #3 reads, and holds no secr
     "LINE_AI_CHANNEL_ACCESS_TOKEN", "LINE_AI_GROUP_AGENTS_JSON", "LINE_AI_MODEL", "PEOPLE_WORK_LIVE"]) {
     assert.ok(doc.includes("`" + name + "`"), `docs/migrations.md must list ${name}`);
   }
-  assert.doesNotMatch(doc, /sk-[A-Za-z0-9_-]{16,}|eyJ[A-Za-z0-9_-]{20,}\.|re_[A-Za-z0-9]{16,}/, "no key or token values in the doc");
+  assert.deepEqual(secretHits(doc), [], "no key or token values in the doc");
+});
+
+// Values that look like keys or tokens. Kept as one list so the doc check and the self-check below use the same rules.
+const SECRET_PATTERNS = [
+  ["OpenAI-style key", /sk-[A-Za-z0-9_-]{16,}/],
+  ["JWT", /eyJ[A-Za-z0-9_-]{20,}\./],
+  ["Resend key", /\bre_[A-Za-z0-9]{16,}/],
+  ["GitHub token", /\bgh[pousr]_[A-Za-z0-9]{20,}/],
+  ["GitHub fine-grained token", /\bgithub_pat_[A-Za-z0-9_]{20,}/],
+  ["Supabase secret key", /\bsb_secret_[A-Za-z0-9_-]{16,}/],
+  ["Supabase access token", /\bsbp_[A-Za-z0-9]{20,}/],
+  ["NAME=long value", /\b[A-Z][A-Z0-9_]{2,}\s*=\s*["'`]?[A-Za-z0-9_+/.=-]{24,}/],
+];
+function secretHits(text) {
+  return SECRET_PATTERNS.filter(([, re]) => re.test(text)).map(([name]) => name);
+}
+
+test("the secret check catches fake keys of every kind (and leaves names and short flags alone)", () => {
+  // fake values, built at run time so the repo holds no token-shaped string
+  const x = (n) => "A1b2C3d4".repeat(Math.ceil(n / 8)).slice(0, n);
+  const fakes = {
+    "OpenAI-style key": "sk-" + x(32),
+    "JWT": "eyJ" + x(30) + "." + x(20),
+    "Resend key": "re_" + x(24),
+    "GitHub token": "ghp_" + x(36),
+    "GitHub fine-grained token": "github_pat_" + x(40),
+    "Supabase secret key": "sb_secret_" + x(32),
+    "Supabase access token": "sbp_" + x(40),
+    "NAME=long value": "CONTENT_AGENT_TOKEN=" + x(32),
+  };
+  for (const [name, value] of Object.entries(fakes)) {
+    assert.ok(secretHits(doc + "\n| `X` | " + value + " |").includes(name), `secret check must catch a fake ${name}`);
+  }
+  for (const ok of ["`LINE_AI_ENABLED=true`", "PEOPLE_WORK_LIVE=1", "`SUPABASE_SERVICE_ROLE_KEY`", "OPENAI_MODEL=gpt-4.1-mini"]) {
+    assert.deepEqual(secretHits(ok), [], `${ok} is a name or short flag, not a secret`);
+  }
 });
