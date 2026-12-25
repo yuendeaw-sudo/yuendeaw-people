@@ -3,16 +3,20 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Avatar } from "@/components/ui";
-import { Icon } from "@/components/Icon";
 import { formatThaiDate } from "@/lib/utils";
 import { OT_TYPE_LABEL } from "@/lib/ot";
+import { decisionErrorMessage } from "@/lib/leave-approval";
+import { DecisionButtons } from "@/components/leave/DecisionButtons";
 
 export function OTApprovalRow({ req }: { req: any }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
 
+  const [err, setErr] = useState<string | null>(null);
+
   async function decide(status: "approved" | "rejected") {
     setBusy(status);
+    setErr(null);
     try {
       const r = await fetch("/api/ot/decide", {
         method: "POST",
@@ -20,6 +24,13 @@ export function OTApprovalRow({ req }: { req: any }) {
         body: JSON.stringify({ id: req.id, status }),
       });
       if (r.ok) router.refresh();
+      else {
+        console.error("OT decision failed", r.status);
+        setErr(decisionErrorMessage(null)); // never show the raw server text (A3)
+      }
+    } catch (e) {
+      console.error("OT decision failed", e);
+      setErr(decisionErrorMessage(e));
     } finally {
       setBusy(null);
     }
@@ -39,14 +50,17 @@ export function OTApprovalRow({ req }: { req: any }) {
         </div>
         {req.reason && <div className="text-xs text-ink mt-0.5 italic">“{req.reason}”</div>}
       </div>
-      <div className="flex gap-2">
-        <button onClick={() => decide("approved")} disabled={!!busy} className="btn bg-mint text-white text-xs px-3 py-1.5">
-          <Icon name="Check" className="size-3.5" /> อนุมัติ
-        </button>
-        <button onClick={() => decide("rejected")} disabled={!!busy} className="btn-outline !text-rose !border-rose/40 text-xs px-3 py-1.5">
-          <Icon name="X" className="size-3.5" /> ปฏิเสธ
-        </button>
-      </div>
+      <DecisionButtons
+        name={emp?.nickname || emp?.first_name || "พนักงาน"}
+        busy={busy}
+        onApprove={() => decide("approved")}
+        onReject={() => decide("rejected")}
+      />
+      {err && (
+        <p role="alert" className="w-full text-sm text-rose">
+          {err}
+        </p>
+      )}
     </div>
   );
 }

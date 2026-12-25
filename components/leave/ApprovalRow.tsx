@@ -7,28 +7,21 @@ import { Avatar } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { formatThaiDate } from "@/lib/utils";
 import { notifyEmployee } from "@/lib/notify";
+import { decideLeaveRequest } from "@/lib/leave-approval";
+import { DecisionButtons } from "@/components/leave/DecisionButtons";
 
 export function ApprovalRow({ req }: { req: any }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
 
   async function decide(status: "approved" | "rejected") {
     setBusy(status);
-    const supabase = createClient();
-    const { data: au } = await supabase.auth.getUser();
-    await supabase
-      .from("leave_requests")
-      .update({ status, decided_by: au.user?.id ?? null, decided_at: new Date().toISOString() })
-      .eq("id", req.id);
-    if (req.employee_id) {
-      await notifyEmployee(req.employee_id, {
-        title: status === "approved" ? "อนุมัติการลาแล้ว ✅" : "คำขอลาไม่ได้รับอนุมัติ",
-        body: `${req.leave_types?.name} · ${formatThaiDate(req.start_date)}`,
-        link: "/time-leave",
-        kind: "leave",
-      });
-    }
-    router.refresh();
+    setErr(null);
+    // A2 / DATA-11: the notification is sent only after the database saved the decision.
+    const failure = await decideLeaveRequest(createClient(), req, status, notifyEmployee, formatThaiDate);
+    if (failure) setErr(failure);
+    else router.refresh();
     setBusy(null);
   }
 
@@ -55,14 +48,17 @@ export function ApprovalRow({ req }: { req: any }) {
           </a>
         )}
       </div>
-      <div className="flex gap-2">
-        <button onClick={() => decide("approved")} disabled={!!busy} className="btn bg-mint text-white text-xs px-3 py-1.5">
-          <Icon name="Check" className="size-3.5" /> อนุมัติ
-        </button>
-        <button onClick={() => decide("rejected")} disabled={!!busy} className="btn bg-rose-soft text-rose text-xs px-3 py-1.5">
-          <Icon name="X" className="size-3.5" /> ปฏิเสธ
-        </button>
-      </div>
+      <DecisionButtons
+        name={emp?.nickname || emp?.first_name || "พนักงาน"}
+        busy={busy}
+        onApprove={() => decide("approved")}
+        onReject={() => decide("rejected")}
+      />
+      {err && (
+        <p role="alert" className="w-full text-sm text-rose">
+          {err}
+        </p>
+      )}
     </div>
   );
 }
