@@ -57,35 +57,44 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
       />
 
       <Card>
-        <form method="get" className="flex flex-wrap items-end gap-3" aria-label="เลือกเดือนเงินเดือน">
-          <a href={`/payroll?year=${prev.y}&month=${prev.m}`} className="btn-ghost min-h-[44px] inline-flex items-center gap-1" aria-label="เดือนก่อนหน้า">
-            <Icon name="ChevronLeft" className="size-4" /> ก่อนหน้า
-          </a>
-          <div>
+        {/* RAINBOW P4: phone = ก่อนหน้า · month · ถัดไป on top, pickers + button below; sm+ = one row */}
+        <form method="get" className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end" aria-label="เลือกเดือนเงินเดือน">
+          <div className="flex items-center justify-between gap-2 sm:contents">
+            <a href={`/payroll?year=${prev.y}&month=${prev.m}`} className="btn-ghost min-h-[44px] inline-flex items-center gap-1 sm:order-1" aria-label="เดือนก่อนหน้า">
+              <Icon name="ChevronLeft" className="size-4" /> ก่อนหน้า
+            </a>
+            <span data-payroll-current className="font-semibold text-center sm:hidden">{TH_MONTHS[month - 1]} {year + 543}</span>
+            {next.y <= maxYear ? (
+              <a href={`/payroll?year=${next.y}&month=${next.m}`} className="btn-ghost min-h-[44px] inline-flex items-center gap-1 sm:order-5" aria-label="เดือนถัดไป">
+                ถัดไป <Icon name="ChevronRight" className="size-4" />
+              </a>
+            ) : (
+              <span className="min-w-[5.5rem] sm:hidden" aria-hidden="true" />
+            )}
+          </div>
+          <div className="flex items-end gap-3 sm:contents">
+          <div className="flex-1 sm:flex-none sm:order-2">
             <label className="label" htmlFor="payroll-month">เดือน</label>
             <select id="payroll-month" name="month" defaultValue={String(month)} className="input min-h-[44px]">
               {TH_MONTHS.map((m, i) => <option key={m} value={String(i + 1)}>{m}</option>)}
             </select>
           </div>
-          <div>
+          <div className="flex-1 sm:flex-none sm:order-3">
             <label className="label" htmlFor="payroll-year">ปี (พ.ศ.)</label>
             <select id="payroll-year" name="year" defaultValue={String(year)} className="input min-h-[44px]">
               {years.map((y) => <option key={y} value={String(y)}>{y + 543}</option>)}
             </select>
           </div>
-          <button type="submit" className="btn-brand min-h-[44px]">ดูเดือนนี้</button>
-          {next.y <= maxYear && (
-            <a href={`/payroll?year=${next.y}&month=${next.m}`} className="btn-ghost min-h-[44px] inline-flex items-center gap-1" aria-label="เดือนถัดไป">
-              ถัดไป <Icon name="ChevronRight" className="size-4" />
-            </a>
-          )}
+          <button type="submit" className="btn-brand min-h-[44px] sm:order-4">ดู</button>
+          </div>
         </form>
         {!parsed.ok && <p role="alert" className="text-sm text-rose mt-3">{parsed.error} · แสดงเดือนปัจจุบันแทน</p>}
       </Card>
 
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
         <StatCard label="ค่าจ้างรวมประมาณ" value={notSetUp ? "ยังไม่ตั้งค่า" : formatTHB(total)} icon="Wallet" tone="brand" />
-        <StatCard label="คนที่มีค่าตอบแทน" value={paying} icon="Users" tone="mint" />
+        {/* RAINBOW P3: the count is people with an amount in the table; other types are counted apart */}
+        <StatCard label="คนที่มียอดในตาราง" value={paying} hint={otherCount ? `ค่าตอบแทนแบบอื่น ${otherCount} คน คิดแยก` : undefined} icon="Users" tone="mint" />
         <StatCard label="พนักงานทั้งหมด" value={rows.length} icon="IdCard" tone="sand" />
       </div>
 
@@ -137,7 +146,9 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
                         {r.pay ? formatTHB(r.pay) : "—"}
                         {r.otherComp.map((o) => (
                           <div key={o.compType} className="mt-1">
-                            <Badge tone="sand">{o.label} {formatTHB(o.rate)}/{o.unit} · ไม่รวมในยอด</Badge>
+                            {/* RAINBOW P1: one line at 390px, the note on its own small line */}
+                            <Badge tone="sand"><span className="whitespace-nowrap">{o.label} {formatTHB(o.rate)}/{o.unit}</span></Badge>
+                            <div className="text-xs text-muted mt-0.5 whitespace-nowrap">ไม่รวมในยอด</div>
                           </div>
                         ))}
                       </td>
@@ -150,7 +161,10 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
                       <td className="px-2 py-3 text-right">
                         {r.wht ? <span className="text-rose">−{formatTHB(r.wht)}</span> : "—"}
                       </td>
-                      <td className="px-2 py-3 text-right font-semibold">{formatTHB(r.net)}</td>
+                      <td className="px-2 py-3 text-right font-semibold">
+                        {/* RAINBOW P2: ฿0 for someone paid another way reads as "pay nothing" */}
+                        {r.net === 0 && r.otherComp.length ? <span data-payroll-separate className="font-normal text-muted">แยกคิด</span> : formatTHB(r.net)}
+                      </td>
                     </tr>
                   );
                 })}

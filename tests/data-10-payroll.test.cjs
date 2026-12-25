@@ -252,3 +252,23 @@ test("DATA-10 × #45: someone with only another compensation type is not 'ยั
   assert.equal(notSet(h), true, "nobody has any compensation → notice still shows");
   assert.ok(h.seen.props.some((p) => p.value === "ยังไม่ตั้งค่า"));
 });
+
+// ---- PPL-37: RAINBOW P1–P4 ----
+test("DATA-10 P1–P4: badge on one line, ฿0 other-comp reads แยกคิด, honest count card, phone month row", async () => {
+  const other = { employeeId: "a", code: "A", name: "QA a", type: "ฟรีแลนซ์", status: "freelance", pay: 0, otherComp: [{ compType: "per_show", label: "ต่อโชว์", unit: "โชว์", rate: 3000 }], ot: 0, bonus: 0, welfare: 0, sso: 0, wht: 0, net: 0, bankName: null, bankAccount: null };
+  const paid = { ...other, employeeId: "b", code: "B", name: "QA b", otherComp: [], pay: 20000, net: 19000 };
+  const h = harness({ rows: [other, paid], total: 19000 });
+  await load("app/(app)/payroll/page.tsx", h.mocks).default({ searchParams: Promise.resolve({ year: "2026", month: "3" }) });
+  const card = h.seen.props.find((p) => p.label === "คนที่มียอดในตาราง");
+  assert.ok(card, "P3 card relabelled");
+  assert.equal(card.value, 1, "only the person with an amount");
+  assert.equal(card.hint, "ค่าตอบแทนแบบอื่น 1 คน คิดแยก");
+  assert.equal(h.seen.props.filter((p) => p["data-payroll-separate"] !== undefined).length, 1, "P2 one แยกคิด cell");
+  const src = fs.readFileSync("app/(app)/payroll/page.tsx", "utf8");
+  assert.doesNotMatch(src, /· ไม่รวมในยอด<\/Badge>/, "P1 note moved out of the badge");
+  assert.match(src, /<span className="whitespace-nowrap">\{o\.label\}/);
+  assert.match(src, /text-xs text-muted mt-0\.5 whitespace-nowrap">ไม่รวมในยอด/);
+  assert.match(src, /data-payroll-current className="font-semibold text-center sm:hidden">\{TH_MONTHS\[month - 1\]\} \{year \+ 543\}/, "P4 month name between prev/next on phones");
+  assert.match(src, />ดู<\/button>/);
+  assert.doesNotMatch(src, /ดูเดือนนี้/);
+});
