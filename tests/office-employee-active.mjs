@@ -15,9 +15,9 @@ await writeFile(resolve(dir,'office-employee.mjs'),compile(employeeSource)
   .replace('"@/lib/supabase/admin"','"./fake-admin.mjs"')
   .replace('"./office-policy"','"./office-policy.mjs"'));
 await writeFile(resolve(dir,'fake-admin.mjs'),`
-export const db={employees:[],app_users:[],fail:false};
+export const db={employees:[],app_users:[],fail:false,authUser:null};
 export function createAdminClient(){
-  return {from(table){
+  return {auth:{async getUser(){return db.authUser?{data:{user:db.authUser},error:null}:{data:{user:null},error:{message:'bad token'}};}},from(table){
     let column,value;
     const q={select(){return q;},eq(c,v){column=c;value=v;return q;},
       async maybeSingle(){
@@ -29,7 +29,7 @@ export function createAdminClient(){
 }`);
 
 const {db}=await import(pathToFileURL(resolve(dir,'fake-admin.mjs')));
-const {employeeForUser}=await import(pathToFileURL(resolve(dir,'office-employee.mjs')));
+const {employeeForUser,employeeForToken}=await import(pathToFileURL(resolve(dir,'office-employee.mjs')));
 const {isOfficeEligible}=await import(pathToFileURL(resolve(dir,'office-policy.mjs')));
 
 const id='22222222-2222-4222-8222-222222222222';
@@ -65,9 +65,19 @@ assert.equal(await employeeForUser({...user,email_confirmed_at:undefined}),null)
 reset({is_owner:false,is_active:true});db.fail=true;
 await assert.rejects(()=>employeeForUser(user),/Employee directory unavailable/);
 
+// Token path (office app login): a verified token for an inactive account is refused too.
+const CLIENT='synthetic-office-client';
+const b64=o=>Buffer.from(JSON.stringify(o)).toString('base64url');
+const token=`${b64({alg:'none'})}.${b64({client_id:CLIENT,sub:id,exp:Math.floor(Date.now()/1000)+600})}.sig`;
+reset({is_owner:false,is_active:true});db.authUser=user;
+assert.equal((await employeeForToken(token,CLIENT))?.employeeId,'e-1','control: active account with a verified token enters');
+reset({is_owner:false,is_active:false});db.authUser=user;
+assert.equal(await employeeForToken(token,CLIENT),null,'inactive account must not enter through the token path');
+db.authUser=null;
+
 // Pure policy.
 assert.equal(isOfficeEligible(employee,{is_active:true},id),true);
 for(const profile of [null,{},{is_active:false},{is_active:null},{is_active:'true'}])assert.equal(isOfficeEligible(employee,profile,id),false);
 assert.equal(isOfficeEligible(null,{is_active:true},id),false);
 
-console.log('PASS office entry refuses inactive (departed/suspended) People OS accounts, fails closed on missing is_active, keeps staff/status/email rules');
+console.log('PASS office entry refuses inactive (departed/suspended) People OS accounts, fails closed on missing is_active, keeps staff/status/email rules, token path included');
