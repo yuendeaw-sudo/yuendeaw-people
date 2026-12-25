@@ -42,7 +42,12 @@ export default async function QuestsPage({ searchParams }: { searchParams: Promi
   ]);
 
   const list = quests ?? [];
-  const total = totalCount ?? list.length;
+  let total = totalCount ?? list.length;
+  // DATA-14 N3: เปิดหน้าเกินแถวสุดท้าย ฐานตอบช่วงว่าง (ไม่มี count) → นับแยกด้วยเงื่อนไขเดียวกัน ให้ยอดรวม/จำนวนหน้าไม่เป็น 0
+  if (!list.length && page > 1) {
+    const { count: all } = await supabase.from("quests").select("id", { count: "exact", head: true }).eq("employee_id", ctx.employeeId);
+    total = all ?? 0;
+  }
   const inProgress = inProgressCount ?? list.filter((q) => q.status === "in_progress").length;
   const completed = completedCount ?? list.filter((q) => q.status === "completed").length;
   const points = (myBadges ?? []).reduce((s, b) => s + Number(b.points || 0), 0);

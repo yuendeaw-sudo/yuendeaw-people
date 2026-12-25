@@ -276,7 +276,9 @@ test("N3: เปิดหน้าเกิน → 'ไม่มีรายก�
   assert.match(read("components/ListPager.tsx"), /if \(pages <= 1 \|\| page > pages\) return null/);
   for (const k of ["applications", "incidents", "quests"]) {
     assert.match(pages[k], /\) : page > 1 \? \(\s*<PageOutOfRange basePath="\/[a-z]+" page=\{page\}/, k);
+    assert.match(pages[k], /if \(!list\.length && page > 1\) \{\s*const \{ count: all \} = await supabase\.from\("[a-z]+"\)\.select\("id", \{ count: "exact", head: true \}\)/, k + " นับยอดจริงเมื่อเปิดหน้าเกิน");
   }
+  assert.match(pages.quests, /head: true \}\)\.eq\("employee_id", ctx\.employeeId\);\s*total = all/, "quests นับเฉพาะของตัวเองเหมือนเดิม");
 });
 
 test("N1/N2 applications: ป้าย 'ในหน้านี้' เมื่อหลายหน้า, กล่องแจ้งเด่น, ตัวเปลี่ยนหน้าบน+ล่าง · ตัวกรองไม่เปลี่ยน", () => {

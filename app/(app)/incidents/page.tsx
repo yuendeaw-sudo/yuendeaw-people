@@ -38,7 +38,12 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
   const employees = (emps ?? []).map((e) => ({ id: e.id, name: e.nickname || e.first_name }));
 
   const list = incidents ?? [];
-  const total = totalCount ?? list.length;
+  let total = totalCount ?? list.length;
+  // DATA-14 N3: เปิดหน้าเกินแถวสุดท้าย ฐานตอบช่วงว่าง (ไม่มี count) → นับแยกด้วยเงื่อนไขเดียวกัน ให้ยอดรวม/จำนวนหน้าไม่เป็น 0
+  if (!list.length && page > 1) {
+    const { count: all } = await supabase.from("incidents").select("id", { count: "exact", head: true });
+    total = all ?? 0;
+  }
   const open = openCount ?? list.filter((i) => i.status !== "closed").length;
 
   return (

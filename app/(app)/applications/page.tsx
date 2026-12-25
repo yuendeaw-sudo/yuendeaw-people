@@ -29,7 +29,12 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
     .range(from, to);
 
   const list = apps ?? [];
-  const total = count ?? list.length;
+  let total = count ?? list.length;
+  // DATA-14 N3: เปิดหน้าเกินแถวสุดท้าย ฐานตอบช่วงว่าง (ไม่มี count) → นับแยกด้วยเงื่อนไขเดียวกัน ให้ยอดรวม/จำนวนหน้าไม่เป็น 0
+  if (!list.length && page > 1) {
+    const { count: all } = await supabase.from("applications").select("id", { count: "exact", head: true });
+    total = all ?? 0;
+  }
   const paged = total > APPS_PAGE_SIZE;
   const th = (v: number) => v.toLocaleString("th-TH");
 
