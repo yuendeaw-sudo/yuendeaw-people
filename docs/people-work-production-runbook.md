@@ -11,6 +11,20 @@
 | เวลาที่ใช้โดยประมาณ | 15–20 นาที รวมตรวจก่อนและหลัง |
 | ตัวเปิดหน้า `/work` | Draft PR "ปลดล็อก /work บน production" + env `PEOPLE_WORK_LIVE=1` (Production) **ทำหลังข้อ 3 ผ่านเท่านั้น** |
 
+## ลำดับที่แนะนำ (เจ้าของเป็นคนสั่งทุกขั้น)
+
+| ลำดับ | ขั้น | เหตุผล |
+|---|---|---|
+| 1 | merge **#33** ทะเบียน migration | runbook นี้อ้าง `docs/migrations.md` และคอลัมน์ `note` ของทะเบียน ซึ่งมาจาก #33 |
+| 2 | merge **#32** ฐาน QA + seed ที่มีตัวกันฐานจริง | `docs/migrations.md` ลิงก์ไป `docs/qa-database.md` ของ #32 |
+| 3 | merge **#37** (SEC-M2) | ปิดทางให้บัญชีที่ถูกระงับผ่านหน้า login ก่อนเปิดใช้ระบบงาน |
+| 4 | **ตัดสิน M1** (ด่าน 1.5) ถ้าเลือกแก้ ให้รัน 0028 แก้ trigger ก่อน | ดูด่าน 1.5 |
+| 5 | **รัน 0026 แล้ว 0027** บนฐานจริง ตามข้อ 1–3 ของไฟล์นี้ | |
+| 6 | merge **#36** (ปลดล็อก /work) | ยังปิด `/work` อยู่จนกว่าจะตั้ง env |
+| 7 | ตั้ง `PEOPLE_WORK_LIVE=1` เฉพาะ Production แล้ว redeploy (ข้อ 4) | |
+
+#38 (ปุ่มอนุมัติ ชุด A) ไม่ผูกกับลำดับนี้ merge แยกได้
+
 ## 0026 และ 0027 ทำอะไร
 
 - **0026 (สิทธิ์บัญชี):** บัญชีที่ถูกระงับ (`app_users.is_active` ไม่ใช่ `true`) จะไม่ได้สิทธิ์ owner สิทธิ์ตามบทบาท หรือตัวตนพนักงานในฟังก์ชันของฐาน และแก้แถวของตัวเองไม่ได้
@@ -32,7 +46,11 @@
 ### 1.1 เตรียม
 
 1. เปิด Supabase Dashboard แล้วเลือก project **yuendeaw people** ดูให้แน่ว่ามุมซ้ายบนไม่ใช่ people-qa
-2. ไปที่ Database → Backups ดูว่ามี backup ล่าสุดภายใน 24 ชม. ถ้าไม่มี ให้หยุดและสร้างก่อน (ขึ้นกับแพ็กเกจของ Supabase)
+2. ไปที่ Database → Backups ดูว่ามี backup ล่าสุดภายใน 24 ชม. (มีหรือไม่ขึ้นกับแพ็กเกจของ Supabase)
+   - **ถ้าไม่มี backup:** รันต่อได้ เพราะ 0026/0027 ไม่แก้หรือลบข้อมูลเดิม (0026 เขียนทับแค่ 3 ฟังก์ชันกับ 1 policy, 0027 สร้างของใหม่ที่ขึ้นต้นด้วย `work_` เท่านั้น) ให้ใช้ทางสำรองนี้แทน
+     - **บังคับ:** เก็บ CSV จากข้อ 1.4 ไว้ในเครื่องก่อนรัน (ใช้คืน 0026 ตามข้อ 5.3)
+     - ถอน 0027 ใช้ข้อ 5.2 (ลบเฉพาะของ `work_` ที่ 0027 สร้าง)
+     - ถ้าเก็บ CSV ข้อ 1.4 ไม่ได้ ให้หยุด
 3. เปิด SQL Editor สร้าง snippet ใหม่ชื่อ `people-work-precheck`
 
 ### 1.2 สถานะฐาน (คำสั่งอ่านอย่างเดียว)
@@ -98,22 +116,42 @@ select 'policy', polname,
 from pg_policy where polname = 'app_users_self_update';
 ```
 
+### 1.5 ด่านตัดสิน M1 (ต้องผ่านก่อนข้อ 2)
+
+**M1 (จากผลตรวจ SNOW PPL-06):** trigger ของ 0024 กันแค่การแก้แถวของตัวเอง HR ที่มีสิทธิ์ `people:edit` จึงตั้ง `is_active = false` ให้บัญชี owner ได้ ก่อน 0026 ค่านี้ไม่มีผลกับสิทธิ์ในฐาน แต่หลัง 0026 owner คนนั้นจะ**เสียสิทธิ์ owner ใน SQL ทันที** ค่า `owners_not_active = 0` ในข้อ 1.2 กันได้แค่วันที่รัน
+
+ห้ามไปข้อ 2 จนกว่าเจ้าของ (พี่แก๊ป) ตัดสินแล้ว**อย่างใดอย่างหนึ่ง**:
+
+- [ ] **ทาง ก (แนะนำ):** รัน migration **0028** ที่แก้ trigger ให้คนที่ไม่ใช่ owner แก้ `is_active` / `is_owner` ของบัญชี owner ไม่ได้ ไฟล์ต้องผ่านการตรวจอิสระและทดสอบบน people-qa ก่อน แล้วรันบนฐานจริง**ก่อน** 0026
+- [ ] **ทาง ข:** เจ้าของรับความเสี่ยงเป็นลายลักษณ์อักษร (ข้อความในห้องหรือคอมเมนต์ใน PR ที่ระบุว่า "รับความเสี่ยง M1 รัน 0026 โดยยังไม่มี 0028") พร้อมลิงก์ข้อความนั้นในบันทึกการรัน
+
+ถ้ายังไม่ได้ตัดสิน ให้หยุดที่ข้อนี้ ไม่ต้องรันอะไร
+
 ---
 
 ## 2. รัน (เขียนฐานจริง ต้องได้รับอนุมัติก่อน)
+
+> ก่อนเริ่ม: ด่าน 1.5 (M1) ต้องติ๊กแล้ว 1 ทาง และข้อ 1.2 ผ่านครบ
 
 1. เปิดไฟล์ [`0026_shared_account_authority.sql`](https://github.com/yuendeaw-sudo/yuendeaw-people/blob/main/supabase/migrations/0026_shared_account_authority.sql) บน GitHub แล้วกด **Raw** คัดลอกทั้งไฟล์
 2. SQL Editor → snippet ใหม่ → วาง → ตรวจว่าบรรทัดแรกเป็น `-- Shared account authority` และบรรทัดท้ายเป็น `commit;` → **Run**
    - ต้องขึ้น `Success. No rows returned`
    - ถ้าขึ้น error ไม่มีอะไรถูกเขียน (อยู่ใน transaction) ให้หยุด จดข้อความ error แล้วไม่ต้องรัน 0027
-3. ทำแบบเดียวกันกับ [`0027_people_work_initial.sql`](https://github.com/yuendeaw-sudo/yuendeaw-people/blob/main/supabase/migrations/0027_people_work_initial.sql) (ยาวประมาณ 950 บรรทัด บรรทัดแรก `-- People Work initial schema` บรรทัดท้าย `commit;`)
-   > **0027 รันซ้ำไม่ได้** (`create table` / `create function` ไม่มี `if not exists`) แต่ทั้งไฟล์อยู่ใน `begin` … `commit` เดียว ถ้าเผลอรันซ้ำ จะขึ้น error เช่น `relation "work_principals" already exists` แล้วย้อนทั้งหมด **ไม่มีอะไรถูกเขียนเพิ่มและไม่มีผลข้างเคียง** ไม่ต้องย้อนอะไร ให้ไปหัวข้อ 3 (ตรวจหลังรัน) ต่อได้เลย ส่วน 0026 รันซ้ำได้ (`create or replace`)
-4. บันทึกลงทะเบียน migration:
+3. **บันทึกแถว 0026 ลงทะเบียนทันที** (ไม่รอ 0027 เพื่อไม่ให้ 0026 รันแล้วแต่ไม่ถูกบันทึก ถ้า 0027 พัง)
    ```sql
    insert into supabase_migrations.schema_migrations (version, name, note)
-   values ('0026','shared_account_authority','PR #35'), ('0027','people_work_initial','PR #35')
+   values ('0026','shared_account_authority','PR #35')
    on conflict (version) do nothing;
    ```
+4. ทำแบบเดียวกับข้อ 2 กับ [`0027_people_work_initial.sql`](https://github.com/yuendeaw-sudo/yuendeaw-people/blob/main/supabase/migrations/0027_people_work_initial.sql) (ยาวประมาณ 950 บรรทัด บรรทัดแรก `-- People Work initial schema` บรรทัดท้าย `commit;`)
+   > **0027 รันซ้ำไม่ได้** (`create table` / `create function` ไม่มี `if not exists`) แต่ทั้งไฟล์อยู่ใน `begin` … `commit` เดียว ถ้าเผลอรันซ้ำ จะขึ้น error เช่น `relation "work_principals" already exists` แล้วย้อนทั้งหมด **ไม่มีอะไรถูกเขียนเพิ่มและไม่มีผลข้างเคียง** ไม่ต้องย้อนอะไร ให้ไปหัวข้อ 3 (ตรวจหลังรัน) ต่อได้เลย ส่วน 0026 รันซ้ำได้ (`create or replace`)
+5. **บันทึกแถว 0027** หลัง 0027 ขึ้น `Success` เท่านั้น
+   ```sql
+   insert into supabase_migrations.schema_migrations (version, name, note)
+   values ('0027','people_work_initial','PR #35')
+   on conflict (version) do nothing;
+   ```
+   ถ้า 0027 error ไม่ต้องบันทึก 0027 (แถว 0026 ที่บันทึกในข้อ 3 ถูกต้องแล้ว) ให้หยุดและรายงาน
 
 > ห้ามใช้ `supabase db push` หรือ `supabase migration up` กับฐานจริง เพราะทะเบียนบนฐานจริงไม่ได้บันทึก 0012/0025 แบบ CLI และอาจรันไฟล์อื่นซ้ำ
 
@@ -137,13 +175,17 @@ select json_build_object(
  'current_employee_checks_active', (select pg_get_functiondef('public.current_employee_id()'::regprocedure) like '%is_active is true%'),
  'self_update_policy', (select pg_get_expr(polqual, polrelid) from pg_policy where polname='app_users_self_update'),
  'app_users_upd_cols', (select json_agg(column_name order by column_name) from information_schema.column_privileges where table_schema='public' and table_name='app_users' and grantee='authenticated' and privilege_type='UPDATE'),
- 'guard_trigger', exists(select 1 from pg_trigger where tgname='trg_guard_app_users_update' and not tgisinternal)
+ 'guard_trigger', exists(select 1 from pg_trigger where tgname='trg_guard_app_users_update' and not tgisinternal),
+ 'owners_total', (select count(*) from app_users where is_owner),
+ 'owners_not_active', (select count(*) from app_users where is_owner and is_active is not true)
 )::text as result;
 ```
 
 | ค่า | ต้องเป็น |
 |---|---|
 | `migrations_26_27` | `["0026","0027"]` |
+| `owners_total` | ≥ 1 และเท่ากับค่าในข้อ 1.2 |
+| `owners_not_active` | `0` **ถ้าไม่ใช่ 0 ให้ไปข้อ 5.3 ทันที** (owner คนนั้นเสียสิทธิ์ owner แล้ว) |
 | `work_tables` | `13` |
 | `work_tables_rls_off` | `0` |
 | `work_functions` | `27` |
@@ -175,11 +217,15 @@ select json_build_object(
 ## 4. เปิด /work บนเว็บจริง (หลังข้อ 3 ผ่าน และเจ้าของอนุมัติ)
 
 1. Merge Draft PR "ปลดล็อก /work บน production" (ตอนนี้ยังปิด `/work` อยู่ เพราะ env ยังไม่ตั้ง)
-2. Vercel → yuendeaw-people → Settings → Environment Variables → Add
+2. **เช็ก URL ฐานบน Production ให้ตรงตัว:** Vercel → yuendeaw-people → Settings → Environment Variables → เปิดค่า `NEXT_PUBLIC_SUPABASE_URL` ของ Production ต้องเป็น `https://bhvbkqcporxbfobehvns.supabase.co` ทุกตัวอักษร
+   - ไม่มี `/` ท้าย ไม่มีช่องว่างหน้าหรือหลัง และเป็น `https://`
+   - ถ้าไม่ตรง `/work` จะยังเป็น 404 แม้ตั้ง flag แล้ว (ปลอดภัย แต่ทำให้งง) ให้แก้ค่าให้ตรงก่อน แล้ว redeploy ในข้อ 4
+3. Vercel → yuendeaw-people → Settings → Environment Variables → Add
    - Key `PEOPLE_WORK_LIVE` ค่า `1`
    - Environment เลือก **Production เท่านั้น**
-3. Redeploy production
-4. ทดสอบ
+   - ค่าต้องเป็น `1` ตรงตัว (ไม่ใช่ `true` และไม่มีช่องว่าง)
+4. Redeploy production
+5. ทดสอบ
    - owner เปิด https://people.yuendeaw.com/work ต้องเห็นหน้า "งาน" และเมนู "งาน"
    - owner เปิด /work/settings สร้างโปรเจกต์แรก แล้ว enroll พนักงาน
    - พนักงานที่ยังไม่ถูก enroll ต้องไม่เห็นข้อมูลโปรเจกต์ของคนอื่น
@@ -233,7 +279,7 @@ commit;
 ใช้เมื่อหลังรัน 0026 มีคนที่ควรมีสิทธิ์เข้าไม่ได้
 
 - ทางที่ดีที่สุด: ใช้ CSV จากข้อ 1.4 โดยรัน `definition` ของแต่ละฟังก์ชันตามที่บันทึกไว้ แล้วใช้ `alter policy` ด้วยข้อความ using/with check เดิม
-- ถ้าไม่มี CSV: ใช้ค่าเดิมจาก `0002_rls.sql` ด้านล่าง ซึ่งตรงกับสถานะหลัง 0024 เพราะ 0024 ไม่ได้แก้ 3 ฟังก์ชันและ policy นี้
+- ถ้าไม่มี CSV (ไม่ควรเกิด เพราะข้อ 1.1 บังคับเก็บ CSV เมื่อไม่มี backup): ใช้ค่าเดิมจาก `0002_rls.sql` ด้านล่าง ซึ่งตรงกับสถานะหลัง 0024 เพราะ 0024 ไม่ได้แก้ 3 ฟังก์ชันและ policy นี้
 
 ```sql
 begin;

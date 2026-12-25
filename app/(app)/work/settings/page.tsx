@@ -1,4 +1,4 @@
-// Owner-only Work settings (spec B1). Same QA gate as /work; production is always notFound().
+// Owner-only Work settings (spec B1). Same gate as /work (workEnabled): QA preview, or production only when workLiveEnabled (PEOPLE_WORK_LIVE=1 + production DB + Vercel production); otherwise notFound().
 import { notFound } from "next/navigation";
 import { workEnabled } from "@/lib/work-preview-gate";
 import { WorkOwnerRoles, WorkOwnerEnrollment, WorkOwnerProjectCreate, WorkOwnerSchedule } from "@/components/work/WorkOwnerRoles";

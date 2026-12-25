@@ -1,5 +1,6 @@
-/** Work route is off everywhere except two QA-only cases. It never opens on the
- * production database, even if every flag is set.
+/** QA preview gate for /work. On its own it never opens on the production
+ * database, even if every QA flag is set; production uses workLiveEnabled below.
+ * It opens only in two QA cases:
  *  1) Local development against a local Supabase (127.0.0.1:54321).
  *  2) Hosted QA: the people-qa project (ref below) + PEOPLE_WORK_QA=1, outside
  *     Vercel production. Work code uses only the signed-in session client.
