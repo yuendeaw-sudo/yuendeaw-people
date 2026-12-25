@@ -13,6 +13,7 @@ import { LeaveBalances } from "@/components/leave/LeaveBalances";
 import { WorkArrangement } from "@/components/leave/WorkArrangement";
 import { OvertimeCard } from "@/components/leave/OvertimeCard";
 import { TeamOTOverview } from "@/components/leave/TeamOTOverview";
+import { bangkokToday, addDays, UPCOMING_LEAVE_WINDOW_DAYS, NON_ABSENCE_LEAVE_KEYS } from "@/lib/team-overview";
 import { CompDayOffCard } from "@/components/leave/CompDayOffCard";
 import { CompDayOffGrant } from "@/components/leave/CompDayOffGrant";
 import { LeavePolicyGuide } from "@/components/leave/LeavePolicyGuide";
@@ -81,7 +82,8 @@ export default async function TimeLeavePage() {
   // owner: ภาพรวมการลาของทีม (คนที่อนุมัติแล้ว ยังไม่จบ) — ไม่ใช่ WFH/ออกกอง
   async function loadTeamLeaves() {
     if (!ctx.isOwner) return { teamLeaves: [] as any[], onLeaveToday: [] as any[] };
-    const today = new Date().toISOString().slice(0, 10);
+    // DATA-07: กรองด้วยวันที่ (เวลาไทย) แทนการจำกัด 60 แถว ซึ่งเดิมนับ WFH/ออกกองก่อนกรองทิ้งด้วย
+    const today = bangkokToday();
     const { data } = await supabase
       .from("leave_requests")
       .select(
@@ -89,10 +91,10 @@ export default async function TimeLeavePage() {
       )
       .eq("status", "approved")
       .gte("end_date", today)
-      .order("start_date", { ascending: true })
-      .limit(60);
+      .lte("start_date", addDays(today, UPCOMING_LEAVE_WINDOW_DAYS))
+      .order("start_date", { ascending: true });
     const teamLeaves = (data ?? []).filter(
-      (r: any) => r.employees && !["wfh", "onsite", "event"].includes(r.leave_types?.key)
+      (r: any) => r.employees && !NON_ABSENCE_LEAVE_KEYS.includes(r.leave_types?.key)
     );
     const onLeaveToday = teamLeaves.filter((r: any) => r.start_date <= today && r.end_date >= today);
     return { teamLeaves, onLeaveToday };
