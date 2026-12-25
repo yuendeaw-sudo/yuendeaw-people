@@ -107,6 +107,7 @@ from pg_policy where polname = 'app_users_self_update';
    - ต้องขึ้น `Success. No rows returned`
    - ถ้าขึ้น error ไม่มีอะไรถูกเขียน (อยู่ใน transaction) ให้หยุด จดข้อความ error แล้วไม่ต้องรัน 0027
 3. ทำแบบเดียวกันกับ [`0027_people_work_initial.sql`](https://github.com/yuendeaw-sudo/yuendeaw-people/blob/main/supabase/migrations/0027_people_work_initial.sql) (ยาวประมาณ 950 บรรทัด บรรทัดแรก `-- People Work initial schema` บรรทัดท้าย `commit;`)
+   > **0027 รันซ้ำไม่ได้** (`create table` / `create function` ไม่มี `if not exists`) แต่ทั้งไฟล์อยู่ใน `begin` … `commit` เดียว ถ้าเผลอรันซ้ำ จะขึ้น error เช่น `relation "work_principals" already exists` แล้วย้อนทั้งหมด **ไม่มีอะไรถูกเขียนเพิ่มและไม่มีผลข้างเคียง** ไม่ต้องย้อนอะไร ให้ไปหัวข้อ 3 (ตรวจหลังรัน) ต่อได้เลย ส่วน 0026 รันซ้ำได้ (`create or replace`)
 4. บันทึกลงทะเบียน migration:
    ```sql
    insert into supabase_migrations.schema_migrations (version, name, note)
