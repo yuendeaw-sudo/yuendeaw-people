@@ -5,16 +5,31 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Icon } from "@/components/Icon";
 import { formatThaiDate } from "@/lib/utils";
+import { decisionErrorMessage, decisionSaved } from "@/lib/leave-approval";
+import { APPROVE_CLASS, REJECT_CLASS } from "@/components/leave/DecisionButtons";
 
 export function ConfirmLeaveRow({ req }: { req: any }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
 
   async function decide(status: "approved" | "cancelled") {
     setBusy(true);
-    await createClient().from("leave_requests").update({ status }).eq("id", req.id);
-    router.refresh();
-    setBusy(false);
+    setErr(null);
+    try {
+      const result = await createClient().from("leave_requests").update({ status }).eq("id", req.id).select("id, status");
+      if (!decisionSaved(result, status)) {
+        if (result.error) console.error("leave confirm failed", result.error);
+        setErr(decisionErrorMessage(result.error)); // DATA-11
+        return;
+      }
+      router.refresh();
+    } catch (e) {
+      console.error("leave confirm failed", e);
+      setErr(decisionErrorMessage(e));
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -32,14 +47,19 @@ export function ConfirmLeaveRow({ req }: { req: any }) {
         </div>
         {req.hr_comment && <div className="text-xs text-muted mt-0.5 italic">บันทึก HR: “{req.hr_comment}”</div>}
       </div>
-      <div className="flex gap-2">
-        <button onClick={() => decide("approved")} disabled={busy} className="btn bg-mint text-white text-xs px-3 py-1.5">
+      <div className="flex w-full gap-2 sm:w-auto">
+        <button type="button" onClick={() => decide("approved")} disabled={busy} className={APPROVE_CLASS}>
           <Icon name="Check" className="size-3.5" /> ยืนยัน
         </button>
-        <button onClick={() => decide("cancelled")} disabled={busy} className="btn bg-rose-soft text-rose text-xs px-3 py-1.5">
+        <button type="button" onClick={() => decide("cancelled")} disabled={busy} className={REJECT_CLASS}>
           ไม่ใช่
         </button>
       </div>
+      {err && (
+        <p role="alert" className="w-full text-sm text-rose">
+          {err}
+        </p>
+      )}
     </div>
   );
 }

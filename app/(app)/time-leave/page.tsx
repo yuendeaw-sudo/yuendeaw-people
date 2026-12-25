@@ -17,6 +17,7 @@ import { CompDayOffCard } from "@/components/leave/CompDayOffCard";
 import { CompDayOffGrant } from "@/components/leave/CompDayOffGrant";
 import { LeavePolicyGuide } from "@/components/leave/LeavePolicyGuide";
 import { computeLeaveLimits, type LeaveLimits } from "@/lib/leave";
+import { showsApprovalBox, visiblePendingLeave, type ApprovalViewer } from "@/lib/leave-approval";
 
 // leave types shown in the "ขอลา" form.
 // (WFH/on-site/event are NOT leave; "unpaid"/LWOP is a special case handled via HR, not self-service)
@@ -25,7 +26,11 @@ const LEAVE_KEYS = ["sick", "personal", "annual", "emergency"];
 export default async function TimeLeavePage() {
   const ctx = (await getAccessContext())!;
   const supabase = await createClient();
-  const canApprove = can(ctx, "time_leave", "approve") || can(ctx, "time_leave", "view");
+  // A1: time_leave:view is held by every employee, so it must NOT open the approval box.
+  const viewer: ApprovalViewer = {
+    employeeId: ctx.employeeId,
+    decideAll: ctx.isOwner || can(ctx, "time_leave", "approve") || can(ctx, "time_leave", "edit"),
+  };
   const canKeySpecial = ctx.isOwner || can(ctx, "time_leave", "create");
 
   // The four blocks are independent → fetch them concurrently instead of in series.
@@ -62,16 +67,24 @@ export default async function TimeLeavePage() {
     };
   }
 
-  async function loadPending() {
-    if (!canApprove) return [] as any[];
+  // A manager without approve/edit still decides for direct reports (is_manager_of in RLS).
+  async function loadHasDirectReports() {
+    if (viewer.decideAll || !ctx.employeeId) return false;
+    const { data } = await supabase.from("employees").select("id").eq("manager_id", ctx.employeeId).limit(1);
+    return (data ?? []).length > 0;
+  }
+
+  async function loadPending(hasDirectReports: boolean) {
+    if (!showsApprovalBox(viewer, hasDirectReports)) return [] as any[];
     const { data } = await supabase
       .from("leave_requests")
       .select(
-        "id, employee_id, start_date, end_date, total_days, reason, evidence_path, leave_types(name), employees!leave_requests_employee_id_fkey(first_name, nickname)"
+        "id, employee_id, start_date, end_date, total_days, reason, evidence_path, leave_types(name), employees!leave_requests_employee_id_fkey(first_name, nickname, manager_id)"
       )
       .eq("status", "pending")
       .order("created_at", { ascending: true });
-    return (data ?? []).filter((r: any) => r.employees);
+    // never your own request; without approve/edit only your direct reports
+    return visiblePendingLeave((data ?? []) as any[], viewer);
   }
 
   async function loadSpecial() {
@@ -106,10 +119,12 @@ export default async function TimeLeavePage() {
     return { teamLeaves, onLeaveToday };
   }
 
+  const hasDirectReports = await loadHasDirectReports();
+  const canApprove = showsApprovalBox(viewer, hasDirectReports);
   const [leaveTypes, personal, pending, special, team] = await Promise.all([
     loadLeaveTypes(),
     loadPersonal(),
-    loadPending(),
+    loadPending(hasDirectReports),
     loadSpecial(),
     loadTeamLeaves(),
   ]);
