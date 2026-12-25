@@ -26,12 +26,15 @@ export function LeaveRequestForm({
   employeeId,
   limits,
   hideTriggerOnMobile = false,
+  limitsError = false,
 }: {
   leaveTypes: LeaveType[];
   employeeId: string;
   limits?: LeaveLimits | null;
   /** C1: หน้า /time-leave มีปุ่มทางลัด "ขอลา" บนมือถือแล้ว จึงซ่อนปุ่มนี้ที่ <640px */
   hideTriggerOnMobile?: boolean;
+  /** Quota could not be loaded: the form cannot check remaining days, so it says so. */
+  limitsError?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -54,6 +57,7 @@ export function LeaveRequestForm({
   const selKey = selected?.key;
   const annualBlocked = selKey === "annual" && !!limits?.annual.locked;
   const balanceLine = leaveBalanceLine(selKey, limits);
+  const quotaUnknown = limitsError && (selKey === "annual" || selKey === "personal");
 
   function pickFile(f: File | null) {
     setError(null);
@@ -161,7 +165,12 @@ export function LeaveRequestForm({
                   ))}
                 </select>
                 {/* C4 */}
-                {annualBlocked ? (
+                {quotaUnknown ? (
+                  <div role="alert" data-testid="leave-limits-error" className="mt-1.5 rounded-xl bg-amber-soft text-[#7a5200] text-sm px-3 py-2 flex items-center gap-2">
+                    <Icon name="AlertTriangle" className="size-4 shrink-0" />
+                    โหลดสิทธิ์วันลาไม่สำเร็จ ระบบยังตรวจวันคงเหลือให้ไม่ได้ ลองโหลดหน้าใหม่ หรือสอบถาม HR ก่อนยื่น
+                  </div>
+                ) : annualBlocked ? (
                   <div id={`${uid}-balance`} data-testid="leave-balance-line" className="mt-1.5 rounded-xl bg-rose-soft text-rose text-sm px-3 py-2 flex items-center gap-2">
                     <Icon name="Lock" className="size-4 shrink-0" />
                     {balanceLine}

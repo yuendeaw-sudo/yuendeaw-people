@@ -14,6 +14,7 @@ import { countPeopleGroups, type PeopleGroupInput } from "@/lib/people-groups";
 import { stipendDays, stipendAmount, evalDueFromStart, DEFAULT_STIPEND } from "@/lib/intern";
 import { loadDecisionItems, loadPendingLeave } from "@/lib/pending-decisions";
 import { DecisionInbox } from "@/components/leave/DecisionInbox";
+import { loadLeaveSummary, type LeaveSummary } from "@/lib/leave";
 
 export default async function DashboardPage() {
   const ctx = (await getAccessContext())!;
@@ -24,22 +25,20 @@ export default async function DashboardPage() {
   const greet = hour < 12 ? "สวัสดีตอนเช้า" : hour < 17 ? "สวัสดีตอนบ่าย" : hour < 20 ? "สวัสดีตอนเย็น" : "สวัสดีตอนค่ำ";
 
   // The personal / HR / leave blocks are independent → run them concurrently.
-  const year = new Date().getFullYear();
 
   async function loadPersonal() {
     if (!ctx.employeeId)
-      return { myBalances: [] as any[], myRequests: [] as any[], empTypeKey: "full_time", empStart: null as string | null };
+      return { mySummary: null as LeaveSummary | null, leaveError: false, myRequests: [] as any[], empTypeKey: "full_time", empStart: null as string | null };
     const { data: emp } = await supabase
       .from("employees")
       .select("start_date, employment_types(key)")
       .eq("id", ctx.employeeId)
       .maybeSingle();
-    const [{ data: bal }, { data: req }] = await Promise.all([
-      supabase
-        .from("leave_balances")
-        .select("entitled_days, used_days, leave_types(name, color)")
-        .eq("employee_id", ctx.employeeId)
-        .eq("year", year),
+    const empTypeKey = (emp as any)?.employment_types?.key ?? "full_time";
+    const empStart = (emp as any)?.start_date ?? null;
+    // วันลาคงเหลือ: คำนวณจากนโยบาย + คำขอลา (ตัวเดียวกับหน้าลาและตัวกันลาเกิน) ไม่อ่าน leave_balances
+    const [leave, { data: req }] = await Promise.all([
+      loadLeaveSummary(supabase, ctx.employeeId, empStart, empTypeKey),
       supabase
         .from("leave_requests")
         .select("id, start_date, end_date, status, leave_types(name)")
@@ -48,10 +47,11 @@ export default async function DashboardPage() {
         .limit(5),
     ]);
     return {
-      myBalances: bal ?? [],
+      mySummary: leave.error ? null : leave.summary,
+      leaveError: leave.error,
       myRequests: req ?? [],
-      empTypeKey: (emp as any)?.employment_types?.key ?? "full_time",
-      empStart: (emp as any)?.start_date ?? null,
+      empTypeKey,
+      empStart,
     };
   }
 
@@ -78,7 +78,7 @@ export default async function DashboardPage() {
 
   const [personal, hr, decisions] = await Promise.all([loadPersonal(), loadHR(), loadDecisions()]);
   const { pendingLeave, canApproveLeave, decisionItems } = decisions;
-  const { myBalances, myRequests, empTypeKey, empStart } = personal;
+  const { mySummary, leaveError, myRequests, empTypeKey, empStart } = personal;
   const { counts, newApps } = hr;
 
   // เด็กฝึกงาน: หน้าหลัก = บันทึกเข้างาน + ความคืบหน้า (แทนการ์ดวันลา)
@@ -207,26 +207,41 @@ export default async function DashboardPage() {
               จัดการ →
             </Link>
           </div>
-          {myBalances.length ? (
+          {mySummary ? (
             <div className="space-y-3">
-              {myBalances.map((b, i) => {
-                const remain = Number(b.entitled_days) - Number(b.used_days);
-                const pct = b.entitled_days ? (Number(b.used_days) / Number(b.entitled_days)) * 100 : 0;
+              {[
+                { key: "annual", name: "พักร้อน", q: mySummary.annual, locked: mySummary.annual.locked },
+                { key: "personal", name: "ลากิจ", q: mySummary.personal, locked: false },
+              ].map(({ key, name, q, locked }) => {
+                const pct = q.entitled ? ((q.entitled - q.available) / q.entitled) * 100 : 0;
                 return (
-                  <div key={i}>
+                  <div key={key}>
                     <div className="flex justify-between text-sm mb-1">
-                      <span>{b.leave_types?.name}</span>
-                      <span className="text-muted">
-                        เหลือ <b className="text-ink">{remain}</b> / {b.entitled_days} วัน
-                      </span>
+                      <span>{name}</span>
+                      {locked ? (
+                        <span className="text-muted">ยังไม่มีสิทธิ์ · อีก {mySummary.annual.monthsToUnlock} เดือน</span>
+                      ) : (
+                        <span className="text-muted">
+                          เหลือ <b className="text-ink">{q.available}</b> / {q.entitled} วัน
+                        </span>
+                      )}
                     </div>
-                    <div className="h-2 rounded-full bg-sand overflow-hidden">
-                      <div className="h-full rounded-full bg-brand" style={{ width: `${Math.min(pct, 100)}%` }} />
-                    </div>
+                    {!locked && (
+                      <div className="h-2 rounded-full bg-sand overflow-hidden">
+                        <div className="h-full rounded-full bg-brand" style={{ width: `${Math.min(pct, 100)}%` }} />
+                      </div>
+                    )}
                   </div>
                 );
               })}
+              <div className="flex justify-between text-sm">
+                <span>ลาป่วย</span>
+                <span className="text-muted">ใช้ไป <b className="text-ink">{mySummary.sick.used}</b> วัน · ได้ค่าจ้างไม่เกิน {mySummary.sick.cap} วัน</span>
+              </div>
+              <p className="text-xs text-muted">คงเหลือหักรายการรออนุมัติและรอยืนยันแล้ว ตัวเลขเดียวกับหน้าการลา</p>
             </div>
+          ) : leaveError ? (
+            <p role="alert" className="text-sm text-rose">ไม่สามารถโหลดวันลาคงเหลือได้ กรุณาลองใหม่อีกครั้ง</p>
           ) : (
             <p className="text-sm text-muted">ยังไม่มีข้อมูลวันลาในปีนี้</p>
           )}

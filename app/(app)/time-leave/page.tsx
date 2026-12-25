@@ -43,7 +43,7 @@ export default async function TimeLeavePage() {
   }
 
   async function loadPersonal() {
-    if (!ctx.employeeId) return { myRequests: [] as any[], empInfo: null as any, limits: null as LeaveLimits | null };
+    if (!ctx.employeeId) return { myRequests: [] as any[], empInfo: null as any, limits: null as LeaveLimits | null, limitsError: false };
     const [{ data: reqs }, { data: emp }] = await Promise.all([
       supabase
         .from("leave_requests")
@@ -62,6 +62,7 @@ export default async function TimeLeavePage() {
       myRequests: (reqs ?? []).filter((r: any) => !["wfh", "onsite", "event"].includes(r.leave_types?.key)),
       empInfo: emp,
       limits,
+      limitsError: limits === null,
     };
   }
 
@@ -107,7 +108,7 @@ export default async function TimeLeavePage() {
   ]);
   const { canApprove, rows: pending, today: todayTh } = pendingLeave;
   const decisionItems = await loadDecisionItems(supabase, ctx, pendingLeave);
-  const { myRequests, empInfo, limits } = personal;
+  const { myRequests, empInfo, limits, limitsError } = personal;
   const { spEmployees, spLeaveTypes } = special;
   const { teamLeaves, onLeaveToday } = team;
 
@@ -237,7 +238,7 @@ export default async function TimeLeavePage() {
           <div className="flex flex-wrap gap-2">
               <Link href="/calendar" className="btn bg-sand"><Icon name="CalendarDays" className="size-4" />ปฏิทิน &amp; วันหยุด</Link>
             {canKeySpecial && <SpecialLeaveForm employees={spEmployees} leaveTypes={spLeaveTypes} />}
-            {ctx.employeeId && <LeaveRequestForm leaveTypes={leaveTypes ?? []} employeeId={ctx.employeeId} limits={limits} hideTriggerOnMobile />}
+            {ctx.employeeId && <LeaveRequestForm leaveTypes={leaveTypes ?? []} employeeId={ctx.employeeId} limits={limits} limitsError={limitsError} hideTriggerOnMobile />}
           </div>
         }
       />
