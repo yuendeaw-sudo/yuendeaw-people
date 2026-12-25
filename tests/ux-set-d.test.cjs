@@ -54,7 +54,8 @@ test("D3: payroll shows 'ยังไม่ตั้งค่า' only when nobo
   assert.match(s, /value=\{notSetUp \? "ยังไม่ตั้งค่า" : formatTHB\(total\)\}/);
   assert.match(s, /ยังไม่มีข้อมูลเงินเดือน ตั้งค่าได้ที่หน้าข้อมูลพนักงาน \(บุคลากร → เลือกคน → ค่าตอบแทน\)/);
   assert.match(s, /href="\/people"/);
-  assert.match(s, /computePayroll\(supabase, year, month\)/);
+  // formula untouched; DATA-19 (#46) may add the admin OT client as a 4th argument
+  assert.match(s, /computePayroll\(supabase, year, month(, createAdminClient\(\))?\)/);
 });
 
 test("D4: sidebar keeps the active item in view and shows a shade while more items are below", () => {
