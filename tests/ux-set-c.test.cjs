@@ -97,6 +97,10 @@ test("C1: shortcut row on mobile only, 3 buttons ≥44px opening the existing fo
   const qa = read("components/leave/MobileQuickActions.tsx");
   assert.match(qa, /sm:hidden grid grid-cols-3/);
   assert.match(qa, /min-h-\[44px\]/);
+  // RAINBOW PPL-19: break only after "/", never inside "นอกออฟฟิศ"
+  assert.match(qa, /split\(\/\(\?<=\\\/\) \/\)/);
+  assert.match(qa, /className="whitespace-nowrap"/);
+  assert.deepEqual("WFH / นอกออฟฟิศ".split(/(?<=\/) /), ["WFH /", "นอกออฟฟิศ"]);
   for (const [form, label] of [["leave", "ขอลา"], ["wfh", "WFH / นอกออฟฟิศ"], ["ot", "เบิก OT"]]) {
     assert.ok(qa.includes(`form: "${form}", label: "${label}"`), label);
   }

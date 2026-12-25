@@ -1,5 +1,6 @@
 "use client";
 
+import { Fragment } from "react";
 import { Icon } from "@/components/Icon";
 import { requestOpenForm, type QuickForm } from "@/lib/open-form";
 
@@ -21,7 +22,12 @@ export function MobileQuickActions() {
           className={`${a.className} min-h-[44px] w-full rounded-xl flex-col gap-1 px-2 py-2 text-xs leading-tight text-center`}
         >
           <Icon name={a.icon} className="size-4 shrink-0" />
-          <span>{a.label}</span>
+          {/* ตัดบรรทัดได้เฉพาะหลัง "/" ไม่ตัดกลางคำ เช่น "WFH /" | "นอกออฟฟิศ" (RAINBOW PPL-19) */}
+          <span>
+            {a.label.split(/(?<=\/) /).map((part, i) => (
+              <Fragment key={i}>{i > 0 && " "}<span className="whitespace-nowrap">{part}</span></Fragment>
+            ))}
+          </span>
         </button>
       ))}
     </div>
