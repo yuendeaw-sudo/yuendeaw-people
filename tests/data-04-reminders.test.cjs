@@ -1,0 +1,228 @@
+// DATA-04 — เตือนประจำวันไม่ตกหล่น
+// รันโค้ดจริงของ lib/reminders.ts กับฐานจำลองในหน่วยความจำ และตัวส่งอีเมลจำลอง
+// fetch ถูกแทนด้วยตัวที่ throw ทุกครั้ง → พิสูจน์ว่าไม่มีการเรียกเครือข่าย/ส่งอีเมลจริง
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const ts = require("typescript");
+
+let fetchCalls = 0;
+const noFetch = () => { fetchCalls++; throw Error("network is not allowed in tests"); };
+function load(file, deps = {}) {
+  const js = ts.transpileModule(fs.readFileSync(file, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const exports = {};
+  vm.runInNewContext(js, {
+    exports,
+    require: (n) => { if (n in deps) return deps[n]; throw Error("Unexpected dependency: " + n); },
+    Date, Math, Number, Array, Set, Map, Promise, Object, String, JSON, Error, fetch: noFetch,
+  });
+  return exports;
+}
+const groups = load("lib/people-groups.ts");
+const intern = load("lib/intern.ts");
+const R = load("lib/reminders.ts", {
+  "@/lib/people-groups": groups,
+  "@/lib/intern": intern,
+  "@/lib/utils": { formatThaiDate: (d) => `TH(${d})` },
+});
+
+// ---- ฐานจำลอง (รองรับเฉพาะ filter ที่ lib/reminders.ts ใช้ + ตัดที่ 1,000 แถว) ----
+function fakeDb(seed) {
+  const db = { app_users: [], employees: [], subscriptions: [], notifications: [], ...structuredClone(seed) };
+  const get = (row, path) => path.split(".").reduce((v, k) => (Array.isArray(v) ? v[0] : v)?.[k], row);
+  const admin = {
+    inserts: 0,
+    from(table) {
+      const st = { filters: [], orders: [], from: 0, to: null };
+      const b = {
+        select() { return b; },
+        eq(c, v) { st.filters.push((r) => get(r, c) === v); return b; },
+        neq(c, v) { st.filters.push((r) => get(r, c) !== v); return b; },
+        in(c, vs) { st.filters.push((r) => vs.includes(get(r, c))); return b; },
+        is(c, v) { st.filters.push((r) => (get(r, c) ?? null) === v); return b; },
+        not(c, op, v) { assert.equal(op, "is"); st.filters.push((r) => (get(r, c) ?? null) !== v); return b; },
+        gte(c, v) { st.filters.push((r) => get(r, c) != null && get(r, c) >= v); return b; },
+        lte(c, v) { st.filters.push((r) => get(r, c) != null && get(r, c) <= v); return b; },
+        or(expr) {
+          assert.equal(expr, "status.is.null,status.neq.cancelled");
+          st.filters.push((r) => r.status == null || r.status !== "cancelled");
+          return b;
+        },
+        order(c, o = {}) { st.orders.push([c, o.ascending !== false]); return b; },
+        range(a, z) { st.from = a; st.to = z; return b; },
+        async insert(rows) {
+          admin.inserts++;
+          for (const r of rows) db[table].push({ ...r, id: "n" + db[table].length, is_read: false, created_at: new Date().toISOString() });
+          return { error: null };
+        },
+        then(res, rej) {
+          let rows = db[table].filter((r) => st.filters.every((f) => f(r)));
+          rows.sort((x, y) => { for (const [c, asc] of st.orders) { if (x[c] < y[c]) return asc ? -1 : 1; if (x[c] > y[c]) return asc ? 1 : -1; } return 0; });
+          const end = Math.min(st.to == null ? rows.length : st.to + 1, st.from + 1000);
+          return Promise.resolve({ data: rows.slice(st.from, end), error: null }).then(res, rej);
+        },
+      };
+      return b;
+    },
+  };
+  return { db, admin };
+}
+function mockSender() {
+  const sent = [];
+  return { sent, send: async (to, subject, html) => { sent.push({ to, subject, html }); } };
+}
+const OWNER = { id: "u-owner", email: "qa-owner@example.com", is_owner: true };
+const MENTOR = { id: "u-lead", email: "qa-lead@example.com", is_owner: false };
+const day = (s) => new Date(s + "T01:00:00Z"); // cron รัน 01:00 UTC
+const emp = (id, key, status, extra = {}) => ({ id, first_name: "ทดสอบ " + id, nickname: id, status, employment_types: key ? { key } : null, ...extra });
+
+test("เกณฑ์ตรวจรับ: 3 รายการครบกำหนดในสัปดาห์เดียว ได้ 3 แจ้งเตือน และรันซ้ำวันเดียวกันไม่เพิ่ม", async () => {
+  const { db, admin } = fakeDb({
+    app_users: [OWNER, MENTOR],
+    subscriptions: [
+      { id: "s1", service_name: "QA Fake A", renewal_date: "2027-01-05", status: "active" },
+      { id: "s2", service_name: "QA Fake B", renewal_date: "2027-01-06", status: "active" },
+      { id: "s3", service_name: "QA Fake C", renewal_date: "2027-01-07", status: null },
+      { id: "s4", service_name: "QA Cancelled", renewal_date: "2027-01-06", status: "cancelled" },
+    ],
+  });
+  const m = mockSender();
+  const r1 = await R.runDailyReminders({ admin, today: day("2027-01-04"), send: m.send });
+  assert.equal(r1.created, 3);
+  assert.equal(db.notifications.length, 3);
+  assert.deepEqual(db.notifications.map((n) => n.link).sort(), [
+    "/subscriptions?item=s1&due=2027-01-05",
+    "/subscriptions?item=s2&due=2027-01-06",
+    "/subscriptions?item=s3&due=2027-01-07",
+  ]);
+  assert.equal(m.sent.length, 1, "1 อีเมลสรุปถึงเจ้าของ (ตัวจำลอง)");
+  assert.equal(m.sent[0].to, "qa-owner@example.com");
+  assert.match(m.sent[0].subject, /มี 3 เรื่อง/);
+
+  const r2 = await R.runDailyReminders({ admin, today: day("2027-01-04"), send: m.send });
+  assert.equal(r2.created, 0);
+  assert.equal(db.notifications.length, 3);
+  assert.equal(m.sent.length, 1, "รันซ้ำไม่มีอีเมลเพิ่ม");
+  assert.equal(admin.inserts, 1);
+});
+
+test("ค่าบริการที่ครบทีหลังในเดือนเดียวกันยังได้เตือน (เดิมเงียบ 30 วันเพราะลิงก์ซ้ำ)", async () => {
+  const { db, admin } = fakeDb({
+    app_users: [OWNER],
+    subscriptions: [
+      { id: "s1", service_name: "A", renewal_date: "2027-01-05", status: "active" },
+      { id: "s2", service_name: "B", renewal_date: "2027-01-20", status: "active" },
+    ],
+  });
+  const m = mockSender();
+  assert.equal((await R.runDailyReminders({ admin, today: day("2027-01-02"), send: m.send })).created, 1);
+  assert.equal((await R.runDailyReminders({ admin, today: day("2027-01-03"), send: m.send })).created, 0);
+  assert.equal((await R.runDailyReminders({ admin, today: day("2027-01-14"), send: m.send })).created, 1, "B เข้าช่วง 7 วันแล้วต้องเตือน");
+  // รอบต่ออายุถัดไปของ A (เดือนหน้า) เป็นรอบใหม่
+  db.subscriptions[0].renewal_date = "2027-02-05";
+  assert.equal((await R.runDailyReminders({ admin, today: day("2027-02-01"), send: m.send })).created, 1);
+});
+
+test("ทดลองงานเลยกำหนด: เตือน และเตือนซ้ำทุก 7 วัน จนกว่าจะเปลี่ยนสถานะ", async () => {
+  const { db, admin } = fakeDb({
+    app_users: [OWNER],
+    employees: [emp("p1", "probation", "active", { probation_end_date: "2026-12-20" })],
+  });
+  const m = mockSender();
+  const d = (s) => R.runDailyReminders({ admin, today: day(s), send: m.send });
+  assert.equal((await d("2026-12-25")).created, 1);
+  assert.match(db.notifications[0].title, /ทดลองงานเลยกำหนด/);
+  assert.match(db.notifications[0].body, /เลยมา 5 วัน/);
+  assert.equal(db.notifications[0].link, "/people/p1?probation=2026-12-20&round=0");
+  assert.equal((await d("2026-12-26")).created, 0, "วันเดียวกัน/รอบเดียวกันไม่ซ้ำ");
+  assert.equal((await d("2026-12-26")).created, 0);
+  assert.equal((await d("2026-12-27")).created, 1, "ครบ 7 วัน → รอบใหม่");
+  assert.equal(db.notifications[1].link, "/people/p1?probation=2026-12-20&round=1");
+  assert.equal((await d("2027-01-02")).created, 0);
+  db.employees[0].employment_types = { key: "full_time" }; // HR สรุปผ่านแล้ว
+  assert.equal((await d("2027-01-10")).created, 0, "พ้นทดลองงานแล้วหยุดเตือน");
+});
+
+test("ทดลองงานใกล้ครบ: เตือนครั้งเดียวต่อรอบ แล้วเมื่อเลยกำหนดเปลี่ยนเป็นเตือนเลยกำหนด", async () => {
+  const { db, admin } = fakeDb({ app_users: [OWNER], employees: [emp("p2", "full_time", "probation", { probation_end_date: "2027-01-08" })] });
+  const m = mockSender();
+  const d = (s) => R.runDailyReminders({ admin, today: day(s), send: m.send });
+  assert.equal((await d("2027-01-01")).created, 1);
+  assert.equal(db.notifications[0].link, "/people/p2?probation=2027-01-08");
+  assert.match(db.notifications[0].title, /ทดลองงานใกล้ครบ/);
+  assert.equal((await d("2027-01-05")).created, 0);
+  assert.equal((await d("2027-01-09")).created, 1);
+  assert.match(db.notifications[1].title, /เลยกำหนด/);
+});
+
+test("นิยามทดลองงานตรงกับ lib/people-groups.ts (isOnProbation)", async () => {
+  const { db, admin } = fakeDb({
+    app_users: [OWNER],
+    employees: [
+      emp("a", "probation", "active", { probation_end_date: "2027-01-03" }), // ใช่ (ประเภท)
+      emp("b", "full_time", "probation", { probation_end_date: "2027-01-03" }), // ใช่ (สถานะ)
+      emp("c", "full_time", "active", { probation_end_date: "2026-06-01" }), // ผ่านไปแล้ว ไม่ใช่
+      emp("d", "probation", "alumni", { probation_end_date: "2026-12-01" }), // ศิษย์เก่า ไม่ใช่
+      emp("e", "probation", "inactive", { probation_end_date: "2027-01-02" }), // ออกแล้ว ไม่ใช่
+      emp("f", "probation", "active", { probation_end_date: "2027-01-30" }), // ยังไม่ถึง 7 วัน
+      emp("g", "probation", "active", { probation_end_date: null }),
+    ],
+  });
+  await R.runDailyReminders({ admin, today: day("2027-01-01"), send: mockSender().send });
+  assert.deepEqual(db.notifications.map((n) => n.link.split("?")[0]).sort(), ["/people/a", "/people/b"]);
+});
+
+test("น้องฝึก: เตือนพี่เลี้ยง+เจ้าของ ไม่ซ้ำคนเดียวกัน และเลยกำหนดเตือนซ้ำเป็นรอบ", async () => {
+  const internRow = (id, mentor) => ({
+    id, first_name: id, nickname: id, start_date: "2026-11-20", status: "intern", stipend_start_date: null,
+    employment_types: { key: "intern" }, manager: mentor ? { user_id: mentor } : null,
+  });
+  const { db, admin } = fakeDb({ app_users: [OWNER, MENTOR], employees: [internRow("i1", MENTOR.id), internRow("i2", OWNER.id)] });
+  const m = mockSender();
+  const d = (s) => R.runDailyReminders({ admin, today: day(s), send: m.send });
+  const r = await d("2026-12-25"); // กำหนดประเมิน 2026-12-20 เลยมาแล้ว
+  assert.equal(r.created, 3, "i1: พี่เลี้ยง+เจ้าของ, i2: เจ้าของ (เป็นพี่เลี้ยงด้วย) ครั้งเดียว");
+  assert.ok(db.notifications.every((n) => n.link.endsWith("?eval=2026-12-20&round=0")));
+  assert.equal((await d("2026-12-26")).created, 0);
+  assert.equal((await d("2026-12-27")).created, 3, "เลยกำหนดครบ 7 วัน → เตือนรอบใหม่");
+  assert.equal(m.sent.filter((s) => s.to === MENTOR.email).length, 0, "อีเมลสรุปส่งเฉพาะเจ้าของเหมือนเดิม");
+});
+
+test("ไม่มีเรื่องใหม่ → ไม่บันทึก ไม่ส่งอีเมล และไม่มีการเรียกเครือข่าย", async () => {
+  const { db, admin } = fakeDb({ app_users: [OWNER] });
+  const m = mockSender();
+  const r = await R.runDailyReminders({ admin, today: day("2027-01-01"), send: m.send });
+  assert.equal(r.created, 0);
+  assert.equal(db.notifications.length, 0);
+  assert.equal(m.sent.length, 0);
+  assert.equal(fetchCalls, 0, "ไม่มี fetch ระหว่างเทสต์ทั้งหมด");
+});
+
+test("ฟังก์ชันช่วย: overdueRound / reminderKey / filterFresh", () => {
+  assert.equal(R.overdueRound("2026-12-20", "2026-12-20"), 0);
+  assert.equal(R.overdueRound("2026-12-20", "2026-12-26"), 0);
+  assert.equal(R.overdueRound("2026-12-20", "2026-12-27"), 1);
+  const a = { user_id: "u", kind: "k", link: "/x?item=1&due=2027-01-01" };
+  const b = { ...a, link: "/x?item=2&due=2027-01-01" };
+  assert.equal(R.filterFresh([a, b], [a]).length, 1);
+  assert.equal(R.reminderKey(a), "u|k|/x?item=1&due=2027-01-01");
+});
+
+const route = fs.readFileSync("app/api/cron/notifications/route.ts", "utf8");
+test("route: ใช้ runDailyReminders, ส่งอีเมลเฉพาะเมื่อมี RESEND_API_KEY+RESEND_FROM, สิทธิ์เรียกเหมือนเดิม", () => {
+  assert.match(route, /runDailyReminders\(\{ admin: createAdminClient\(\), today: new Date\(\), send: sendEmail \}\)/);
+  assert.match(route, /if \(!key \|\| !from\) return;/);
+  assert.match(route, /const secret = process\.env\.CRON_SECRET;/);
+  assert.match(route, /return !!ctx\?\.isOwner;/);
+  assert.equal((route.match(/fetch\(/g) || []).length, 1, "มี fetch จุดเดียว (Resend) เหมือนเดิม");
+});
+
+test("ไม่มี migration ใหม่ และ lib/reminders.ts ไม่เพิ่มช่องในตาราง notifications", () => {
+  const src = fs.readFileSync("lib/reminders.ts", "utf8");
+  const ins = src.match(/insert\(fresh\)/g) || [];
+  assert.equal(ins.length, 1);
+  assert.deepEqual(Object.keys(R.buildReminders({ todayYmd: "2027-01-01", owners: [OWNER], probation: [], interns: [], subs: [{ id: "s", service_name: "x", renewal_date: "2027-01-02" }] })[0]).sort(), ["body", "kind", "link", "title", "user_id"]);
+});

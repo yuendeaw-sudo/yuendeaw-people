@@ -1,0 +1,32 @@
+name: DATA-04 daily reminders
+on:
+  pull_request:
+    paths:
+      - 'lib/reminders.ts'
+      - 'lib/people-groups.ts'
+      - 'lib/intern.ts'
+      - 'app/api/cron/notifications/**'
+      - 'tests/data-04-reminders.test.cjs'
+      - 'tests/people-groups.mjs'
+      - '.github/workflows/data-04-daily-reminders.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-fund
+      # no secrets and no RESEND_* env in this job: the tests use a mock sender and block fetch
+      - run: node --test tests/data-04-reminders.test.cjs
+      - run: node tests/people-groups.mjs
+      - run: npx eslint lib/reminders.ts lib/people-groups.ts app/api/cron/notifications/route.ts
+      - run: npx tsc --noEmit
+      - run: git diff --check
