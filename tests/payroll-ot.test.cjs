@@ -250,8 +250,8 @@ test("payroll export: bad year/month answers 400 in Thai before any data is read
   const h2 = harness(ROLES.owner);
   const ok = await load("app/api/payroll/export/route.ts", h2.mocks).GET(new Request("http://localhost/api/payroll/export"));
   assert.equal(ok.status, 200);
-  const now = new Date();
-  assert.deepEqual(h2.seen.computeArgs.slice(1, 3), [now.getFullYear(), now.getMonth() + 1]);
+  const t = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
+  assert.deepEqual(h2.seen.computeArgs.slice(1, 3), [Number(t.slice(0, 4)), Number(t.slice(5, 7))], "current month in Thai time");
 });
 
 test("payroll period: default month follows Thai time, same as the /payroll page (DATA-09)", () => {

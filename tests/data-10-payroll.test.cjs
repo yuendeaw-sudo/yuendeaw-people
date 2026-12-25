@@ -7,7 +7,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const ts = require("typescript");
 
-function load(path, mocks = {}) {
+function load(path, mocks = {}, globals = {}) {
   const exports = {};
   const src = ts.transpileModule(fs.readFileSync(path, "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
@@ -16,7 +16,7 @@ function load(path, mocks = {}) {
     if (id in mocks) return mocks[id];
     throw new Error(`unexpected import ${id} in ${path}`);
   };
-  vm.runInNewContext(src, { exports, console, require: req, Response, Request, URL, URLSearchParams, RegExp, Promise, Set, Math, Number, String, Date, Object, Array, JSON });
+  vm.runInNewContext(src, { exports, console, require: req, Response, Request, URL, URLSearchParams, RegExp, Promise, Set, Math, Number, String, Date, Object, Array, JSON, ...globals });
   return exports;
 }
 const J = (v) => JSON.stringify(v);
@@ -44,7 +44,16 @@ function fakeClient(tables) {
 }
 
 const intern = { stipendDays: () => 0, stipendAmount: () => 0, DEFAULT_STIPEND: 200 };
-const payroll = load("lib/payroll.ts", { "@/lib/intern": intern });
+// real Thai-time helpers (DATA-09), with the two styling imports stubbed
+const utilsFor = (globals = {}) => load("lib/utils.ts", { clsx: { clsx: () => "" }, "tailwind-merge": { twMerge: () => "" } }, globals);
+const BKK = (d = new Date()) => { const t = d.toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" }); return [Number(t.slice(0, 4)), Number(t.slice(5, 7))]; };
+// a Date whose "now" is fixed, for the 00:00–07:00 Thai-time edge
+function fixedDate(iso) {
+  const T = Date.parse(iso);
+  return class extends Date { constructor(...a) { super(...(a.length ? a : [T])); } static now() { return T; } };
+}
+
+const payroll = load("lib/payroll.ts", { "@/lib/intern": intern, "@/lib/utils": utilsFor() });
 
 const EMP = (id, extra = {}) => ({ id, employee_code: id.toUpperCase(), first_name: `QA ${id}`, last_name: null, nickname: null, status: "active", start_date: "2025-01-06", social_security: "enrolled", employment_types: { name: "ประจำ", key: "full_time" }, ...extra });
 // newest first, like the real query
@@ -135,8 +144,9 @@ test("DATA-10: owner-pending settings keep the old behaviour by default and swit
 });
 
 // ---- page month picker: same period parser and same computePayroll call as the CSV export ----
-function harness() {
+function harness({ rows, total = 0, globals = {} } = {}) {
   const seen = { compute: [], props: [] };
+  const utils = utilsFor(globals);
   const perms = load("lib/permissions.ts");
   const rec = (type, props) => (seen.props.push(props ?? {}), null);
   const mocks = {
@@ -144,18 +154,19 @@ function harness() {
     "@/lib/permissions": { can: perms.can },
     "@/lib/supabase/server": { createClient: async () => ({ tag: "user" }) },
     "@/lib/supabase/admin": { createAdminClient: () => ({ tag: "admin" }) },
-    "@/lib/payroll-period": load("lib/payroll-period.ts"),
+    "@/lib/payroll-period": load("lib/payroll-period.ts", { "@/lib/utils": utils }, globals),
     "@/lib/payroll": {
       computePayroll: async (...args) => {
         seen.compute.push(args.slice(1, 3));
-        return { rows: [{ employeeId: "a", code: "A", name: "QA a", type: "ฟรีแลนซ์", status: "freelance", pay: 0, otherComp: [{ compType: "per_day", label: "รายวัน", unit: "วัน", rate: 800 }], ot: 0, bonus: 0, welfare: 0, sso: 0, wht: 0, net: 0, bankName: null, bankAccount: null }], total: 0, period: `${String(args[2]).padStart(2, "0")}/${args[1]}` };
+        return { rows: rows ?? [{ employeeId: "a", code: "A", name: "QA a", type: "ฟรีแลนซ์", status: "freelance", pay: 0, otherComp: [{ compType: "per_day", label: "รายวัน", unit: "วัน", rate: 800 }], ot: 0, bonus: 0, welfare: 0, sso: 0, wht: 0, net: 0, bankName: null, bankAccount: null }], total, period: `${String(args[2]).padStart(2, "0")}/${args[1]}` };
       },
     },
     "next/navigation": { redirect: (to) => { throw new Error("REDIRECT " + to); } },
     "react/jsx-runtime": { jsx: rec, jsxs: rec, Fragment: "Fragment" },
     "@/components/ui": new Proxy({}, { get: (_, k) => (k === "statusBadge" ? () => ({ tone: "mint", label: "ทำงาน" }) : () => null) }),
     "@/components/Icon": { Icon: () => null },
-    "@/lib/utils": { formatTHB: (n) => String(n) },
+    "@/lib/utils": { formatTHB: (n) => String(n), bangkokYearMonth: utils.bangkokYearMonth },
+    "next/link": { __esModule: true, default: () => null },
   };
   return { seen, mocks };
 }
@@ -186,8 +197,7 @@ test("DATA-10: January/December wrap and a bad month falls back to this month wi
   assert.ok(h.seen.props.some((p) => p.href === "/payroll?year=2025&month=12"));
   h = harness();
   await load("app/(app)/payroll/page.tsx", h.mocks).default({ searchParams: Promise.resolve({ year: "2026", month: "13" }) });
-  const now = new Date();
-  assert.equal(J(h.seen.compute[0]), J([now.getFullYear(), now.getMonth() + 1]));
+  assert.equal(J(h.seen.compute[0]), J(BKK()), "falls back to this month in Thai time");
   assert.ok(h.seen.props.some((p) => p.role === "alert"), "shows a notice instead of a silent empty month");
 });
 
@@ -198,6 +208,7 @@ test("DATA-10: WFH counts approved days only (not rows, not cancelled/rejected)"
     "@/components/ui": { Card: () => null },
     "@/components/Icon": { Icon: () => null },
     "@/components/leave/WorkArrangementForm": { WorkArrangementForm: () => null },
+    "@/lib/utils": utilsFor(),
   });
   const W = (status, total_days, key = "wfh") => ({ status, total_days, leave_types: { key } });
   const rows = [W("approved", 1), W("approved", 2), W("cancelled", 1), W("rejected", 1), W("pending", 1), W("approved", 1, "onsite"), W("approved", "0.5")];
@@ -205,4 +216,39 @@ test("DATA-10: WFH counts approved days only (not rows, not cancelled/rejected)"
   assert.equal(wa.countArrangementDays(rows, "onsite"), 1);
   const src = fs.readFileSync("components/leave/WorkArrangement.tsx", "utf8");
   assert.match(src, /\.eq\("status", "approved"\)/, "query reads approved rows only");
+});
+
+// ---- SNOW seq 560: rebase onto main kept #41 (Thai-time month) and #45 (not-set-up notice) ----
+test("DATA-10 × #41: default month and fallback follow Thai time, CSV with no query gets the same month", async () => {
+  // 30 Nov 18:00 UTC = 1 Dec 01:00 in Bangkok → December, not November
+  const globals = { Date: fixedDate("2026-11-30T18:00:00Z") };
+  for (const sp of [{}, { year: "2026", month: "13" }]) {
+    const h = harness({ globals });
+    await load("app/(app)/payroll/page.tsx", h.mocks, globals).default({ searchParams: Promise.resolve(sp) });
+    assert.equal(J(h.seen.compute[0]), J([2026, 12]), J(sp));
+    assert.ok(h.seen.props.some((p) => p.href === "/api/payroll/export?year=2026&month=12"), "CSV link is the month on screen");
+    const yearOpts = h.seen.props.filter((p) => p.value && /^\d{4}$/.test(p.value)).map((p) => Number(p.value));
+    assert.equal(Math.max(...yearOpts), 2027, "year list = Thai current year + 1");
+  }
+  const h = harness({ globals });
+  const res = await load("app/api/payroll/export/route.ts", h.mocks, globals).GET(new Request("http://localhost/api/payroll/export"));
+  assert.equal(res.status, 200);
+  assert.equal(J(h.seen.compute[0]), J([2026, 12]), "CSV with no query = same Thai month as the page");
+  const src = fs.readFileSync("app/(app)/payroll/page.tsx", "utf8");
+  assert.doesNotMatch(src, /now\.getMonth\(\)|now\.getFullYear\(\)/);
+  assert.match(src, /computePayroll\(supabase, year, month, createAdminClient\(\)\)/, "admin OT client stays the 4th argument");
+});
+
+test("DATA-10 × #45: someone with only another compensation type is not 'ยังไม่มีข้อมูลเงินเดือน'", async () => {
+  const notSet = (h) => h.seen.props.some((p) => p["data-payroll-not-set"] !== undefined);
+  const other = { employeeId: "a", code: "A", name: "QA a", type: "ฟรีแลนซ์", status: "freelance", pay: 0, otherComp: [{ compType: "per_show", label: "ต่อโชว์", unit: "โชว์", rate: 3000 }], ot: 0, bonus: 0, welfare: 0, sso: 0, wht: 0, net: 0, bankName: null, bankAccount: null };
+  const empty = { ...other, otherComp: [] };
+  let h = harness({ rows: [other], total: 0 });
+  await load("app/(app)/payroll/page.tsx", h.mocks).default({ searchParams: Promise.resolve({}) });
+  assert.equal(notSet(h), false, "other compensation counts as set up");
+  assert.ok(h.seen.props.some((p) => p.value === 0), "total card shows the number, not 'ยังไม่ตั้งค่า'");
+  h = harness({ rows: [empty], total: 0 });
+  await load("app/(app)/payroll/page.tsx", h.mocks).default({ searchParams: Promise.resolve({}) });
+  assert.equal(notSet(h), true, "nobody has any compensation → notice still shows");
+  assert.ok(h.seen.props.some((p) => p.value === "ยังไม่ตั้งค่า"));
 });
