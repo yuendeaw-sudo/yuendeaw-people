@@ -22,6 +22,7 @@ export function DecisionInbox({ items }: { items: DecisionItem[] }) {
             <Link
               href={item.href}
               data-decision={item.key}
+              aria-label={`${item.label} ${item.count} รายการ`}
               className="-mx-2 flex min-h-[44px] items-center gap-3 rounded-lg px-2 text-sm hover:bg-sand/50"
             >
               <Icon name={ICON[item.key]} className="size-4 shrink-0 text-muted" aria-hidden="true" />

@@ -21,13 +21,16 @@ export function ApprovalRow({ req, overdue = false }: { req: any; overdue?: bool
     setErr(null);
     // A2 / DATA-11: the notification is sent only after the database saved the decision.
     const failure = await decideLeaveRequest(createClient(), req, status, notifyEmployee, formatThaiDate);
-    if (failure) setErr(failure);
-    else {
-      const who = req.employees?.nickname || req.employees?.first_name || "พนักงาน";
-      announceSuccess(status === "approved" ? `อนุมัติคำขอของ ${who} แล้ว` : `ไม่อนุมัติคำขอของ ${who} แล้ว`); // B2
-      router.refresh();
+    if (failure) {
+      setErr(failure);
+      setBusy(null);
+      return;
     }
-    setBusy(null);
+    const who = req.employees?.nickname || req.employees?.first_name || "พนักงาน";
+    announceSuccess(status === "approved" ? `อนุมัติคำขอของ ${who} แล้ว` : `ไม่อนุมัติคำขอของ ${who} แล้ว`); // B2
+    // Saved: keep the buttons off until the refreshed list drops this row (no double decision).
+    setBusy("done");
+    router.refresh();
   }
 
   const emp = req.employees;

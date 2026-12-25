@@ -7,6 +7,7 @@ import {
   visiblePendingLeave,
   type ApprovalViewer,
 } from "@/lib/leave-approval";
+import { mayDecideOT, type OTDecider } from "@/lib/ot-approval";
 
 // One loader for "what is waiting for me" so /dashboard and /time-leave never count differently (B3).
 // Screen-only: it reads what the viewer can already read; RLS and triggers stay the source of truth.
@@ -57,13 +58,21 @@ export async function loadPendingLeave(supabase: Supa, ctx: AccessContext): Prom
   return { viewer, canApprove, rows, today };
 }
 
-/** Same rows as the "รออนุมัติ" list in TeamOTOverview (pending, with an employee). */
-async function countPendingOT(): Promise<number> {
+/**
+ * Same rows as the "รออนุมัติ" list in TeamOTOverview: pending, with an employee, and
+ * not the viewer's own request (DATA-17, lib/ot-approval.ts; the owner rule follows
+ * OWNER_MAY_DECIDE_OWN_OT there, board item 17).
+ */
+export function countDecidableOT(rows: { employee_id: string | null; employees?: unknown }[], viewer: OTDecider): number {
+  return rows.filter((r) => r.employees && mayDecideOT(viewer, r)).length;
+}
+
+async function countPendingOT(ctx: AccessContext): Promise<number> {
   const { data } = await createAdminClient()
     .from("ot_requests")
-    .select("id, employees!ot_requests_employee_id_fkey(id)")
+    .select("id, employee_id, employees!ot_requests_employee_id_fkey(id)")
     .eq("status", "pending");
-  return (data ?? []).filter((r: any) => r.employees).length;
+  return countDecidableOT((data ?? []) as any[], { isOwner: ctx.isOwner, employeeId: ctx.employeeId });
 }
 
 async function countNewApplications(supabase: Supa): Promise<number> {
@@ -80,7 +89,7 @@ export type DecisionItem = { key: "leave" | "ot" | "applications"; label: string
 export async function loadDecisionItems(supabase: Supa, ctx: AccessContext, pending: PendingLeave): Promise<DecisionItem[]> {
   if (!pending.canApprove) return [];
   const [ot, apps] = await Promise.all([
-    seesTeamOT(ctx) ? countPendingOT() : Promise.resolve(0),
+    seesTeamOT(ctx) ? countPendingOT(ctx) : Promise.resolve(0),
     can(ctx, "applications", "view") ? countNewApplications(supabase) : Promise.resolve(0),
   ]);
   const items: DecisionItem[] = [

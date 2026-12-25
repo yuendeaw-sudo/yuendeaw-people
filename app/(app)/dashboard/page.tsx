@@ -69,11 +69,15 @@ export default async function DashboardPage() {
   // B3: same pending list as /time-leave (A1 filter: never your own, managers only their reports)
   async function loadDecisions() {
     const pending = await loadPendingLeave(supabase, ctx);
-    return { pendingLeave: pending.rows.length, decisionItems: await loadDecisionItems(supabase, ctx, pending) };
+    return {
+      pendingLeave: pending.rows.length,
+      canApproveLeave: pending.canApprove,
+      decisionItems: await loadDecisionItems(supabase, ctx, pending),
+    };
   }
 
   const [personal, hr, decisions] = await Promise.all([loadPersonal(), loadHR(), loadDecisions()]);
-  const { pendingLeave, decisionItems } = decisions;
+  const { pendingLeave, canApproveLeave, decisionItems } = decisions;
   const { myBalances, myRequests, empTypeKey, empStart } = personal;
   const { counts, newApps } = hr;
 
@@ -146,20 +150,23 @@ export default async function DashboardPage() {
           </div>
           <PeopleTotalNote counts={counts} />
           <div className="grid sm:grid-cols-2 gap-3 mt-3">
-            <Link href="/time-leave">
-              <div className="card p-4 hover:shadow-pop transition flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="grid place-items-center size-10 rounded-xl bg-amber-soft text-[#9a6b06]">
-                    <Icon name="CalendarClock" className="size-5" />
+            {/* only for those who can decide: people:view alone (e.g. finance) would always read 0 */}
+            {canApproveLeave && (
+              <Link href="/time-leave" data-pending-leave-card>
+                <div className="card p-4 hover:shadow-pop transition flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="grid place-items-center size-10 rounded-xl bg-amber-soft text-[#9a6b06]">
+                      <Icon name="CalendarClock" className="size-5" />
+                    </div>
+                    <div>
+                      <div className="font-semibold">{pendingLeave} คำขอลา</div>
+                      <div className="text-xs text-muted">รออนุมัติ</div>
+                    </div>
                   </div>
-                  <div>
-                    <div className="font-semibold">{pendingLeave} คำขอลา</div>
-                    <div className="text-xs text-muted">รออนุมัติ</div>
-                  </div>
+                  <Icon name="ChevronRight" className="size-5 text-muted" />
                 </div>
-                <Icon name="ChevronRight" className="size-5 text-muted" />
-              </div>
-            </Link>
+              </Link>
+            )}
             {can(ctx, "applications", "view") && (
               <Link href="/applications">
                 <div className="card p-4 hover:shadow-pop transition flex items-center justify-between">

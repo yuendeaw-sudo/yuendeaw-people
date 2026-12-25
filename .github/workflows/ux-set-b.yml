@@ -5,6 +5,7 @@ on:
       - 'lib/leave-approval.ts'
       - 'lib/friendly-error.ts'
       - 'lib/pending-decisions.ts'
+      - 'lib/ot-approval.ts'
       - 'app/(app)/time-leave/**'
       - 'app/(app)/dashboard/**'
       - 'components/leave/**'

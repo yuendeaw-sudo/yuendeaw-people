@@ -168,3 +168,43 @@ test("B5: owner summary cards stay in one row on mobile", () => {
   assert.equal((tl.match(/<Card className="!p-3 sm:!p-4">/g) || []).length, 3);
   assert.equal((tl.match(/text-2xl sm:text-3xl font-extrabold/g) || []).length, 3);
 });
+
+// Review follow-ups (SNOW seq 448, RAINBOW seq 444)
+test("B3: OT count leaves out the viewer's own request (same rule as DATA-17)", () => {
+  const ot = load("lib/ot-approval.ts");
+  const pd = load("lib/pending-decisions.ts", {
+    require: (m) =>
+      m === "@/lib/ot-approval" ? ot : m === "@/lib/leave-approval" ? la : m === "@/lib/permissions" ? { can: () => false } : {},
+  });
+  const rows = [
+    { employee_id: "lead-1", employees: { id: "lead-1" } },
+    { employee_id: "e-2", employees: { id: "e-2" } },
+    { employee_id: "e-3", employees: null }, // no employee row: not in the list either
+  ];
+  assert.equal(pd.countDecidableOT(rows, { isOwner: false, employeeId: "lead-1" }), 1, "lead: own OT not counted");
+  assert.equal(pd.countDecidableOT(rows, { isOwner: false, employeeId: "hr-9" }), 2, "HR without own OT: all");
+  // owner keeps today's behaviour until board item 17 is decided
+  assert.equal(pd.countDecidableOT(rows, { isOwner: true, employeeId: "lead-1" }), ot.OWNER_MAY_DECIDE_OWN_OT ? 2 : 1);
+  assert.match(read("lib/pending-decisions.ts"), /countPendingOT\(ctx\)/);
+});
+
+test("B3: dashboard pending-leave card only for those who can decide", () => {
+  const db = read("app/(app)/dashboard/page.tsx");
+  assert.match(db, /canApproveLeave: pending\.canApprove/);
+  assert.match(db, /\{canApproveLeave && \(\s*<Link href="\/time-leave" data-pending-leave-card>/);
+});
+
+test("B3: inbox links read as one phrase for screen readers", () => {
+  assert.match(read("components/leave/DecisionInbox.tsx"), /aria-label=\{`\$\{item\.label\} \$\{item\.count\} รายการ`\}/);
+});
+
+test("B2: buttons stay off after a saved decision (no double click)", () => {
+  for (const f of ["components/leave/ApprovalRow.tsx", "components/leave/OTApprovalRow.tsx"]) {
+    const s = read(f);
+    assert.match(s, /setBusy\("done"\);\s*router\.refresh\(\);/, f);
+    assert.doesNotMatch(s, /finally \{\s*setBusy\(null\);/, f);
+    // only failures give the buttons back
+    const resets = (s.match(/setBusy\(null\)/g) || []).length;
+    assert.ok(resets >= 1, f);
+  }
+});

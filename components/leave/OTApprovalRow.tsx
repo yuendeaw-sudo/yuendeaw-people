@@ -27,15 +27,17 @@ export function OTApprovalRow({ req }: { req: any }) {
       if (r.ok) {
         const who = req.employees?.nickname || req.employees?.first_name || "พนักงาน";
         announceSuccess(status === "approved" ? `อนุมัติคำขอของ ${who} แล้ว` : `ไม่อนุมัติคำขอของ ${who} แล้ว`); // B2
+        // Saved: keep the buttons off until the refreshed list drops this row (no double decision).
+        setBusy("done");
         router.refresh();
       } else {
         console.error("OT decision failed", r.status);
         setErr(decisionErrorMessage(null)); // never show the raw server text (A3)
+        setBusy(null);
       }
     } catch (e) {
       console.error("OT decision failed", e);
       setErr(decisionErrorMessage(e));
-    } finally {
       setBusy(null);
     }
   }
