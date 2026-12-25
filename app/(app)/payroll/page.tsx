@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getAccessContext } from "@/lib/auth";
 import { can } from "@/lib/permissions";
@@ -20,6 +21,8 @@ export default async function PayrollPage() {
   const { rows, total } = await computePayroll(supabase, year, month, createAdminClient());
 
   const paying = rows.filter((r) => r.net > 0).length;
+  // PPL-05 D3: ยอด 0 เพราะยังไม่มีใครตั้งเงินเดือน ไม่ใช่ "จ่าย 0 บาท" (ไม่เปลี่ยนสูตร)
+  const notSetUp = total === 0 && !rows.some((r) => r.pay);
 
   return (
     <div className="space-y-6">
@@ -35,10 +38,18 @@ export default async function PayrollPage() {
       />
 
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-        <StatCard label="ค่าจ้างรวมประมาณ" value={formatTHB(total)} icon="Wallet" tone="brand" />
+        <StatCard label="ค่าจ้างรวมประมาณ" value={notSetUp ? "ยังไม่ตั้งค่า" : formatTHB(total)} icon="Wallet" tone="brand" />
         <StatCard label="คนที่มีค่าตอบแทน" value={paying} icon="Users" tone="mint" />
         <StatCard label="พนักงานทั้งหมด" value={rows.length} icon="IdCard" tone="sand" />
       </div>
+
+      {notSetUp && (
+        <div role="status" data-payroll-not-set className="rounded-xl bg-amber-soft text-[#7a5200] text-sm px-4 py-3 flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Icon name="Info" className="size-4 shrink-0" aria-hidden="true" />
+          <span>ยังไม่มีข้อมูลเงินเดือน ตั้งค่าได้ที่หน้าข้อมูลพนักงาน (บุคลากร → เลือกคน → ค่าตอบแทน)</span>
+          <Link href="/people" className="inline-flex items-center min-h-[44px] lg:min-h-0 font-semibold underline underline-offset-2">ไปหน้าบุคลากร</Link>
+        </div>
+      )}
 
       {rows.length ? (
         <Card>

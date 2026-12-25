@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useDialogBehavior } from "@/components/Modal";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -44,36 +44,7 @@ export function AppShell({
         </div>
       </Link>
 
-      <nav className="flex-1 overflow-y-auto px-3 pb-4 space-y-5">
-        {nav.map((group) => (
-          <div key={group.section}>
-            <div className="px-3 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted/70">
-              {group.section}
-            </div>
-            <div className="space-y-0.5">
-              {group.items.map((item) => {
-                const active = pathname === item.href || pathname.startsWith(item.href + "/");
-                return (
-                  <Link
-                    key={item.key}
-                    href={item.href}
-                    onClick={() => setOpen(false)}
-                    className={cn(
-                      "flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition",
-                      active
-                        ? "bg-brand text-ink shadow-card"
-                        : "text-ink/80 hover:bg-sand/70"
-                    )}
-                  >
-                    <Icon name={item.icon} className="size-[18px] shrink-0" />
-                    {item.label}
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </nav>
+      <SidebarNav nav={nav} pathname={pathname} onNavigate={() => setOpen(false)} />
 
       <div className="border-t border-sand/70 p-3">
         <div className="flex items-center gap-3 rounded-xl px-2 py-2">
@@ -133,6 +104,73 @@ function MobileDrawer({ onClose, children }: { onClose: () => void; children: Re
     <div ref={ref} role="dialog" aria-modal="true" aria-label="เมนู" tabIndex={-1} className="fixed inset-0 z-40 lg:hidden outline-none">
       <div className="absolute inset-0 bg-ink/30" aria-hidden="true" onClick={onClose} />
       <aside className="absolute left-0 top-0 h-full w-72 bg-surface shadow-pop">{children}</aside>
+    </div>
+  );
+}
+
+/**
+ * D4: the menu scrolls inside the sidebar, but at 900px nothing showed that more items
+ * sit below ("ผู้บริหาร" was cut off). A soft shade marks the bottom edge while more
+ * menu is below, and the active item is scrolled into view on every page.
+ * Review fix: the active item is centred (not "nearest") and the nav keeps a 48px
+ * scroll padding, so an active item at the bottom never stops under the 40px shade.
+ */
+function SidebarNav({ nav, pathname, onNavigate }: { nav: NavGroup[]; pathname: string; onNavigate: () => void }) {
+  const ref = useRef<HTMLElement>(null);
+  const [more, setMore] = useState(false);
+  const measure = useCallback(() => {
+    const el = ref.current;
+    if (el) setMore(el.scrollTop + el.clientHeight < el.scrollHeight - 4);
+  }, []);
+  useEffect(() => {
+    ref.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "center" });
+    measure();
+  }, [pathname, measure]);
+  useEffect(() => {
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [measure]);
+
+  return (
+    <div className="relative flex-1 min-h-0">
+      <nav ref={ref} onScroll={measure} className="h-full overflow-y-auto scroll-pb-12 px-3 pb-4 space-y-5" data-sidebar-nav>
+        {nav.map((group) => (
+          <div key={group.section}>
+            <div className="px-3 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted/70">
+              {group.section}
+            </div>
+            <div className="space-y-0.5">
+              {group.items.map((item) => {
+                const active = pathname === item.href || pathname.startsWith(item.href + "/");
+                return (
+                  <Link
+                    key={item.key}
+                    href={item.href}
+                    onClick={onNavigate}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition",
+                      active
+                        ? "bg-brand text-ink shadow-card"
+                        : "text-ink/80 hover:bg-sand/70"
+                    )}
+                  >
+                    <Icon name={item.icon} className="size-[18px] shrink-0" />
+                    {item.label}
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </nav>
+      {more && (
+        <div
+          aria-hidden="true"
+          data-nav-more-shade
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-surface to-transparent"
+        />
+      )}
     </div>
   );
 }

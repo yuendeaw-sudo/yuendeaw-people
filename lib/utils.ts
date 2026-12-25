@@ -95,8 +95,16 @@ export function formatThaiDate(d: string | Date | null | undefined) {
   return `${date.getDate()} ${TH_MONTHS[date.getMonth()]} ${date.getFullYear() + 543}`;
 }
 
+// PPL-05 D2: ชื่อไทยที่ขึ้นต้นด้วยสระหน้า (เ แ โ ใ ไ) หรือมีวรรณยุกต์ ต้องได้พยัญชนะตัวแรก
+// เช่น "เอชอาร์" → "อ" (เดิมได้ "เ") · ภาษาอังกฤษใช้ตัวพิมพ์ใหญ่ของสองคำแรก
 export function initials(name?: string | null) {
   if (!name) return "?";
-  const parts = name.trim().split(/\s+/);
-  return (parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "");
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const letters = parts
+    .map((p) => p.match(/[ก-ฮA-Za-z]/)?.[0])
+    .filter((c): c is string => Boolean(c))
+    .slice(0, 2)
+    .map((c) => c.toUpperCase());
+  if (letters.length) return letters.join("");
+  return parts[0]?.[0] ?? "?";
 }
