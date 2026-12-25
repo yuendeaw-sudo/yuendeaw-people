@@ -1,6 +1,16 @@
 -- people-qa: fake test data only (no real people). Safe to re-run.
 begin;
 
+-- SEC-M3: refuse to run anywhere that looks like production (same idea as people-work-seed.sql).
+-- Every login and employee on people-qa is a fake @example.com account; a null email also counts as real.
+do $$ begin
+  if exists (select 1 from public.app_users where email is null or lower(email) not like '%@example.com')
+     or exists (select 1 from public.employees where email is not null and lower(email) not like '%@example.com')
+     or (select count(*) from public.app_users) > 10 then
+    raise exception 'qa seed: this is not the people-qa database (found a non-@example.com account or more than 10 users)';
+  end if;
+end $$;
+
 insert into public.departments (name, description)
 select 'QA แผนกทดสอบ', 'ข้อมูลทดสอบ' where not exists (select 1 from public.departments where name = 'QA แผนกทดสอบ');
 

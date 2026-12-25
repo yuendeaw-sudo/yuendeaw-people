@@ -20,7 +20,7 @@
 
 ## บัญชีทดสอบ (ข้อมูลปลอม)
 
-ทุกบัญชีใช้รหัสผ่านเดียวกัน ไม่เก็บใน repo — ขอจากทีมที่ดูแล หรือตั้งใหม่เองที่ Supabase (people-qa) → Authentication → Users
+รหัสผ่านไม่เก็บใน repo, PR, บอร์ด หรือแชต — เก็บใน OpenBot Vault เป็น login ของโดเมน Preview (ถ้ายังไม่มี ให้เจ้าของเพิ่มที่ Server settings > Vault หรือสั่ง FOGGY ในแชตหลัก) ตั้งใหม่ได้ที่ Supabase (people-qa) → Authentication → Users
 ล็อกอินด้วยอีเมล + รหัสผ่านที่หน้า `/login` ของ Preview
 
 | อีเมล | บทบาท | หัวหน้า |
@@ -41,6 +41,17 @@
 3. merge PR แล้วค่อยรันบน Production
 4. บันทึกใน PR ว่ารันที่ฐานไหนแล้ว
 
+### 0026 / 0027 (People Work) — QA เท่านั้นจนกว่าเจ้าของอนุมัติ
+
+| ไฟล์ | people-qa | Production | หมายเหตุ |
+|---|---|---|---|
+| `0026_shared_account_authority.sql` | รันแล้ว | **ยังไม่รัน** | รันซ้ำได้ (`create or replace`) บัญชีที่ `is_active` ไม่ใช่ true ไม่ได้สิทธิ์ใน SQL helper |
+| `0027_people_work_initial.sql` | รันแล้ว | **ยังไม่รัน** | **รันซ้ำไม่ได้** (`create table` ไม่มี `if not exists`) แต่ทั้งไฟล์อยู่ใน `begin`/`commit` เดียว ถ้ารันซ้ำจะ error แล้วย้อนทั้งหมด ไม่มีผลข้างเคียง |
+
+- ลำดับ: 0024 → 0025 → 0026 → 0027 แล้วค่อยรัน `supabase/qa/people-work-seed.sql` (ข้อมูลงานปลอม)
+- ขั้นตอนรันฐานจริง ตรวจก่อน/หลัง และย้อนกลับ อยู่ใน `docs/people-work-production-runbook.md` (PR #36) ห้ามรันจนกว่าเจ้าของสั่ง
+- เลข migration ถัดไปที่ว่าง: **0028**
+
 รันจากเครื่อง (ต้องมีรหัสผ่านฐาน QA; รีเซ็ตได้ที่ Supabase → Database → Settings):
 
 ```bash
@@ -52,7 +63,8 @@ psql "host=aws-1-ap-southeast-1.pooler.supabase.com port=5432 dbname=postgres \
 
 1. รัน `supabase/migrations/*.sql` เรียงตามเลข
 2. สร้างผู้ใช้ทดสอบ 6 บัญชีข้างบนผ่าน Supabase Auth (Admin API หรือหน้า Authentication → Add user, ติ๊ก auto confirm)
-3. รัน `supabase/qa/seed.sql` (รันซ้ำได้ ไม่สร้างข้อมูลซ้ำ)
+3. รัน `supabase/qa/seed.sql` (รันซ้ำได้ ไม่สร้างข้อมูลซ้ำ; มีตัวกัน: ถ้าเจอบัญชีที่ไม่ใช่ `@example.com` หรือผู้ใช้เกิน 10 คน จะหยุดทันทีโดยไม่เขียนอะไร)
+4. ถ้าจะทดสอบหน้างาน (People Work): รัน 0026 + 0027 แล้ว `supabase/qa/people-work-seed.sql`
 
 ## ความต่างที่เคยพบระหว่างฐานจริงกับไฟล์ migration
 
