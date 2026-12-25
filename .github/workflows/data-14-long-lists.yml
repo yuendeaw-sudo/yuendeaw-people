@@ -1,0 +1,37 @@
+name: DATA-14 long lists
+on:
+  pull_request:
+    paths:
+      - 'lib/long-lists.ts'
+      - 'lib/intern-logs.ts'
+      - 'lib/intern.ts'
+      - 'components/ListPager.tsx'
+      - 'components/people/EmployeeTabs.tsx'
+      - 'app/(app)/my-interns/**'
+      - 'app/(app)/people/**'
+      - 'app/(app)/profile/**'
+      - 'app/(app)/dashboard/**'
+      - 'app/(app)/applications/**'
+      - 'app/(app)/incidents/**'
+      - 'app/(app)/quests/**'
+      - 'tests/data-14-long-lists.test.cjs'
+      - '.github/workflows/data-14-long-lists.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-fund
+      - run: node --test tests/data-14-long-lists.test.cjs
+      - run: npx eslint lib/long-lists.ts lib/intern-logs.ts components/ListPager.tsx
+      - run: npx tsc --noEmit
+      - run: git diff --check

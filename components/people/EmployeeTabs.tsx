@@ -388,7 +388,7 @@ export function EmployeeTabs({
               </p>
             ) : null}
 
-            <h4 className="text-sm font-semibold text-muted mb-2">บันทึกประจำวัน ({intern.logs.length})</h4>
+            <h4 className="text-sm font-semibold text-muted mb-2">บันทึกประจำวัน ({intern.logTotal ?? intern.logs.length})</h4>
             {intern.logs.length ? (
               <div className="space-y-2">
                 {intern.logs.map((l: any) => (
@@ -397,6 +397,9 @@ export function EmployeeTabs({
                     <div className="text-sm whitespace-pre-wrap">{l.content}</div>
                   </div>
                 ))}
+                {(intern.logTotal ?? 0) > intern.logs.length && (
+                  <p className="text-xs text-muted px-1">แสดง {intern.logs.length} รายการล่าสุด จากทั้งหมด {intern.logTotal} รายการ</p>
+                )}
               </div>
             ) : (
               <p className="text-sm text-muted">ยังไม่มีบันทึกประจำวัน</p>

@@ -1,0 +1,234 @@
+// DATA-14 — กันรายการยาวถูกตัดเงียบ
+// ใช้โค้ดจริงของ lib/long-lists.ts, lib/intern-logs.ts, lib/intern.ts (transpile แล้วรันใน vm)
+// และ client จำลองที่ตัดผลลัพธ์ที่ 1,000 แถวต่อคำขอแบบเดียวกับ PostgREST (max-rows)
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const ts = require("typescript");
+
+function load(file, deps = {}) {
+  const js = ts.transpileModule(fs.readFileSync(file, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const exports = {};
+  vm.runInNewContext(js, {
+    exports,
+    require: (name) => {
+      if (name in deps) return deps[name];
+      throw Error("Unexpected dependency: " + name);
+    },
+    Date, Math, Number, Array, Set, Map, Promise, Object, String, JSON,
+  });
+  return exports;
+}
+const intern = load("lib/intern.ts");
+const longLists = load("lib/long-lists.ts");
+const internLogs = load("lib/intern-logs.ts", { "@/lib/intern": intern, "@/lib/long-lists": longLists });
+
+// ---- client จำลอง: รองรับ select/eq/in/gte/lte/order/range/limit/maybeSingle/count/head และตัดที่ MAX_ROWS ----
+const MAX_ROWS = 1000;
+function fakeClient(tables, calls = []) {
+  return {
+    from(table) {
+      const st = { table, filters: [], orders: [], from: 0, to: null, limit: null, count: null, head: false, single: false };
+      const b = {
+        select(_cols, opts = {}) { st.count = opts.count ?? null; st.head = !!opts.head; return b; },
+        eq(c, v) { st.filters.push((r) => r[c] === v); return b; },
+        in(c, vs) { st.filters.push((r) => vs.includes(r[c])); return b; },
+        gte(c, v) { st.filters.push((r) => r[c] >= v); return b; },
+        lte(c, v) { st.filters.push((r) => r[c] <= v); return b; },
+        order(c, o = {}) { st.orders.push([c, o.ascending !== false]); return b; },
+        range(a, z) { st.from = a; st.to = z; return b; },
+        limit(n) { st.limit = n; return b; },
+        maybeSingle() { st.single = true; return b; },
+        then(res, rej) { return Promise.resolve(run()).then(res, rej); },
+      };
+      function run() {
+        calls.push(st);
+        let rows = (tables[table] ?? []).filter((r) => st.filters.every((f) => f(r)));
+        const count = st.count === "exact" ? rows.length : null;
+        if (st.head) return { data: null, count, error: null };
+        rows = [...rows].sort((x, y) => {
+          for (const [c, asc] of st.orders) {
+            if (x[c] < y[c]) return asc ? -1 : 1;
+            if (x[c] > y[c]) return asc ? 1 : -1;
+          }
+          return 0;
+        });
+        let end = st.to == null ? rows.length : st.to + 1;
+        if (st.limit != null) end = Math.min(end, st.from + st.limit);
+        end = Math.min(end, st.from + MAX_ROWS); // ← เพดาน 1,000 แถวของ PostgREST
+        rows = rows.slice(st.from, end);
+        if (st.single) return { data: rows[0] ?? null, count, error: null };
+        return { data: rows, count, error: null };
+      }
+      return b;
+    },
+  };
+}
+
+const addDays = (ymd, n) => new Date(Date.parse(ymd + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
+const daysBack = (end, n) => Array.from({ length: n }, (_, i) => addDays(end, -i)); // end, end-1, ...
+
+// คำนวณแบบเดิม: ดึงทั้งตารางเรียงใหม่→เก่า (ถูกตัดที่ 1,000) แล้วส่งเข้า stipendDays
+async function legacyDates(client, ids) {
+  const { data } = await client.from("intern_logs").select("intern_id, log_date, content").in("intern_id", ids).order("log_date", { ascending: false });
+  return data;
+}
+
+test("fetchAllRows ดึงครบทุกหน้า แม้ฐานตัดที่ 1,000 แถวต่อคำขอ", async () => {
+  const rows = Array.from({ length: 2345 }, (_, i) => ({ id: i }));
+  const c = fakeClient({ t: rows });
+  const r = await longLists.fetchAllRows((a, b) => c.from("t").select("id").order("id").range(a, b));
+  assert.equal(r.rows.length, 2345);
+  assert.equal(r.truncated, false);
+  assert.equal(JSON.stringify(r.rows.map((x) => x.id)), JSON.stringify(rows.map((x) => x.id)));
+});
+
+test("fetchAllRows แจ้ง truncated เมื่อเกินเพดานหน้า และคืน error ไม่กลืนเงียบ", async () => {
+  const c = fakeClient({ t: Array.from({ length: 50 }, (_, i) => ({ id: i })) });
+  const capped = await longLists.fetchAllRows((a, b) => c.from("t").select("id").order("id").range(a, b), { pageSize: 10, maxPages: 3 });
+  assert.equal(capped.rows.length, 30);
+  assert.equal(capped.truncated, true);
+  const failed = await longLists.fetchAllRows(async () => ({ data: null, error: { message: "boom" } }));
+  assert.equal(failed.error, "boom");
+});
+
+test("parsePage / pageRange / pageCount", () => {
+  assert.equal(longLists.parsePage(undefined), 1);
+  assert.equal(longLists.parsePage("abc"), 1);
+  assert.equal(longLists.parsePage("-3"), 1);
+  assert.equal(longLists.parsePage(["4", "9"]), 4);
+  assert.equal(longLists.parsePage("2.7"), 2);
+  assert.deepEqual({ ...longLists.pageRange(1) }, { from: 0, to: 49 });
+  assert.deepEqual({ ...longLists.pageRange(3, 200) }, { from: 400, to: 599 });
+  assert.equal(longLists.pageCount(0), 1);
+  assert.equal(longLists.pageCount(1200, 50), 24);
+  assert.equal(longLists.pageCount(1201, 50), 25);
+});
+
+test("stipendLogFrom = วันที่ช้ากว่าระหว่างวันเริ่มเบี้ยกับ LOG_REQUIRED_FROM", () => {
+  assert.equal(internLogs.stipendLogFrom(null), null);
+  assert.equal(internLogs.stipendLogFrom("2026-01-05"), intern.LOG_REQUIRED_FROM);
+  assert.equal(internLogs.stipendLogFrom("2026-08-03"), "2026-08-03");
+});
+
+const TODAY = "2026-12-25";
+
+test("น้อง 1 คน 1,200 บันทึก: ยอดรวม 1,200 ไม่ใช่ 1,000 และวันจ่ายเบี้ยเท่ากับคำนวณจากข้อมูลครบ", async () => {
+  const dates = daysBack(TODAY, 1200); // 2023-09-13..2026-12-25
+  const logs = dates.map((d) => ({ intern_id: "i1", log_date: d, content: "log " + d }));
+  const c = fakeClient({ intern_logs: logs });
+  const stipendStart = "2026-01-05";
+  const s = await internLogs.loadInternLogSummary(c, "i1", { stipendStart, today: TODAY, recent: 10 });
+  assert.equal(s.total, 1200);
+  assert.equal(s.recent.length, 10);
+  assert.equal(s.recent[0].log_date, TODAY);
+  assert.equal(s.todayLog.log_date, TODAY);
+  assert.equal(s.truncated, false);
+  assert.ok(s.countDates.every((d) => d >= intern.LOG_REQUIRED_FROM && d <= TODAY));
+  const expectTotal = intern.stipendDays(dates, stipendStart, TODAY);
+  const expectMonth = intern.stipendDays(dates, stipendStart, TODAY, "2026-12-01");
+  assert.equal(intern.stipendDays(s.countDates, stipendStart, TODAY), expectTotal);
+  assert.equal(intern.stipendDays(s.countDates, stipendStart, TODAY, "2026-12-01"), expectMonth);
+  // แบบเดิม: รายการถูกตัดเหลือ 1,000 → ตัวเลข "บันทึกประจำวัน (N)" ผิด
+  assert.equal((await legacyDates(c, ["i1"])).length, 1000);
+});
+
+test("หน้า my-interns: น้องหลายคนรวมเกิน 1,000 แถว แบบเดิมนับวันเบี้ยขาด แบบใหม่ถูก", async () => {
+  // น้อง 7 คน คนละ 180 วันย้อนหลัง = 1,260 แถว (ทุกวันอยู่ในช่วงคำนวณเบี้ย)
+  const ids = ["a", "b", "c", "d", "e", "f", "g"];
+  const logs = [];
+  for (const id of ids) for (const d of daysBack(TODAY, 180)) logs.push({ intern_id: id, log_date: d, content: "x" });
+  const c = fakeClient({ intern_logs: logs });
+  const stipendStart = "2026-06-29";
+  const full = daysBack(TODAY, 180);
+  const expected = intern.stipendDays(full, stipendStart, TODAY);
+  assert.ok(expected > 100);
+
+  const legacy = await legacyDates(c, ids);
+  assert.equal(legacy.length, 1000);
+  const legacyTotals = ids.map((id) => intern.stipendDays(legacy.filter((l) => l.intern_id === id).map((l) => l.log_date), stipendStart, TODAY));
+  assert.ok(legacyTotals.some((t) => t < expected), "แบบเดิมต้องมีน้องที่วันเบี้ยถูกนับขาด (บั๊กที่แก้)");
+
+  for (const id of ids) {
+    const s = await internLogs.loadInternLogSummary(c, id, { stipendStart, today: TODAY, recent: 20 });
+    assert.equal(s.total, 180);
+    assert.equal(intern.stipendDays(s.countDates, stipendStart, TODAY), expected);
+  }
+});
+
+test("บันทึกล่วงหน้า (วันที่อนาคต) ไม่ดันบันทึกในช่วงคำนวณหลุด", async () => {
+  const past = daysBack(TODAY, 150);
+  const future = Array.from({ length: 1100 }, (_, i) => addDays(TODAY, i + 1));
+  const logs = [...past, ...future].map((d) => ({ intern_id: "i1", log_date: d, content: "x" }));
+  const c = fakeClient({ intern_logs: logs });
+  const s = await internLogs.loadInternLogSummary(c, "i1", { stipendStart: "2026-06-29", today: TODAY, recent: 5 });
+  assert.equal(s.total, 1250);
+  assert.equal(intern.stipendDays(s.countDates, "2026-06-29", TODAY), intern.stipendDays(past, "2026-06-29", TODAY));
+  const legacy = await legacyDates(c, ["i1"]);
+  assert.equal(intern.stipendDays(legacy.map((l) => l.log_date), "2026-06-29", TODAY), 0, "แบบเดิมหลุดหมด");
+});
+
+test("ช่วงคำนวณ 1,500 แถว (ข้ามหลายหน้า) ยังได้ครบ", async () => {
+  const dates = daysBack(TODAY, 1500);
+  const c = fakeClient({ intern_logs: dates.map((d) => ({ intern_id: "i1", log_date: d, content: "x" })) });
+  const s = await internLogs.loadInternLogSummary(c, "i1", { stipendStart: "2026-07-01", today: TODAY, recent: 10, pageSize: 50 });
+  assert.equal(s.countDates.length, dates.filter((d) => d >= "2026-07-01").length);
+});
+
+test("ยังไม่มีวันเริ่มเบี้ย: ไม่ดึงช่วงคำนวณ แต่ยังได้ยอดรวมและรายการล่าสุด", async () => {
+  const calls = [];
+  const c = fakeClient({ intern_logs: daysBack(TODAY, 30).map((d) => ({ intern_id: "i1", log_date: d, content: "x" })) }, calls);
+  const s = await internLogs.loadInternLogSummary(c, "i1", { stipendStart: null, today: TODAY, recent: 10 });
+  assert.equal(s.total, 30);
+  assert.equal(s.countDates.length, 0);
+  assert.equal(calls.length, 3);
+});
+
+// ---- ตรวจโค้ดหน้า ----
+const read = (p) => fs.readFileSync(p, "utf8");
+const pages = {
+  myInterns: read("app/(app)/my-interns/page.tsx"),
+  person: read("app/(app)/people/[id]/page.tsx"),
+  profile: read("app/(app)/profile/page.tsx"),
+  dashboard: read("app/(app)/dashboard/page.tsx"),
+  applications: read("app/(app)/applications/page.tsx"),
+  incidents: read("app/(app)/incidents/page.tsx"),
+  quests: read("app/(app)/quests/page.tsx"),
+  approvals: read("app/(app)/quests/approvals/page.tsx"),
+};
+
+test("ไม่มีหน้าไหนดึง intern_logs ทั้งตารางเองอีก (ใช้ loadInternLogSummary)", () => {
+  for (const k of ["myInterns", "person", "profile", "dashboard"]) {
+    assert.doesNotMatch(pages[k], /from\("intern_logs"\)/, k);
+    assert.match(pages[k], /loadInternLogSummary\(/, k);
+  }
+  assert.match(pages.dashboard, /loadInternLogSummary\(supabase,/, "dashboard ใช้ client ของผู้ใช้เหมือนเดิม");
+});
+
+test("applications: แก้เฉพาะแบ่งหน้า — สิทธิ์ คอลัมน์ client และตัวกรองเดิมไม่เปลี่ยน (ข้อ 19)", () => {
+  const s = pages.applications;
+  assert.match(s, /if \(!can\(ctx, "applications", "view"\)\) redirect\("\/dashboard"\);/);
+  assert.match(s, /const supabase = await createClient\(\);/);
+  assert.doesNotMatch(s, /createAdminClient/);
+  assert.match(s, /"id, full_name, nickname, applicant_type, kind, age, location, email, stage, interested_roles, tags, hr_recommendation, score, intro_video_url, portfolio_url, portfolio_links, available_date, expected_salary, photo_url, created_at"/);
+  assert.match(s, /\.range\(from, to\)/);
+  assert.doesNotMatch(s, /\.(eq|neq|in|or|filter|match)\(/, "ไม่มีตัวกรองใหม่");
+});
+
+test("incidents / quests แบ่งหน้า และตัวเลขสรุปนับจากฐาน", () => {
+  assert.match(pages.incidents, /\.range\(from, to\)/);
+  assert.match(pages.incidents, /subtitle=\{`\$\{total\} เคส · \$\{open\} เปิดอยู่`\}/);
+  assert.match(pages.incidents, /count: "exact", head: true/);
+  assert.match(pages.quests, /\.range\(from, to\)/);
+  assert.match(pages.quests, /countStatus\("in_progress"\)/);
+  assert.match(pages.quests, /countStatus\("completed"\)/);
+  assert.match(pages.approvals, /fetchAllRows/);
+  assert.match(pages.approvals, /\.limit\(CLOSED_LIMIT\)/);
+  for (const k of ["incidents", "quests", "applications"]) {
+    assert.match(pages[k], /<ListPager /, k);
+    assert.doesNotMatch(pages[k], /createAdminClient/, k + " ไม่เปลี่ยนเป็น admin client");
+  }
+});

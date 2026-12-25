@@ -5,20 +5,31 @@ import { createClient } from "@/lib/supabase/server";
 import { PageHeader, Card, EmptyState } from "@/components/ui";
 import { IncidentForm } from "@/components/incidents/IncidentForm";
 import { IncidentRow } from "@/components/incidents/IncidentRow";
+import { ListPager } from "@/components/ListPager";
+import { parsePage, pageRange, LIST_PAGE_SIZE } from "@/lib/long-lists";
 
-export default async function IncidentsPage() {
+export default async function IncidentsPage({ searchParams }: { searchParams: Promise<{ page?: string | string[] }> }) {
   const ctx = (await getAccessContext())!;
   if (!can(ctx, "incidents", "view") && !can(ctx, "incidents", "create")) redirect("/dashboard");
   const supabase = await createClient();
   const canCreate = can(ctx, "incidents", "create");
   const canEdit = can(ctx, "incidents", "edit");
 
-  const { data: incidents } = await supabase
-    .from("incidents")
-    .select(
-      "id, title, description, category, level, status, decision, created_at, employees!incidents_employee_id_fkey(first_name, nickname), corrective_actions(id, action_type, details)"
-    )
-    .order("created_at", { ascending: false });
+  // DATA-14: แบ่งหน้าละ 50 เคส + ยอดรวม/เคสเปิดนับจากฐาน (เดิมนับจากรายการที่ถูกตัดที่ 1,000 แถว)
+  const page = parsePage((await searchParams).page);
+  const { from, to } = pageRange(page);
+  const [{ data: incidents, count: totalCount }, { count: openCount }] = await Promise.all([
+    supabase
+      .from("incidents")
+      .select(
+        "id, title, description, category, level, status, decision, created_at, employees!incidents_employee_id_fkey(first_name, nickname), corrective_actions(id, action_type, details)",
+        { count: "exact" }
+      )
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, to),
+    supabase.from("incidents").select("id", { count: "exact", head: true }).or("status.is.null,status.neq.closed"),
+  ]);
 
   const { data: emps } = await supabase
     .from("employees")
@@ -27,14 +38,15 @@ export default async function IncidentsPage() {
   const employees = (emps ?? []).map((e) => ({ id: e.id, name: e.nickname || e.first_name }));
 
   const list = incidents ?? [];
-  const open = list.filter((i) => i.status !== "closed").length;
+  const total = totalCount ?? list.length;
+  const open = openCount ?? list.filter((i) => i.status !== "closed").length;
 
   return (
     <div>
       <PageHeader
         title="วินัย & เหตุการณ์"
         icon="ShieldAlert"
-        subtitle={`${list.length} เคส · ${open} เปิดอยู่`}
+        subtitle={`${total} เคส · ${open} เปิดอยู่`}
         action={canCreate ? <IncidentForm employees={employees} reporterId={ctx.employeeId} /> : undefined}
       />
 
@@ -50,7 +62,10 @@ export default async function IncidentsPage() {
           {list.map((inc) => (
             <IncidentRow key={inc.id} inc={inc} canEdit={canEdit} />
           ))}
+          <ListPager basePath="/incidents" page={page} total={total} pageSize={LIST_PAGE_SIZE} unit="เคส" />
         </div>
+      ) : page > 1 && total > 0 ? (
+        <ListPager basePath="/incidents" page={page} total={total} pageSize={LIST_PAGE_SIZE} unit="เคส" />
       ) : (
         <EmptyState icon="ShieldCheck" title="ยังไม่มีเคส" subtitle="ดีมาก! ยังไม่มีเหตุการณ์ที่ต้องบันทึก" />
       )}

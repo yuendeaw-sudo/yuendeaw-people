@@ -12,6 +12,7 @@ import { InviteButton } from "@/components/people/InviteButton";
 import { EmployeeStatusActions } from "@/components/people/EmployeeStatusActions";
 import { JobDescriptionCard } from "@/components/people/JobDescriptionCard";
 import { stipendDays, stipendAmount, evalDueFromStart, internEvalState, DEFAULT_STIPEND } from "@/lib/intern";
+import { loadInternLogSummary } from "@/lib/intern-logs";
 import { platformOf } from "@/lib/social";
 import { EmployeeLeaveSummary } from "@/components/leave/EmployeeLeaveSummary";
 import { tenureLabel, todayBangkok } from "@/lib/utils";
@@ -101,13 +102,13 @@ export default async function EmployeeDetail({ params }: { params: Promise<{ id:
   if (et?.key === "intern") {
     const admin = createAdminClient();
     const today = todayBangkok();
-    const [{ data: logs }, { data: evals }] = await Promise.all([
-      admin.from("intern_logs").select("log_date, content").eq("intern_id", id).order("log_date", { ascending: false }),
+    const stipendStart = (emp as any).stipend_start_date ?? null;
+    // DATA-14: 30 รายการล่าสุด + ยอดรวมจาก count + วันที่ในช่วงคำนวณเบี้ยแบบแบ่งหน้า (ไม่ถูกตัดที่ 1,000 แถว)
+    const [logSum, { data: evals }] = await Promise.all([
+      loadInternLogSummary(admin, id, { stipendStart, today, recent: 30 }),
       admin.from("intern_evaluations").select("evaluator_id, status, score, comment, evaluated_at").eq("intern_id", id).order("created_at", { ascending: false }),
     ]);
-    const allLogs = logs ?? [];
-    const logDates = allLogs.map((l) => l.log_date);
-    const stipendStart = (emp as any).stipend_start_date ?? null;
+    const logDates = logSum.countDates;
     const rate = Number((emp as any).stipend_daily_rate) || DEFAULT_STIPEND;
     const monthStart = today.slice(0, 7) + "-01";
     const totalDays = stipendDays(logDates, stipendStart, today);
@@ -122,7 +123,8 @@ export default async function EmployeeDetail({ params }: { params: Promise<{ id:
     });
     intern = {
       employeeId: id,
-      logs: allLogs.slice(0, 30),
+      logs: logSum.recent,
+      logTotal: logSum.total,
       evals: evals ?? [],
       stage: evState.stage,
       dueDate: evalDueFromStart((emp as any).start_date),

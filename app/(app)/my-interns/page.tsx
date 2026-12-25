@@ -6,6 +6,7 @@ import { PageHeader, Card, EmptyState, Avatar, Badge } from "@/components/ui";
 import { formatThaiDate, formatTHB, todayBangkok } from "@/lib/utils";
 import { stipendDays, evalDueFromStart, internEvalState, DEFAULT_STIPEND } from "@/lib/intern";
 import { InternEvaluation } from "@/components/intern/InternEvaluation";
+import { loadInternLogSummary, type InternLogSummary } from "@/lib/intern-logs";
 
 export default async function MyInternsPage() {
   const ctx = (await getAccessContext())!;
@@ -27,22 +28,30 @@ export default async function MyInternsPage() {
   const baseList = interns ?? [];
   const ids = baseList.map((i) => i.id);
 
-  const logsByIntern: Record<string, { log_date: string; content: string }[]> = {};
+  // DATA-14: ดึง log แยกรายคน เฉพาะช่วงที่ใช้คำนวณเบี้ย (แบ่งหน้าครบทุกแถว) + 20 รายการล่าสุด + ยอดรวมจาก count
+  // เดิมดึง log ของน้องทุกคนรวมในคำขอเดียว พอรวมเกิน 1,000 แถว แถวเก่าถูกตัดเงียบ
+  const logsByIntern: Record<string, InternLogSummary> = {};
   const evalsByIntern: Record<string, { evaluator_id: string | null; status: string }[]> = {};
   if (ids.length) {
-    const [{ data: logs }, { data: evals }] = await Promise.all([
-      admin.from("intern_logs").select("intern_id, log_date, content").in("intern_id", ids).order("log_date", { ascending: false }),
+    const [summaries, { data: evals }] = await Promise.all([
+      Promise.all(
+        baseList.map((it) =>
+          loadInternLogSummary(admin, it.id, { stipendStart: (it as any).stipend_start_date ?? null, today, recent: 20 })
+        )
+      ),
       admin.from("intern_evaluations").select("intern_id, evaluator_id, status").in("intern_id", ids),
     ]);
-    for (const l of logs ?? []) (logsByIntern[l.intern_id] ??= []).push(l);
+    baseList.forEach((it, i) => (logsByIntern[it.id] = summaries[i]));
     for (const e of evals ?? []) (evalsByIntern[e.intern_id] ??= []).push({ evaluator_id: e.evaluator_id, status: e.status });
   }
 
   // คำนวณสถานะ + เรียง: ยังไม่ผ่านขึ้นก่อน, ผ่านสมบูรณ์ไปท้ายสุด
   const rows = baseList
     .map((it) => {
-      const logs = logsByIntern[it.id] ?? [];
-      const logDates = logs.map((l) => l.log_date);
+      const sum = logsByIntern[it.id];
+      const logs = sum?.recent ?? [];
+      const logTotal = sum?.total ?? 0;
+      const logDates = sum?.countDates ?? [];
       const rate = Number((it as any).stipend_daily_rate) || DEFAULT_STIPEND;
       const start = (it as any).stipend_start_date ?? null;
       const state = internEvalState({
@@ -56,6 +65,7 @@ export default async function MyInternsPage() {
       return {
         it,
         logs,
+        logTotal,
         rate,
         monthDays: stipendDays(logDates, start, today, monthStart),
         totalDays: stipendDays(logDates, start, today),
@@ -71,7 +81,7 @@ export default async function MyInternsPage() {
 
       {rows.length ? (
         <div className="space-y-5">
-          {rows.map(({ it, logs, rate, monthDays, totalDays, due, state }) => (
+          {rows.map(({ it, logs, logTotal, rate, monthDays, totalDays, due, state }) => (
             <Card key={it.id} className={state.finallyPassed ? "opacity-80" : ""}>
               <div className="flex flex-wrap items-center gap-3 mb-4">
                 <Avatar name={it.nickname || it.first_name} size={42} />
@@ -105,15 +115,18 @@ export default async function MyInternsPage() {
                 </p>
               ) : null}
 
-              <h4 className="text-sm font-semibold text-muted mt-5 mb-2">บันทึกประจำวัน ({logs.length})</h4>
+              <h4 className="text-sm font-semibold text-muted mt-5 mb-2">บันทึกประจำวัน ({logTotal})</h4>
               {logs.length ? (
                 <div className="space-y-2 max-h-96 overflow-auto pr-1">
-                  {logs.slice(0, 20).map((l) => (
+                  {logs.map((l) => (
                     <div key={l.log_date} className="rounded-xl bg-sand/40 px-3 py-2">
                       <div className="text-xs font-medium text-gold">{formatThaiDate(l.log_date)}</div>
                       <div className="text-sm whitespace-pre-wrap">{l.content}</div>
                     </div>
                   ))}
+                  {logTotal > logs.length && (
+                    <p className="text-xs text-muted px-1">แสดง {logs.length} รายการล่าสุด จากทั้งหมด {logTotal} รายการ</p>
+                  )}
                 </div>
               ) : (
                 <p className="text-sm text-muted">ยังไม่มีบันทึกประจำวัน</p>
