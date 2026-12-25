@@ -20,6 +20,7 @@ import { computeLeaveLimits, type LeaveLimits } from "@/lib/leave";
 import { isOverdueLeave } from "@/lib/leave-approval";
 import { loadDecisionItems, loadPendingLeave, seesTeamOT } from "@/lib/pending-decisions";
 import { DecisionInbox } from "@/components/leave/DecisionInbox";
+import { MobileQuickActions } from "@/components/leave/MobileQuickActions";
 
 // leave types shown in the "ขอลา" form.
 // (WFH/on-site/event are NOT leave; "unpaid"/LWOP is a special case handled via HR, not self-service)
@@ -236,10 +237,13 @@ export default async function TimeLeavePage() {
           <div className="flex flex-wrap gap-2">
               <Link href="/calendar" className="btn bg-sand"><Icon name="CalendarDays" className="size-4" />ปฏิทิน &amp; วันหยุด</Link>
             {canKeySpecial && <SpecialLeaveForm employees={spEmployees} leaveTypes={spLeaveTypes} />}
-            {ctx.employeeId && <LeaveRequestForm leaveTypes={leaveTypes ?? []} employeeId={ctx.employeeId} limits={limits} />}
+            {ctx.employeeId && <LeaveRequestForm leaveTypes={leaveTypes ?? []} employeeId={ctx.employeeId} limits={limits} hideTriggerOnMobile />}
           </div>
         }
       />
+
+      {/* C1: ทางลัดบนมือถือ ขอลา · WFH / นอกออฟฟิศ · เบิก OT (เปิดป๊อปอัปเดิมของการ์ดด้านล่าง) */}
+      {ctx.employeeId && <MobileQuickActions />}
 
       {/* B3: รอคุณตัดสินใจ (owner / HR / หัวหน้าเท่านั้น) */}
       <DecisionInbox items={decisionItems} />
