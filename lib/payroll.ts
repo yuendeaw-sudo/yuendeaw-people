@@ -39,7 +39,10 @@ export type PayrollRow = {
   startDate: string | null; // ใช้เรียงตามอายุงาน
 };
 
-export async function computePayroll(supabase: any, year: number, month: number) {
+// ot_requests เปิด RLS โดยไม่มี policy (0015: เข้าถึงผ่าน service role เท่านั้น) client ของผู้ใช้จึงอ่าน OT ได้ 0 แถวเสมอ
+// ผู้เรียกต้องผ่านด่านสิทธิ์ payroll ก่อน แล้วส่ง admin client มาเป็น otClient เพื่ออ่านเฉพาะ OT ที่อนุมัติแล้ว (DATA-19)
+// ตารางอื่นยังอ่านด้วย client ของผู้ใช้ตามเดิม (RLS ของแต่ละตารางยังคุมอยู่)
+export async function computePayroll(supabase: any, year: number, month: number, otClient: any = supabase) {
   const mm = String(month).padStart(2, "0");
   const lastDay = new Date(year, month, 0).getDate();
   const start = `${year}-${mm}-01`;
@@ -59,7 +62,7 @@ export async function computePayroll(supabase: any, year: number, month: number)
     supabase.from("welfare_payments").select("employee_id, amount, paid_on"),
     supabase.from("intern_logs").select("intern_id, log_date").gte("log_date", start).lte("log_date", end),
     // OT ที่อนุมัติแล้ว วันที่ทำงานอยู่ในเดือนนี้
-    supabase.from("ot_requests").select("employee_id, amount, work_date, status").eq("status", "approved").gte("work_date", start).lte("work_date", end),
+    otClient.from("ot_requests").select("employee_id, amount, work_date, status").eq("status", "approved").gte("work_date", start).lte("work_date", end),
   ]);
 
   const latestComp: Record<string, number> = {};
