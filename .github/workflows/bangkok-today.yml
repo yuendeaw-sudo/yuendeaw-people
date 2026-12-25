@@ -7,6 +7,11 @@ on:
       - 'app/(app)/**'
       - 'app/api/intern/**'
       - 'components/leave/**'
+      - 'components/subscriptions/**'
+      - 'components/people/EmployeeForm.tsx'
+      - 'app/api/employee/status/**'
+      - 'app/api/comp/**'
+      - 'app/api/applications/*/convert/**'
       - 'tests/bangkok-today.test.cjs'
       - '.github/workflows/bangkok-today.yml'
 permissions:

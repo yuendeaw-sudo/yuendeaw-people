@@ -39,6 +39,10 @@ const FILES=[
   "app/(app)/people/[id]/page.tsx","app/(app)/profile/page.tsx","app/(app)/subscriptions/page.tsx",
   "app/(app)/payroll/page.tsx","lib/payroll.ts","components/leave/OvertimeCard.tsx","components/leave/WorkArrangement.tsx",
   "app/api/intern/log/route.ts","app/api/intern/evaluate/route.ts",
+  // SNOW review (seq 448): component inside /subscriptions, plus 4 date defaults outside the card
+  "components/subscriptions/RenewControls.tsx",
+  "app/api/employee/status/route.ts","app/api/comp/route.ts","app/api/applications/[id]/convert/route.ts",
+  "components/people/EmployeeForm.tsx",
 ];
 test("no UTC 'today' left in the listed pages",()=>{
   const bad=[/new Date\(\)\.toISOString\(\)\.slice/,/Date\.now\(\)[^;\n]*toISOString/,/new Date\(\)\.getFullYear\(\)/,/now\.getFullYear\(\)/,/now\.getMonth\(\)/,/now\.getDate\(\)/];
