@@ -17,10 +17,12 @@ test("E1: admin e-mail login toggle is 44px tall and exposes its state", () => {
 test("E2: apply form step has one h1 and a 44px back button; only button and heading changed", () => {
   const s = read("components/TalentApplyPage.tsx");
   const form = s.slice(s.indexOf("function ApplyForm"));
-  assert.match(form, /<h1 className="sr-only">กรอกข้อมูลสมัครงาน<\/h1>/);
+  // N1: the visible heading is the page's only h1 (no hidden duplicate), same look as before
+  assert.match(form, /<h1 className="text-2xl font-bold mt-2">กรอกใบสมัคร<\/h1>/);
   assert.equal((form.match(/<h1\b/g) || []).length, 1);
+  assert.doesNotMatch(form, /sr-only">กรอกข้อมูลสมัครงาน/, "hidden h1 removed");
+  assert.doesNotMatch(form, /<h2 className="text-2xl font-bold mt-2">กรอกใบสมัคร/, "no h2 copy left");
   assert.match(form, /onClick=\{onBack\} className="min-h-\[44px\] px-3 -ml-3 text-sm/);
-  assert.match(form, /<h2 className="text-2xl font-bold mt-2">กรอกใบสมัคร<\/h2>/, "visible heading unchanged");
   // submit path untouched (item 19 is out of scope)
   assert.match(s, /fetch\("\/api\/applications/);
 });
