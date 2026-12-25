@@ -55,3 +55,10 @@ insert into supabase_migrations.schema_migrations (version, name, applied_at, no
   ('0024', 'security_owner_flag_leave_guard', null, 'backfill: รันแล้ว 2026-12-19 (PR #31)')
 on conflict (version) do nothing;
 -- 0012 และ 0025 ไม่อยู่ในรายการนี้: บันทึกแยกหลังรันจริงในแต่ละฐาน (ดู docs/migrations.md)
+-- 0026 (shared_account_authority) และ 0027 (people_work_initial) ก็ไม่อยู่ในรายการนี้:
+--   รันแล้วเฉพาะ QA (people-qa) และบันทึกในตารางของ QA แล้ว ยังไม่รันบนฐานจริง
+--   ถ้ารันไฟล์นี้ที่ฐานจริง จะไม่ทำให้ 0026/0027 ถูกบันทึกว่ารันแล้ว (ตั้งใจ)
+--   บันทึกที่ฐานจริงหลังรันตาม runbook:
+--     insert into supabase_migrations.schema_migrations (version, name, note)
+--     values ('0026','shared_account_authority','PR #35'), ('0027','people_work_initial','PR #35')
+--     on conflict (version) do nothing;
