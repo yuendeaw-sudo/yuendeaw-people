@@ -22,6 +22,7 @@ export function NotificationBell() {
   const panelId = useId();
   const [items, setItems] = useState<Notif[]>([]);
   const ref = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
   async function load() {
     const { data } = await createClient()
@@ -45,6 +46,19 @@ export function NotificationBell() {
     document.addEventListener("mousedown", onClick);
     return () => document.removeEventListener("mousedown", onClick);
   }, []);
+
+  // Review fix: Esc closes the open panel and puts focus back on the bell.
+  useEffect(() => {
+    if (!open) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setOpen(false);
+      buttonRef.current?.focus();
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
 
   const unread = items.filter((n) => !n.is_read).length;
 
@@ -70,6 +84,7 @@ export function NotificationBell() {
   return (
     <div ref={ref} className="relative">
       <button
+        ref={buttonRef}
         type="button"
         onClick={() => { setOpen((o) => !o); if (!open) load(); }}
         className="relative grid place-items-center size-11 lg:size-10 rounded-xl hover:bg-sand/60 transition"

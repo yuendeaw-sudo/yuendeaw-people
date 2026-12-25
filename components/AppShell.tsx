@@ -110,6 +110,8 @@ function MobileDrawer({ onClose, children }: { onClose: () => void; children: Re
  * D4: the menu scrolls inside the sidebar, but at 900px nothing showed that more items
  * sit below ("ผู้บริหาร" was cut off). A soft shade marks the bottom edge while more
  * menu is below, and the active item is scrolled into view on every page.
+ * Review fix: the active item is centred (not "nearest") and the nav keeps a 48px
+ * scroll padding, so an active item at the bottom never stops under the 40px shade.
  */
 function SidebarNav({ nav, pathname, onNavigate }: { nav: NavGroup[]; pathname: string; onNavigate: () => void }) {
   const ref = useRef<HTMLElement>(null);
@@ -119,7 +121,7 @@ function SidebarNav({ nav, pathname, onNavigate }: { nav: NavGroup[]; pathname: 
     if (el) setMore(el.scrollTop + el.clientHeight < el.scrollHeight - 4);
   }, []);
   useEffect(() => {
-    ref.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+    ref.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "center" });
     measure();
   }, [pathname, measure]);
   useEffect(() => {
@@ -129,7 +131,7 @@ function SidebarNav({ nav, pathname, onNavigate }: { nav: NavGroup[]; pathname: 
 
   return (
     <div className="relative flex-1 min-h-0">
-      <nav ref={ref} onScroll={measure} className="h-full overflow-y-auto px-3 pb-4 space-y-5" data-sidebar-nav>
+      <nav ref={ref} onScroll={measure} className="h-full overflow-y-auto scroll-pb-12 px-3 pb-4 space-y-5" data-sidebar-nav>
         {nav.map((group) => (
           <div key={group.section}>
             <div className="px-3 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted/70">

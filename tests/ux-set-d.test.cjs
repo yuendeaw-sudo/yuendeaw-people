@@ -60,7 +60,11 @@ test("D3: payroll shows 'ยังไม่ตั้งค่า' only when nobo
 
 test("D4: sidebar keeps the active item in view and shows a shade while more items are below", () => {
   const s = read("components/AppShell.tsx");
-  assert.match(s, /scrollIntoView\(\{ block: "nearest" \}\)/);
+  // review fix: centre the active item and pad the scroll so it never sits under the 40px shade
+  assert.match(s, /scrollIntoView\(\{ block: "center" \}\)/);
+  assert.match(s, /data-sidebar-nav/);
+  assert.match(s, /overflow-y-auto scroll-pb-12/);
+  assert.match(s, /bottom-0 h-10/);
   assert.match(s, /aria-current=\{active \? "page" : undefined\}/);
   assert.match(s, /data-nav-more-shade/);
   assert.match(s, /scrollTop \+ el\.clientHeight < el\.scrollHeight - 4/);
@@ -75,6 +79,10 @@ test("D5: bell has a name with the unread count, expanded state and 44px mobile 
   assert.match(s, /role="dialog"/);
   assert.match(s, /size-11 lg:size-10/);
   assert.match(s, /min-h-\[44px\] lg:min-h-0/);
+  // review fix: Esc closes the panel and returns focus to the bell
+  assert.match(s, /e\.key !== "Escape"/);
+  assert.match(s, /setOpen\(false\);\s*buttonRef\.current\?\.focus\(\);/);
+  assert.match(s, /ref=\{buttonRef\}/);
 });
 
 test("D6: every /admin field and icon button has a name and a large enough tap area", () => {
