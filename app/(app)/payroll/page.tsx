@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getAccessContext } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { PageHeader, Card, StatCard, Badge, EmptyState, statusBadge } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { formatTHB } from "@/lib/utils";
@@ -17,7 +18,8 @@ export default async function PayrollPage() {
   const now = new Date();
   const year = now.getFullYear();
   const month = now.getMonth() + 1;
-  const { rows, total } = await computePayroll(supabase, year, month);
+  // ผ่านด่านสิทธิ์ payroll ด้านบนแล้วเท่านั้น จึงอ่าน OT ด้วย admin client (ot_requests ไม่มี SELECT policy · DATA-19)
+  const { rows, total } = await computePayroll(supabase, year, month, createAdminClient());
 
   const paying = rows.filter((r) => r.net > 0).length;
 
