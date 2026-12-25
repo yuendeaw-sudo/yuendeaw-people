@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Icon } from "@/components/Icon";
@@ -19,6 +19,7 @@ const KIND_ICON: Record<string, string> = {
 export function NotificationBell() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const panelId = useId();
   const [items, setItems] = useState<Notif[]>([]);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -68,21 +69,31 @@ export function NotificationBell() {
 
   return (
     <div ref={ref} className="relative">
-      <button onClick={() => { setOpen((o) => !o); if (!open) load(); }} className="relative p-2 rounded-xl hover:bg-sand/60 transition" title="การแจ้งเตือน">
-        <Icon name="Bell" className="size-5" />
+      <button
+        type="button"
+        onClick={() => { setOpen((o) => !o); if (!open) load(); }}
+        className="relative grid place-items-center size-11 lg:size-10 rounded-xl hover:bg-sand/60 transition"
+        title="การแจ้งเตือน"
+        aria-label={unread ? `การแจ้งเตือน ยังไม่อ่าน ${unread} รายการ` : "การแจ้งเตือน"}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-controls={open ? panelId : undefined}
+        data-notification-bell
+      >
+        <Icon name="Bell" className="size-5" aria-hidden="true" />
         {unread > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 grid place-items-center min-w-4 h-4 px-1 rounded-full bg-rose text-white text-[10px] font-bold">
+          <span aria-hidden="true" className="absolute top-0.5 right-0.5 grid place-items-center min-w-4 h-4 px-1 rounded-full bg-rose text-white text-[10px] font-bold">
             {unread > 9 ? "9+" : unread}
           </span>
         )}
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] card p-0 overflow-hidden z-50 shadow-pop">
+        <div id={panelId} role="dialog" aria-label="การแจ้งเตือน" className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] card p-0 overflow-hidden z-50 shadow-pop">
           <div className="flex items-center justify-between px-4 py-3 border-b border-sand/70">
             <span className="font-semibold text-sm">การแจ้งเตือน</span>
             {unread > 0 && (
-              <button onClick={markAll} className="text-xs text-gold font-semibold hover:underline">อ่านทั้งหมด</button>
+              <button type="button" onClick={markAll} className="min-h-[44px] lg:min-h-0 -my-2 px-2 text-xs text-gold font-semibold hover:underline">อ่านทั้งหมด</button>
             )}
           </div>
           <div className="max-h-96 overflow-y-auto">

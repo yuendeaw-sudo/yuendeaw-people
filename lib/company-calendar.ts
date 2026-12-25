@@ -54,3 +54,9 @@ export function summarizeLeave(requests: CalendarLeave[], year: number, today: s
     pending: rows.filter(r => r.key !== "wfh" && ["pending", "awaiting_confirm"].includes(r.status)),
   };
 }
+
+/** เลื่อนเดือนในปฏิทิน (month 0–11) ข้ามปีได้ เช่น ธ.ค. 2026 +1 → ม.ค. 2027 — PPL-05 D1 */
+export function shiftMonth(year: number, month: number, delta: number): { year: number; month: number } {
+  const total = year * 12 + month + delta;
+  return { year: Math.floor(total / 12), month: ((total % 12) + 12) % 12 };
+}
