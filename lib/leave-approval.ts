@@ -33,6 +33,32 @@ export function visiblePendingLeave<T extends PendingLeaveRow>(rows: readonly T[
   });
 }
 
+/** Today in Thailand as YYYY-MM-DD (Vercel runs in UTC, so new Date().toISOString() is wrong before 07:00). */
+export function bangkokYmd(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+}
+
+/** B4: still pending although the leave already started. */
+export function isOverdueLeave(row: { start_date?: string | null }, today: string): boolean {
+  return !!row.start_date && row.start_date < today;
+}
+
+/** B4: overdue first, then the nearest leave date first. Stable for equal dates. */
+export function sortPendingLeave<T extends { start_date?: string | null }>(rows: readonly T[], today: string): T[] {
+  return rows
+    .map((row, i) => ({ row, i }))
+    .sort((a, b) => {
+      const ao = isOverdueLeave(a.row, today) ? 0 : 1;
+      const bo = isOverdueLeave(b.row, today) ? 0 : 1;
+      if (ao !== bo) return ao - bo;
+      const ad = a.row.start_date ?? "9999-12-31";
+      const bd = b.row.start_date ?? "9999-12-31";
+      if (ad !== bd) return ad < bd ? -1 : 1;
+      return a.i - b.i;
+    })
+    .map((x) => x.row);
+}
+
 function messageOf(value: unknown): string {
   if (!value) return "";
   if (typeof value === "string") return value;

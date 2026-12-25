@@ -81,7 +81,8 @@ test("A2: saved → exactly one notification to the requester",async()=>{
 
 const src=p=>fs.readFileSync(p,"utf8");
 test("A1: page no longer opens the box with time_leave:view",()=>{
-  const page=src("app/(app)/time-leave/page.tsx");
+  // set B moved the A1 loader into lib/pending-decisions.ts (shared with /dashboard)
+  const page=src("app/(app)/time-leave/page.tsx")+src("lib/pending-decisions.ts");
   assert.doesNotMatch(page,/can\(ctx, "time_leave", "view"\)/);
   assert.match(page,/visiblePendingLeave\(/);
   assert.match(page,/manager_id\)"/);

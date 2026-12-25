@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { Icon } from "@/components/Icon";
 import { OT_TYPES, OT_NOT_ELIGIBLE } from "@/lib/ot";
 import { Modal, ModalTitle } from "@/components/Modal";
+import { friendlyError, responseFailure } from "@/lib/friendly-error";
+import { announceSuccess } from "@/components/StatusToast";
 
 export function OvertimeForm() {
   const router = useRouter();
@@ -29,12 +31,20 @@ export function OvertimeForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ workDate: date, otType, hours: Number(hours), reason }),
       });
-      if (!r.ok) return setErr((await r.text()) || "ส่งคำขอไม่สำเร็จ");
+      if (!r.ok) {
+        const failure = await responseFailure(r);
+        console.error("OT request failed", failure);
+        return setErr(friendlyError(failure, "ส่งคำขอ OT ไม่สำเร็จ ลองอีกครั้ง"));
+      }
+      announceSuccess("ส่งคำขอ OT แล้ว รอหัวหน้าอนุมัติ"); // B2
       setOpen(false);
       setDate("");
       setHours("");
       setReason("");
       router.refresh();
+    } catch (e) {
+      console.error("OT request failed", e);
+      setErr(friendlyError(e, "ส่งคำขอ OT ไม่สำเร็จ ลองอีกครั้ง"));
     } finally {
       setBusy(false);
     }
@@ -96,7 +106,7 @@ export function OvertimeForm() {
               <p className="text-[11px] text-muted bg-sand/50 rounded-lg px-3 py-2 flex gap-1.5">
                 <Icon name="Info" className="size-3.5 shrink-0 mt-0.5" /> {OT_NOT_ELIGIBLE}
               </p>
-              {err && <p className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{err}</p>}
+              {err && <p role="alert" className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{err}</p>}
               <button type="submit" disabled={busy} className="btn-brand w-full">
                 {busy ? "กำลังส่ง…" : "ส่งคำขอเบิก OT"}
               </button>

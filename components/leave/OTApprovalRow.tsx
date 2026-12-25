@@ -7,6 +7,7 @@ import { formatThaiDate } from "@/lib/utils";
 import { OT_TYPE_LABEL } from "@/lib/ot";
 import { decisionErrorMessage } from "@/lib/leave-approval";
 import { DecisionButtons } from "@/components/leave/DecisionButtons";
+import { announceSuccess } from "@/components/StatusToast";
 
 export function OTApprovalRow({ req }: { req: any }) {
   const router = useRouter();
@@ -23,8 +24,11 @@ export function OTApprovalRow({ req }: { req: any }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: req.id, status }),
       });
-      if (r.ok) router.refresh();
-      else {
+      if (r.ok) {
+        const who = req.employees?.nickname || req.employees?.first_name || "พนักงาน";
+        announceSuccess(status === "approved" ? `อนุมัติคำขอของ ${who} แล้ว` : `ไม่อนุมัติคำขอของ ${who} แล้ว`); // B2
+        router.refresh();
+      } else {
         console.error("OT decision failed", r.status);
         setErr(decisionErrorMessage(null)); // never show the raw server text (A3)
       }

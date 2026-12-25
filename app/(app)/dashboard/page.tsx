@@ -12,12 +12,13 @@ import { TeamTodayStatus } from "@/components/leave/TeamTodayStatus";
 import { PeopleTotalNote } from "@/components/PeopleTotalNote";
 import { countPeopleGroups, type PeopleGroupInput } from "@/lib/people-groups";
 import { stipendDays, stipendAmount, evalDueFromStart, DEFAULT_STIPEND } from "@/lib/intern";
+import { loadDecisionItems, loadPendingLeave } from "@/lib/pending-decisions";
+import { DecisionInbox } from "@/components/leave/DecisionInbox";
 
 export default async function DashboardPage() {
   const ctx = (await getAccessContext())!;
   const supabase = await createClient();
   const isHR = can(ctx, "people", "view");
-  const isLeaveMgr = can(ctx, "time_leave", "view") || can(ctx, "time_leave", "approve");
 
   const hour = hourBangkok();
   const greet = hour < 12 ? "สวัสดีตอนเช้า" : hour < 17 ? "สวัสดีตอนบ่าย" : hour < 20 ? "สวัสดีตอนเย็น" : "สวัสดีตอนค่ำ";
@@ -65,16 +66,14 @@ export default async function DashboardPage() {
     return { counts: countPeopleGroups((people ?? []) as PeopleGroupInput[]), newApps: na.count ?? 0 };
   }
 
-  async function loadLeave() {
-    if (!isLeaveMgr) return 0;
-    const { count } = await supabase
-      .from("leave_requests")
-      .select("*", { count: "exact", head: true })
-      .eq("status", "pending");
-    return count ?? 0;
+  // B3: same pending list as /time-leave (A1 filter: never your own, managers only their reports)
+  async function loadDecisions() {
+    const pending = await loadPendingLeave(supabase, ctx);
+    return { pendingLeave: pending.rows.length, decisionItems: await loadDecisionItems(supabase, ctx, pending) };
   }
 
-  const [personal, hr, pendingLeave] = await Promise.all([loadPersonal(), loadHR(), loadLeave()]);
+  const [personal, hr, decisions] = await Promise.all([loadPersonal(), loadHR(), loadDecisions()]);
+  const { pendingLeave, decisionItems } = decisions;
   const { myBalances, myRequests, empTypeKey, empStart } = personal;
   const { counts, newApps } = hr;
 
@@ -123,6 +122,9 @@ export default async function DashboardPage() {
         </h1>
         <p className="text-muted text-sm mt-1">ภาพรวมของวันนี้</p>
       </div>
+
+      {/* B3: รอคุณตัดสินใจ — บนสุดใต้คำทักทาย (owner / HR / หัวหน้า) */}
+      <DecisionInbox items={decisionItems} />
 
       <Link href="/calendar" className="card flex items-center justify-between gap-3 p-4 hover:bg-brand-soft/30 transition">
         <span className="flex items-center gap-3"><Icon name="CalendarDays" className="size-5 text-gold" /><span><span className="block font-semibold">ปฏิทิน &amp; วันหยุด</span><span className="block text-xs text-muted mt-1">วันหยุดบริษัท ประวัติการลา และข้อมูลสำหรับวางแผนชีวิต</span></span></span>

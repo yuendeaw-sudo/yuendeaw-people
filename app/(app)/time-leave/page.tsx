@@ -17,7 +17,9 @@ import { CompDayOffCard } from "@/components/leave/CompDayOffCard";
 import { CompDayOffGrant } from "@/components/leave/CompDayOffGrant";
 import { LeavePolicyGuide } from "@/components/leave/LeavePolicyGuide";
 import { computeLeaveLimits, type LeaveLimits } from "@/lib/leave";
-import { showsApprovalBox, visiblePendingLeave, type ApprovalViewer } from "@/lib/leave-approval";
+import { isOverdueLeave } from "@/lib/leave-approval";
+import { loadDecisionItems, loadPendingLeave, seesTeamOT } from "@/lib/pending-decisions";
+import { DecisionInbox } from "@/components/leave/DecisionInbox";
 
 // leave types shown in the "ขอลา" form.
 // (WFH/on-site/event are NOT leave; "unpaid"/LWOP is a special case handled via HR, not self-service)
@@ -26,11 +28,6 @@ const LEAVE_KEYS = ["sick", "personal", "annual", "emergency"];
 export default async function TimeLeavePage() {
   const ctx = (await getAccessContext())!;
   const supabase = await createClient();
-  // A1: time_leave:view is held by every employee, so it must NOT open the approval box.
-  const viewer: ApprovalViewer = {
-    employeeId: ctx.employeeId,
-    decideAll: ctx.isOwner || can(ctx, "time_leave", "approve") || can(ctx, "time_leave", "edit"),
-  };
   const canKeySpecial = ctx.isOwner || can(ctx, "time_leave", "create");
 
   // The four blocks are independent → fetch them concurrently instead of in series.
@@ -67,26 +64,6 @@ export default async function TimeLeavePage() {
     };
   }
 
-  // A manager without approve/edit still decides for direct reports (is_manager_of in RLS).
-  async function loadHasDirectReports() {
-    if (viewer.decideAll || !ctx.employeeId) return false;
-    const { data } = await supabase.from("employees").select("id").eq("manager_id", ctx.employeeId).limit(1);
-    return (data ?? []).length > 0;
-  }
-
-  async function loadPending(hasDirectReports: boolean) {
-    if (!showsApprovalBox(viewer, hasDirectReports)) return [] as any[];
-    const { data } = await supabase
-      .from("leave_requests")
-      .select(
-        "id, employee_id, start_date, end_date, total_days, reason, evidence_path, leave_types(name), employees!leave_requests_employee_id_fkey(first_name, nickname, manager_id)"
-      )
-      .eq("status", "pending")
-      .order("created_at", { ascending: true });
-    // never your own request; without approve/edit only your direct reports
-    return visiblePendingLeave((data ?? []) as any[], viewer);
-  }
-
   async function loadSpecial() {
     if (!canKeySpecial) return { spEmployees: [] as { id: string; name: string }[], spLeaveTypes: [] as any[] };
     const [{ data: emps }, { data: allTypes }] = await Promise.all([
@@ -119,15 +96,16 @@ export default async function TimeLeavePage() {
     return { teamLeaves, onLeaveToday };
   }
 
-  const hasDirectReports = await loadHasDirectReports();
-  const canApprove = showsApprovalBox(viewer, hasDirectReports);
-  const [leaveTypes, personal, pending, special, team] = await Promise.all([
+  // A1: time_leave:view is held by every employee, so it must NOT open the approval box (lib/pending-decisions).
+  const [leaveTypes, personal, pendingLeave, special, team] = await Promise.all([
     loadLeaveTypes(),
     loadPersonal(),
-    loadPending(hasDirectReports),
+    loadPendingLeave(supabase, ctx),
     loadSpecial(),
     loadTeamLeaves(),
   ]);
+  const { canApprove, rows: pending, today: todayTh } = pendingLeave;
+  const decisionItems = await loadDecisionItems(supabase, ctx, pendingLeave);
   const { myRequests, empInfo, limits } = personal;
   const { spEmployees, spLeaveTypes } = special;
   const { teamLeaves, onLeaveToday } = team;
@@ -155,25 +133,28 @@ export default async function TimeLeavePage() {
           }
         />
 
-        {/* สรุปสั้น ๆ ให้เห็นภาพทีม */}
-        <div className="grid sm:grid-cols-3 gap-4">
-          <Card className="!p-4">
-            <div className="flex items-center gap-2 text-sm text-muted">
-              <Icon name="Inbox" className="size-4 text-amber" /> รออนุมัติการลา
+        {/* B3: รอคุณตัดสินใจ — บนสุดใต้หัวหน้า */}
+        <DecisionInbox items={decisionItems} />
+
+        {/* สรุปสั้น ๆ ให้เห็นภาพทีม (B5: แถวเดียวบนมือถือ) */}
+        <div className="grid grid-cols-3 gap-2 sm:gap-4" data-summary-cards>
+          <Card className="!p-3 sm:!p-4">
+            <div className="flex items-center gap-2 text-xs sm:text-sm text-muted leading-tight">
+              <Icon name="Inbox" className="hidden sm:block size-4 shrink-0 text-amber" aria-hidden="true" /> รออนุมัติการลา
             </div>
-            <div className="text-3xl font-extrabold mt-1">{pending.length}</div>
+            <div className="text-2xl sm:text-3xl font-extrabold mt-1">{pending.length}</div>
           </Card>
-          <Card className="!p-4">
-            <div className="flex items-center gap-2 text-sm text-muted">
-              <Icon name="Palmtree" className="size-4 text-mint" /> ทีมลาวันนี้
+          <Card className="!p-3 sm:!p-4">
+            <div className="flex items-center gap-2 text-xs sm:text-sm text-muted leading-tight">
+              <Icon name="Palmtree" className="hidden sm:block size-4 shrink-0 text-mint" aria-hidden="true" /> ทีมลาวันนี้
             </div>
-            <div className="text-3xl font-extrabold mt-1">{onLeaveToday.length} <span className="text-base font-normal text-muted">คน</span></div>
+            <div className="text-2xl sm:text-3xl font-extrabold mt-1">{onLeaveToday.length} <span className="text-xs sm:text-base font-normal text-muted">คน</span></div>
           </Card>
-          <Card className="!p-4">
-            <div className="flex items-center gap-2 text-sm text-muted">
-              <Icon name="CalendarDays" className="size-4 text-grape" /> ลาที่อนุมัติล่วงหน้า
+          <Card className="!p-3 sm:!p-4">
+            <div className="flex items-center gap-2 text-xs sm:text-sm text-muted leading-tight">
+              <Icon name="CalendarDays" className="hidden sm:block size-4 shrink-0 text-grape" aria-hidden="true" /> ลาที่อนุมัติล่วงหน้า
             </div>
-            <div className="text-3xl font-extrabold mt-1">{teamLeaves.length} <span className="text-base font-normal text-muted">รายการ</span></div>
+            <div className="text-2xl sm:text-3xl font-extrabold mt-1">{teamLeaves.length} <span className="text-xs sm:text-base font-normal text-muted">รายการ</span></div>
           </Card>
         </div>
 
@@ -182,25 +163,29 @@ export default async function TimeLeavePage() {
           ในฐานะเจ้าของ คุณลาได้ตามต้องการ — หน้านี้จึงเน้นดูแลการลา/OT ของทีม
         </p>
 
-        {/* ภาพรวม OT ของทีม */}
-        <TeamOTOverview />
+        {/* การลารออนุมัติ — ก่อนภาพรวม OT เพื่อให้เห็นในจอแรก (B5) */}
+        <div id="approvals" className="scroll-mt-20">
+          <Card>
+            <h2 className="font-semibold text-base mb-4 flex items-center gap-2">
+              การลารออนุมัติ
+              {pending.length > 0 && <Badge tone="amber">{pending.length}</Badge>}
+            </h2>
+            {pending.length ? (
+              <div className="space-y-2">
+                {pending.map((r) => (
+                  <ApprovalRow key={r.id} req={r} overdue={isOverdueLeave(r, todayTh)} />
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-muted">ไม่มีคำขอลาที่รออนุมัติ 🎉</p>
+            )}
+          </Card>
+        </div>
 
-        {/* การลารออนุมัติ */}
-        <Card>
-          <h2 className="font-semibold text-base mb-4 flex items-center gap-2">
-            การลารออนุมัติ
-            {pending.length > 0 && <Badge tone="amber">{pending.length}</Badge>}
-          </h2>
-          {pending.length ? (
-            <div className="space-y-2">
-              {pending.map((r) => (
-                <ApprovalRow key={r.id} req={r} />
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-muted">ไม่มีคำขอลาที่รออนุมัติ 🎉</p>
-          )}
-        </Card>
+        {/* ภาพรวม OT ของทีม */}
+        <div id="ot-approvals" className="scroll-mt-20">
+          <TeamOTOverview />
+        </div>
 
         {/* ภาพรวมการลาของทีม */}
         <Card>
@@ -256,6 +241,9 @@ export default async function TimeLeavePage() {
         }
       />
 
+      {/* B3: รอคุณตัดสินใจ (owner / HR / หัวหน้าเท่านั้น) */}
+      <DecisionInbox items={decisionItems} />
+
       {/* leave balance dashboard */}
       {ctx.employeeId && (
         <LeaveBalances
@@ -275,25 +263,31 @@ export default async function TimeLeavePage() {
       {ctx.employeeId && <CompDayOffCard employeeId={ctx.employeeId} />}
 
       {/* ภาพรวม OT ของทีม (ผู้อนุมัติเห็น) */}
-      {(ctx.isOwner || can(ctx, "time_leave", "approve")) && <TeamOTOverview />}
+      {seesTeamOT(ctx) && (
+        <div id="ot-approvals" className="scroll-mt-20">
+          <TeamOTOverview />
+        </div>
+      )}
 
       {/* approvals */}
       {canApprove && (
-        <Card>
-          <h2 className="font-semibold text-base mb-4 flex items-center gap-2">
-            รออนุมัติ
-            {pending.length > 0 && <Badge tone="amber">{pending.length}</Badge>}
-          </h2>
-          {pending.length ? (
-            <div className="space-y-2">
-              {pending.map((r) => (
-                <ApprovalRow key={r.id} req={r} />
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-muted">ไม่มีคำขอที่รออนุมัติ 🎉</p>
-          )}
-        </Card>
+        <div id="approvals" className="scroll-mt-20">
+          <Card>
+            <h2 className="font-semibold text-base mb-4 flex items-center gap-2">
+              รออนุมัติ
+              {pending.length > 0 && <Badge tone="amber">{pending.length}</Badge>}
+            </h2>
+            {pending.length ? (
+              <div className="space-y-2">
+                {pending.map((r) => (
+                  <ApprovalRow key={r.id} req={r} overdue={isOverdueLeave(r, todayTh)} />
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-muted">ไม่มีคำขอที่รออนุมัติ 🎉</p>
+            )}
+          </Card>
+        </div>
       )}
 
       {/* HR-keyed special leave waiting for the employee to confirm */}

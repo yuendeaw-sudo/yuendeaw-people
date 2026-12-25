@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/Icon";
 import { Modal, ModalTitle } from "@/components/Modal";
+import { friendlyError, responseFailure } from "@/lib/friendly-error";
+import { announceSuccess } from "@/components/StatusToast";
 
 export function CompDayOffGrant({
   employees = [],
@@ -37,10 +39,19 @@ export function CompDayOffGrant({
           note: f.note,
         }),
       });
-      if (!r.ok) return setErr((await r.text()) || "บันทึกไม่สำเร็จ");
+      if (!r.ok) {
+        const failure = await responseFailure(r);
+        console.error("comp day grant failed", failure);
+        return setErr(friendlyError(failure, "บันทึกไม่สำเร็จ ลองอีกครั้ง"));
+      }
+      const who = fixedEmployee?.name ?? employees.find((e) => e.id === f.employeeId)?.name ?? "พนักงาน";
+      announceSuccess(`ให้วันหยุดสะสม ${who} แล้ว`); // B2
       setOpen(false);
       setF({ employeeId: fixedEmployee?.id ?? "", days: "1", hours: "", workDate: "", note: "" });
       router.refresh();
+    } catch (e) {
+      console.error("comp day grant failed", e);
+      setErr(friendlyError(e, "บันทึกไม่สำเร็จ ลองอีกครั้ง"));
     } finally {
       setBusy(false);
     }
@@ -111,7 +122,7 @@ export function CompDayOffGrant({
                 <Icon name="Heart" className="size-3.5 shrink-0 mt-0.5 text-rose" />
                 มาช่วยงาน 3–4 ชม. ถือเป็นงานปกติ — ให้วันสะสมเมื่อทุ่มเทเต็มวัน (ตื่นเช้า–เลิกดึก)
               </p>
-              {err && <p className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{err}</p>}
+              {err && <p role="alert" className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{err}</p>}
               <button type="submit" disabled={busy} className="btn-brand w-full">
                 {busy ? "กำลังบันทึก…" : "ให้วันหยุดสะสม"}
               </button>

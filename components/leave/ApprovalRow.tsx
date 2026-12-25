@@ -3,14 +3,15 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { Avatar } from "@/components/ui";
+import { Avatar, Badge } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { formatThaiDate } from "@/lib/utils";
 import { notifyEmployee } from "@/lib/notify";
 import { decideLeaveRequest } from "@/lib/leave-approval";
 import { DecisionButtons } from "@/components/leave/DecisionButtons";
+import { announceSuccess } from "@/components/StatusToast";
 
-export function ApprovalRow({ req }: { req: any }) {
+export function ApprovalRow({ req, overdue = false }: { req: any; overdue?: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -21,7 +22,11 @@ export function ApprovalRow({ req }: { req: any }) {
     // A2 / DATA-11: the notification is sent only after the database saved the decision.
     const failure = await decideLeaveRequest(createClient(), req, status, notifyEmployee, formatThaiDate);
     if (failure) setErr(failure);
-    else router.refresh();
+    else {
+      const who = req.employees?.nickname || req.employees?.first_name || "พนักงาน";
+      announceSuccess(status === "approved" ? `อนุมัติคำขอของ ${who} แล้ว` : `ไม่อนุมัติคำขอของ ${who} แล้ว`); // B2
+      router.refresh();
+    }
     setBusy(null);
   }
 
@@ -30,8 +35,11 @@ export function ApprovalRow({ req }: { req: any }) {
     <div className="flex flex-wrap items-center gap-3 rounded-xl bg-sand/40 px-3 py-3">
       <Avatar name={emp?.nickname || emp?.first_name} size={38} />
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-semibold">
-          {emp?.first_name} {emp?.nickname && `(${emp.nickname})`}
+        <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+          <span>
+            {emp?.first_name} {emp?.nickname && `(${emp.nickname})`}
+          </span>
+          {overdue && <Badge tone="rose">เลยวันลาแล้ว</Badge>}
         </div>
         <div className="text-xs text-muted">
           {req.leave_types?.name} · {formatThaiDate(req.start_date)} – {formatThaiDate(req.end_date)} ·{" "}
