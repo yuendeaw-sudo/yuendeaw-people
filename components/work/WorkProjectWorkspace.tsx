@@ -1,0 +1,175 @@
+"use client";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { WorkBoard, tabKeys } from "./WorkBoard";
+import { WorkQueue, WorkTeam } from "./WorkTeam";
+import { AssignSheet, CreateSheet, ReportSheet, SettingsSheet, TaskSheet, type RunWork } from "./WorkSheets";
+import { Confetti, useWorkEffects } from "./WorkEffects";
+import { CELEBRATIONS, WORK_TEXT, moveLabel, statusLabel, userMessage, type StatusAction } from "@/lib/work-labels";
+import { assignCandidates, mineTasks, queueTasks, teamCounts, teamPeople, viewsFor, boardTasks, type BoardTask, type WorkView } from "@/lib/work-board";
+import { buildWorkRpc, type WorkOperation, type WorkCommandResult } from "@/lib/work-commands";
+import type { WorkWorkspace } from "@/lib/work-workspace";
+
+type Props = {
+  initial: WorkWorkspace;
+  submit: (op: WorkOperation, input: Record<string, unknown>) => Promise<WorkCommandResult>;
+  reload: () => Promise<WorkWorkspace>;
+  view?: WorkView; onView?: (view: WorkView) => void;
+  /** Holds project/week navigation while an undo window is open. */
+  hold?: (held: boolean) => void;
+  toolbar?: ReactNode; isOwner?: boolean;
+};
+type SheetState = { kind: "task" | "report" | "assign"; taskId: string } | { kind: "create" | "settings" } | null;
+type Notice = { text: string; tone: "ok" | "error" } | null;
+const VIEW_LABEL: Record<WorkView, string> = { mine: "งานฉัน", team: "ทีม", queue: "คิว" };
+const UNDO_MS = 4000;
+
+/** Work page body (spec B1–B8). Every write goes through submit() and is followed by a
+ * full reload; nothing is kept optimistically except the 4-second undo window of a move. */
+export function WorkProjectWorkspace({ initial, submit, reload, view: requested, onView, hold, toolbar, isOwner = false }: Props) {
+  const [data, setData] = useState(initial);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [sheet, setSheet] = useState<SheetState>(null);
+  const [pending, setPending] = useState<{ task: BoardTask; action: StatusAction } | null>(null);
+  const [notice, setNotice] = useState<Notice>(null);
+  const [live, setLive] = useState("");
+  const [popped, setPopped] = useState<string | null>(null);
+  const [burst, setBurst] = useState(0);
+  const effects = useWorkEffects();
+  const refreshing = useRef(false);
+  const timer = useRef<number | null>(null);
+  const viewTabs = useRef<(HTMLButtonElement | null)[]>([]);
+  const mode = data.state === "ready" ? data.model.mode : "employee";
+  const views = viewsFor(mode);
+  const view: WorkView = requested && views.includes(requested) ? requested : views[views.length > 1 ? 1 : 0];
+
+  useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current); }, []);
+  useEffect(() => {
+    if (!notice) return;
+    const t = window.setTimeout(() => setNotice(null), notice.tone === "ok" ? 3000 : 8000);
+    return () => window.clearTimeout(t);
+  }, [notice]);
+  useEffect(() => {
+    if (!popped) return;
+    const t = window.setTimeout(() => setPopped(null), 800);
+    return () => window.clearTimeout(t);
+  }, [popped]);
+
+  function say(text: string) { setLive(""); window.setTimeout(() => setLive(text), 30); }
+  async function refresh() {
+    if (refreshing.current) return;
+    refreshing.current = true; setLoading(true);
+    try { setData(await reload()); }
+    catch { setData({ state: "unavailable" }); }
+    finally { setLoading(false); refreshing.current = false; }
+  }
+  /** Validate locally, send once, then always reload (the response may be lost). */
+  const run: RunWork = async (op, input) => {
+    if (data.state !== "ready") return WORK_TEXT.invalidProject;
+    try { buildWorkRpc(data.model.mode, op, input); } catch { return "ข้อมูลไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง"; }
+    setBusy(true);
+    let message: string | null;
+    try {
+      const result = await submit(op, input);
+      message = result.ok ? null : userMessage(result.message);
+    } catch { message = "ยังยืนยันผลไม่ได้ กรุณาดูข้อมูลล่าสุดก่อนลองอีกครั้ง"; }
+    await refresh();
+    setBusy(false);
+    if (message === null) { setNotice({ text: WORK_TEXT.saved, tone: "ok" }); say(WORK_TEXT.saved); }
+    else say(message);
+    return message;
+  };
+
+  function move(task: BoardTask, action: StatusAction) {
+    if (pending || busy) return;
+    setPending({ task, action }); hold?.(true);
+    say(moveLabel(action.status) + " · กด เลิกทำ ภายใน 4 วินาทีเพื่อยกเลิก");
+    timer.current = window.setTimeout(() => { timer.current = null; void commit(task, action); }, UNDO_MS);
+  }
+  function undo() {
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = null; setPending(null); hold?.(false);
+    say("ยกเลิกแล้ว งานยังอยู่ที่ " + (pending ? statusLabel(pending.task.status) : "เดิม"));
+  }
+  async function commit(task: BoardTask, action: StatusAction) {
+    hold?.(false);
+    const message = await run("status", { task: task.id, status: action.status });
+    setPending(null);
+    if (message !== null) { setNotice({ text: message, tone: "error" }); return; }
+    if (action.status === "approved" || action.status === "done") {
+      const cheer = CELEBRATIONS[Math.floor(Math.random() * CELEBRATIONS.length)];
+      setNotice({ text: WORK_TEXT.saved + " · " + cheer, tone: "ok" });
+      if (effects.enabled) { setBurst(b => b + 1); try { navigator.vibrate?.(20); } catch { /* unsupported */ } }
+    } else if (action.status === "review" && effects.enabled) setPopped(task.id);
+  }
+  function chooseView(next: WorkView, focus = false) {
+    onView?.(next);
+    if (focus) viewTabs.current[views.indexOf(next)]?.focus();
+  }
+
+  if (data.state === "unavailable") return <section className="space-y-4">
+    {toolbar}
+    <div className="space-y-3 rounded-xl border border-sand bg-surface p-4"><p role="status">โหลดข้อมูลไม่สำเร็จ</p>
+      <button type="button" disabled={loading} className="min-h-11 rounded-full border border-sand px-4 text-sm font-semibold" onClick={refresh}>{loading ? "กำลังโหลด…" : WORK_TEXT.retry}</button></div>
+  </section>;
+
+  const today = data.form.today;
+  const tasks = boardTasks(data);
+  const find = (id: string) => tasks.find(t => t.id === id) ?? null;
+  const sheetTask = sheet && "taskId" in sheet ? find(sheet.taskId) : null;
+  const names = new Map(data.rows.map(r => [r.employeeId, r.label]));
+  for (const t of data.form.tasks) for (const p of [...t.employees.assign, ...t.employees.plan, ...t.employees.unassign]) if (!names.has(p.id)) names.set(p.id, p.label.replace(/ \(.*\)$/, ""));
+  const peopleOf = (t: BoardTask) => mode === "manager" ? t.people.map(id => names.get(id) ?? "พนักงาน") : null;
+  const locked = busy || pending !== null || loading;
+  const canCreate = data.form.projects.length > 0;
+  const open = (t: BoardTask) => setSheet({ kind: "task", taskId: t.id });
+  const queue = mode === "manager" ? queueTasks(data) : [];
+  const projectName = data.model.projects[0]?.name ?? "";
+
+  return <div className="space-y-4 pb-24 lg:pb-6" aria-busy={loading || busy}>
+    <header className="flex items-start justify-between gap-3">
+      <div className="min-w-0"><h1 className="text-xl font-bold">งาน</h1><p className="break-words text-sm text-muted">{projectName}{mode === "employee" ? " · งานของฉัน" : ""}</p></div>
+      <div className="flex shrink-0 items-center gap-2">
+        {canCreate && <button type="button" disabled={locked} onClick={() => setSheet({ kind: "create" })} className="hidden min-h-11 rounded-full bg-brand px-4 text-sm font-semibold text-ink disabled:opacity-50 lg:inline-flex lg:items-center">+ งานใหม่</button>}
+        <button type="button" aria-label="ตั้งค่าหน้านี้" onClick={() => setSheet({ kind: "settings" })} className="grid h-11 w-11 place-items-center rounded-full border border-sand bg-surface text-lg">⚙︎</button>
+      </div>
+    </header>
+    {toolbar}
+    {views.length > 1 && <div role="tablist" aria-label="มุมมอง" className="grid grid-cols-3 gap-1 rounded-full bg-sand/60 p-1 sm:inline-grid sm:w-auto">
+      {views.map((v, i) => <button key={v} ref={el => { viewTabs.current[i] = el; }} id={"work-view-" + v} type="button" role="tab" aria-selected={view === v} aria-controls="work-view-panel"
+        tabIndex={view === v ? 0 : -1} onClick={() => chooseView(v)} onKeyDown={e => tabKeys(e, i, views.length, n => chooseView(views[n], true))}
+        className={"min-h-11 rounded-full px-4 text-sm font-semibold " + (view === v ? "bg-surface text-ink shadow-card" : "text-muted")}>
+        {VIEW_LABEL[v]}{v === "queue" && queue.length > 0 ? " " + queue.length : ""}</button>)}
+    </div>}
+    <div id="work-view-panel" role={views.length > 1 ? "tabpanel" : undefined} aria-labelledby={views.length > 1 ? "work-view-" + view : undefined}>
+      {view === "mine" && <WorkBoard mode={mode} tasks={mineTasks(data)} today={today} disabled={locked}
+        pending={pending ? { taskId: pending.task.id, status: pending.action.status } : null} popped={popped}
+        move={move} open={open} report={t => setSheet({ kind: "report", taskId: t.id })} />}
+      {view === "team" && <WorkTeam people={teamPeople(data)} counts={teamCounts(data)} weekStart={data.weekStart} today={today} onOpen={open} onQueue={() => chooseView("queue")} />}
+      {view === "queue" && <WorkQueue tasks={queue} today={today} onOpen={open} onAssign={t => setSheet({ kind: "assign", taskId: t.id })} />}
+    </div>
+    {canCreate && <button type="button" disabled={locked} onClick={() => setSheet({ kind: "create" })}
+      className="fixed bottom-5 right-4 z-30 min-h-14 rounded-full bg-brand px-5 text-base font-bold text-ink shadow-card disabled:opacity-60 lg:hidden">+ งานใหม่</button>}
+
+    {pending && <div className="fixed inset-x-0 bottom-0 z-40 px-3 pb-3 lg:bottom-4 lg:left-auto lg:right-6 lg:w-96 lg:px-0">
+      <div className="overflow-hidden rounded-xl bg-ink text-white shadow-card">
+        <div className="flex items-center justify-between gap-3 p-3"><span className="min-w-0 break-words text-sm">{moveLabel(pending.action.status)}</span>
+          <button type="button" onClick={undo} className="min-h-11 shrink-0 rounded-full bg-brand px-4 text-sm font-bold text-ink">เลิกทำ</button></div>
+        <div aria-hidden="true" className="work-undo-bar h-1 origin-left bg-brand" />
+      </div>
+    </div>}
+    {!pending && notice && <div className="fixed inset-x-0 bottom-0 z-40 px-3 pb-3 lg:bottom-4 lg:left-auto lg:right-6 lg:w-96 lg:px-0">
+      <p role={notice.tone === "error" ? "alert" : undefined} data-work-notice={notice.tone}
+        className={"rounded-xl p-3 text-sm font-semibold shadow-card " + (notice.tone === "error" ? "bg-rose-soft text-red-800" : "bg-ink text-white")}>{notice.text}</p>
+    </div>}
+    <p aria-live="polite" role="status" className="sr-only">{live}</p>
+    <Confetti burst={effects.enabled ? burst : 0} />
+
+    {sheet?.kind === "task" && sheetTask && <TaskSheet task={sheetTask} mode={mode} today={today} weekStart={data.weekStart} people={peopleOf(sheetTask)} disabled={locked}
+      run={run} move={move} assign={t => setSheet({ kind: "assign", taskId: t.id })} onClose={() => setSheet(null)} />}
+    {sheet?.kind === "report" && sheetTask && <ReportSheet task={sheetTask} today={today} run={run} onClose={() => setSheet(null)} />}
+    {sheet?.kind === "assign" && sheetTask && <AssignSheet task={sheetTask} candidates={assignCandidates(data, sheetTask)} run={run} onClose={() => setSheet(null)} />}
+    {sheet?.kind === "create" && <CreateSheet projects={data.form.projects} projectId={data.projectId} run={run} onClose={() => setSheet(null)} />}
+    {sheet?.kind === "settings" && <SettingsSheet effectsOff={effects.off} reduced={effects.reduced} setEffectsOff={effects.setEffectsOff} isOwner={isOwner} onClose={() => setSheet(null)} />}
+  </div>;
+}

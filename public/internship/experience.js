@@ -17,7 +17,7 @@
   const i=Math.max(0,[...document.querySelectorAll('[role=tab]')].findIndex(t=>t.getAttribute('aria-selected')==='true'));
   const visual=panel.querySelector('.role-visual');if(!visual)return;
   visual.dataset.roleTone=['creative','specialist','pm','designer'][i];
-  visual.innerHTML=`<img class="role-character" src="assets/role-${characters[i]}.png" alt="ภาพวาดคาแรคเตอร์ ${labels[i]}" width="1254" height="1254" loading="lazy">`;
+  visual.innerHTML=`<img class="role-character" src="assets/role-${characters[i]}.webp" alt="ภาพวาดคาแรคเตอร์ ${labels[i]}" width="1254" height="1254" loading="lazy">`;
  }
 
  new MutationObserver(updateRole).observe(panel,{childList:true});updateRole();

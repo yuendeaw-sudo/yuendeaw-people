@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Icon } from "@/components/Icon";
 import {
   INTERESTED_ROLES,
@@ -135,6 +135,9 @@ function ApplyForm({ type, onBack, onDone }: { type: "full_time" | "internship";
   useEffect(()=>{if(!isIntern)return;let disposed=false,url="";const r=indexedDB.open('yuendeaw-intro-video',1);r.onupgradeneeded=()=>r.result.createObjectStore('clips');r.onsuccess=()=>{const db=r.result,q=db.transaction('clips').objectStore('clips').get('intro');q.onsuccess=()=>{if(q.result?.blob&&!disposed){setRecorded(q.result);url=URL.createObjectURL(q.result.blob);setClipUrl(url)}db.close()}};return()=>{disposed=true;if(url)URL.revokeObjectURL(url)}},[isIntern]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const errId = useId();
+  const socialId = useId();
+  const consentId = useId();
   const set = (k: string, v: any) => setF((s: any) => ({ ...s, [k]: v }));
 
   function toggleRole(k: string) {
@@ -204,20 +207,20 @@ function ApplyForm({ type, onBack, onDone }: { type: "full_time" | "internship";
             )}
           </div>
           <div>
-            <label className="btn-outline cursor-pointer inline-flex text-sm">
+            <label className="btn-outline cursor-pointer inline-flex text-sm relative focus-within:ring-2 focus-within:ring-brand">
               <Icon name="Camera" className="size-4" /> {f.photo ? "เปลี่ยนรูป" : "อัปโหลดรูปถ่าย"}
-              <input type="file" accept="image/*" className="hidden" onChange={(e) => { const file = e.target.files?.[0]; if (file) readPhoto(file); e.target.value = ""; }} />
+              <input type="file" accept="image/*" className="sr-only" aria-label={f.photo ? "เปลี่ยนรูปถ่าย" : "อัปโหลดรูปถ่าย"} onChange={(e) => { const file = e.target.files?.[0]; if (file) readPhoto(file); e.target.value = ""; }} />
             </label>
             {f.photo && <button type="button" onClick={() => set("photo", "")} className="ml-2 text-xs text-muted hover:text-rose">ลบรูป</button>}
             <p className="text-[11px] text-muted mt-1">รูปหน้าตรงชัด ๆ ช่วยให้ทีมจำคุณได้ (ไม่บังคับ)</p>
           </div>
         </div>
         <div className="grid sm:grid-cols-2 gap-3">
-          <T label="ชื่อ-นามสกุล *" v={f.full_name} on={(v) => set("full_name", v)} />
+          <T label="ชื่อ-นามสกุล *" required errId={err ? errId : undefined} v={f.full_name} on={(v) => set("full_name", v)} />
           <T label="ชื่อเล่น" v={f.nickname} on={(v) => set("nickname", v)} />
           <T label="อายุ" type="number" v={f.age} on={(v) => set("age", v)} />
           <T label="เบอร์โทร" v={f.phone} on={(v) => set("phone", v)} />
-          <T label="อีเมล *" type="email" v={f.email} on={(v) => set("email", v)} />
+          <T label="อีเมล *" type="email" required errId={err ? errId : undefined} v={f.email} on={(v) => set("email", v)} />
           <T label="LINE ID" v={f.line_id} on={(v) => set("line_id", v)} />
           <T label="ที่อยู่ / จังหวัด" v={f.location} on={(v) => set("location", v)} />
           <Sel label="สถานะปัจจุบัน" v={f.current_status} on={(v) => set("current_status", v)} opts={isIntern ? CURRENT_STATUS_INTERN : CURRENT_STATUS_FULL} />
@@ -249,7 +252,7 @@ function ApplyForm({ type, onBack, onDone }: { type: "full_time" | "internship";
           {INTERESTED_ROLES.map((r) => {
             const on = f.interested_roles.includes(r.key);
             return (
-              <button type="button" key={r.key} onClick={() => toggleRole(r.key)}
+              <button type="button" key={r.key} aria-pressed={on} onClick={() => toggleRole(r.key)}
                 className={`rounded-xl border px-3 py-3 text-left text-sm font-medium transition ${on ? "border-brand bg-brand-soft" : "border-sand hover:bg-sand/40"}`}>
                 {on ? "✓ " : ""}{r.emoji} {r.label}
               </button>
@@ -264,10 +267,10 @@ function ApplyForm({ type, onBack, onDone }: { type: "full_time" | "internship";
           <T label="ลิงก์ Resume" v={f.resume_url} on={(v) => set("resume_url", v)} ph="https://..." />
           <T label="ลิงก์ Portfolio หลัก" v={f.portfolio_url} on={(v) => set("portfolio_url", v)} ph="https://..." />
         </div>
-        <label className="label mt-3">โซเชียล</label>
-        <div className="grid sm:grid-cols-2 gap-2">
+        <p id={socialId} className="label mt-3">โซเชียล</p>
+        <div role="group" aria-labelledby={socialId} className="grid sm:grid-cols-2 gap-2">
           {SOCIAL_KEYS.map((s) => (
-            <input key={s.key} className="input" placeholder={s.label} value={f.social_links[s.key] || ""}
+            <input key={s.key} className="input" aria-label={s.label} placeholder={s.label} value={f.social_links[s.key] || ""}
               onChange={(e) => set("social_links", { ...f.social_links, [s.key]: e.target.value })} />
           ))}
         </div>
@@ -276,7 +279,7 @@ function ApplyForm({ type, onBack, onDone }: { type: "full_time" | "internship";
       {/* คลิปแนะนำตัว */}
       <Section title="คลิปแนะนำตัว (แนวตั้ง 2-3 นาที)">
         <div className="rounded-xl bg-sand/40 p-3 text-sm text-muted mb-3 leading-relaxed">
-          ถ่ายด้วยมือถือได้ ไม่ต้องโปรดักชันใหญ่ ขอแค่เห็นตัวคุณจริง ๆ — ในคลิปขอให้เล่า 4 เรื่อง:
+          ถ่ายด้วยมือถือได้ ไม่ต้องโปรดักชันใหญ่ ขอแค่เห็นตัวคุณจริง ๆ — ในคลิปขอให้เล่า 3 เรื่อง:
           <ol className="list-decimal ml-5 mt-1.5 space-y-0.5">
             <li>คุณคือใคร</li>
             <li>ทำไมอยากร่วมงานกับยืนเดี่ยว</li>
@@ -288,14 +291,14 @@ function ApplyForm({ type, onBack, onDone }: { type: "full_time" | "internship";
       </Section>
 
       {/* consent */}
-      <label className="flex items-start gap-3 rounded-xl border border-sand p-4 cursor-pointer">
-        <input type="checkbox" className="mt-1 size-4" checked={f.consent} onChange={(e) => set("consent", e.target.checked)} />
+      <label htmlFor={consentId} className="flex items-start gap-3 rounded-xl border border-sand p-4 cursor-pointer">
+        <input id={consentId} type="checkbox" aria-required="true" aria-describedby={err ? errId : undefined} className="mt-1 size-4" checked={f.consent} onChange={(e) => set("consent", e.target.checked)} />
         <span className="text-sm">
           ฉันยินยอมให้ YuenDeaw เก็บข้อมูลใบสมัคร ผลงาน และคลิปแนะนำตัวไว้ในระบบ Talent Pool เพื่อใช้พิจารณางาน ตำแหน่ง หรือโปรเจกต์ที่เหมาะสมในอนาคต
         </span>
       </label>
 
-      {err && <p className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{err}</p>}
+      {err && <p id={errId} role="alert" className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{err}</p>}
       <button type="submit" disabled={busy || !f.consent} className="btn-brand w-full !py-3 text-base disabled:opacity-50">
         {busy ? "กำลังส่ง…" : "ส่งใบสมัคร"}
       </button>
@@ -311,19 +314,22 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
     </div>
   );
 }
-function T({ label, v, on, ph, type = "text" }: { label: string; v: string; on: (v: string) => void; ph?: string; type?: string }) {
+function T({ label, v, on, ph, type = "text", required, errId }: { label: string; v: string; on: (v: string) => void; ph?: string; type?: string; required?: boolean; errId?: string }) {
+  const id = useId();
   return (
     <div>
-      <label className="label">{label}</label>
-      <input type={type} className="input" placeholder={ph} value={v} onChange={(e) => on(e.target.value)} />
+      <label htmlFor={id} className="label">{label}</label>
+      <input id={id} type={type} className="input" placeholder={ph} value={v} onChange={(e) => on(e.target.value)}
+        aria-required={required || undefined} aria-invalid={required && errId && !v.trim() ? true : undefined} aria-describedby={errId} />
     </div>
   );
 }
 function Sel({ label, v, on, opts }: { label: string; v: string; on: (v: string) => void; opts: { key: string; label: string }[] }) {
+  const id = useId();
   return (
     <div>
-      <label className="label">{label}</label>
-      <select className="input" value={v} onChange={(e) => on(e.target.value)}>
+      <label htmlFor={id} className="label">{label}</label>
+      <select id={id} className="input" value={v} onChange={(e) => on(e.target.value)}>
         <option value="">— เลือก —</option>
         {opts.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
       </select>
