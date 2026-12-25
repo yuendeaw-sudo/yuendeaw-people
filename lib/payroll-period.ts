@@ -1,5 +1,7 @@
 // อ่านปี/เดือนของรอบเงินเดือนจาก query string (?year=&month=)
-// ไม่ส่งมา = ใช้เดือนปัจจุบันตามเดิม · ส่งมาแต่ผิดรูปหรือนอกช่วง = ผิดพลาด (route ตอบ 400)
+// ไม่ส่งมา = ใช้เดือนปัจจุบันตามเวลาไทย (ตรงกับหน้า /payroll · DATA-09) · ส่งมาแต่ผิดรูปหรือนอกช่วง = ผิดพลาด (route ตอบ 400)
+import { bangkokYearMonth } from "@/lib/utils";
+
 export const PAYROLL_MIN_YEAR = 2000;
 
 export type PayrollPeriod = { ok: true; year: number; month: number } | { ok: false; error: string };
@@ -7,9 +9,10 @@ export type PayrollPeriod = { ok: true; year: number; month: number } | { ok: fa
 export function parsePayrollPeriod(params: URLSearchParams, now: Date = new Date()): PayrollPeriod {
   const rawYear = (params.get("year") ?? "").trim();
   const rawMonth = (params.get("month") ?? "").trim();
-  const maxYear = now.getFullYear() + 1;
+  const current = bangkokYearMonth(now);
+  const maxYear = current.year + 1;
 
-  let year = now.getFullYear();
+  let year = current.year;
   if (rawYear !== "") {
     if (!/^\d{4}$/.test(rawYear)) return { ok: false, error: "ปีไม่ถูกต้อง: ใช้ปี ค.ศ. 4 หลัก เช่น 2026" };
     year = Number(rawYear);
@@ -21,7 +24,7 @@ export function parsePayrollPeriod(params: URLSearchParams, now: Date = new Date
     }
   }
 
-  let month = now.getMonth() + 1;
+  let month = current.month;
   if (rawMonth !== "") {
     if (!/^\d{1,2}$/.test(rawMonth)) return { ok: false, error: "เดือนไม่ถูกต้อง: ต้องเป็นตัวเลข 1–12" };
     month = Number(rawMonth);

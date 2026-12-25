@@ -51,8 +51,10 @@ function fakeClient(name, tables, { blocked = [] } = {}) {
   };
 }
 
+// lib/utils ตัวจริง (วันที่ตามเวลาไทย · DATA-09) — clsx/tailwind-merge ไม่ได้ใช้ในเทสต์นี้
+const utils = load("lib/utils.ts", { clsx: { clsx: () => "" }, "tailwind-merge": { twMerge: (s) => s } });
 const intern = { stipendDays: () => 0, stipendAmount: () => 0, DEFAULT_STIPEND: 250 };
-const payroll = load("lib/payroll.ts", { "@/lib/intern": intern });
+const payroll = load("lib/payroll.ts", { "@/lib/intern": intern, "@/lib/utils": utils });
 
 const EMP = (id, extra = {}) => ({ id, employee_code: id.toUpperCase(), first_name: `QA ${id}`, last_name: null, nickname: null, status: "active", start_date: "2026-01-05", social_security: "enrolled", employment_types: { name: "ประจำ", key: "fulltime" }, ...extra });
 const DATA = {
@@ -115,7 +117,7 @@ function harness(ctx) {
     "@/lib/permissions": { can: perms.can },
     "@/lib/supabase/server": { createClient: async () => USER },
     "@/lib/supabase/admin": { createAdminClient: () => (seen.adminCreated++, ADMIN) },
-    "@/lib/payroll-period": load("lib/payroll-period.ts"),
+    "@/lib/payroll-period": load("lib/payroll-period.ts", { "@/lib/utils": utils }),
     "@/lib/payroll": {
       computePayroll: async (...args) => {
         seen.computeArgs = args;
@@ -127,7 +129,7 @@ function harness(ctx) {
     "react/jsx-runtime": { jsx: () => null, jsxs: () => null, Fragment: "Fragment" },
     "@/components/ui": new Proxy({}, { get: (_, k) => (k === "statusBadge" ? () => ({ tone: "mint", label: "ทำงาน" }) : () => null) }),
     "@/components/Icon": { Icon: () => null },
-    "@/lib/utils": { formatTHB: (n) => String(n) },
+    "@/lib/utils": { ...utils, formatTHB: (n) => String(n) },
   };
   return { seen, ADMIN, USER, mocks };
 }
@@ -199,7 +201,7 @@ test("DATA-19: no RLS/policy change and the admin client stays server-side", () 
 });
 
 // ---- SNOW low finding: export must reject a bad year/month with 400 (Thai text) ----
-const period = load("lib/payroll-period.ts");
+const period = load("lib/payroll-period.ts", { "@/lib/utils": utils });
 const NOW = new Date(2026, 11, 26);
 const P = (q) => period.parsePayrollPeriod(new URLSearchParams(q), NOW);
 
@@ -250,4 +252,13 @@ test("payroll export: bad year/month answers 400 in Thai before any data is read
   assert.equal(ok.status, 200);
   const now = new Date();
   assert.deepEqual(h2.seen.computeArgs.slice(1, 3), [now.getFullYear(), now.getMonth() + 1]);
+});
+
+test("payroll period: default month follows Thai time, same as the /payroll page (DATA-09)", () => {
+  // 30 พ.ย. 18:00 UTC = 1 ธ.ค. 01:00 น. เวลาไทย → ต้องเป็นเดือน 12 ไม่ใช่ 11
+  const early = period.parsePayrollPeriod(new URLSearchParams(""), new Date(Date.UTC(2026, 10, 30, 18, 0)));
+  assert.equal(JSON.stringify(early), JSON.stringify({ ok: true, year: 2026, month: 12 }));
+  // 31 ธ.ค. 20:00 UTC = 1 ม.ค. ปีถัดไป เวลาไทย
+  const ny = period.parsePayrollPeriod(new URLSearchParams(""), new Date(Date.UTC(2026, 11, 31, 20, 0)));
+  assert.equal(JSON.stringify(ny), JSON.stringify({ ok: true, year: 2027, month: 1 }));
 });

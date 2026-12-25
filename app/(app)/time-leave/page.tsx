@@ -13,7 +13,7 @@ import { LeaveBalances } from "@/components/leave/LeaveBalances";
 import { WorkArrangement } from "@/components/leave/WorkArrangement";
 import { OvertimeCard } from "@/components/leave/OvertimeCard";
 import { TeamOTOverview } from "@/components/leave/TeamOTOverview";
-import { addDays, UPCOMING_LEAVE_WINDOW_DAYS, NON_ABSENCE_LEAVE_KEYS } from "@/lib/team-overview";
+import { bangkokToday, addDays, UPCOMING_LEAVE_WINDOW_DAYS, NON_ABSENCE_LEAVE_KEYS } from "@/lib/team-overview";
 import { CompDayOffCard } from "@/components/leave/CompDayOffCard";
 import { CompDayOffGrant } from "@/components/leave/CompDayOffGrant";
 import { LeavePolicyGuide } from "@/components/leave/LeavePolicyGuide";
@@ -83,7 +83,7 @@ export default async function TimeLeavePage() {
   async function loadTeamLeaves() {
     if (!ctx.isOwner) return { teamLeaves: [] as any[], onLeaveToday: [] as any[] };
     // DATA-07: กรองด้วยวันที่ (เวลาไทย) แทนการจำกัด 60 แถว ซึ่งเดิมนับ WFH/ออกกองก่อนกรองทิ้งด้วย
-    const today = todayBangkok();
+    const today = bangkokToday();
     const { data } = await supabase
       .from("leave_requests")
       .select(
@@ -240,7 +240,7 @@ export default async function TimeLeavePage() {
           <div className="flex flex-wrap gap-2">
               <Link href="/calendar" className="btn bg-sand"><Icon name="CalendarDays" className="size-4" />ปฏิทิน &amp; วันหยุด</Link>
             {canKeySpecial && <SpecialLeaveForm employees={spEmployees} leaveTypes={spLeaveTypes} />}
-            {ctx.employeeId && <LeaveRequestForm leaveTypes={leaveTypes ?? []} employeeId={ctx.employeeId} limits={limits} limitsError={limitsError} hideTriggerOnMobile />}
+            {ctx.employeeId && <LeaveRequestForm leaveTypes={leaveTypes ?? []} employeeId={ctx.employeeId} limits={limits} hideTriggerOnMobile limitsError={limitsError} />}
           </div>
         }
       />
