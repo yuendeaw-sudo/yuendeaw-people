@@ -16,7 +16,7 @@ function load(path, mocks = {}) {
     if (id in mocks) return mocks[id];
     throw new Error(`unexpected import ${id} in ${path}`);
   };
-  vm.runInNewContext(src, { exports, console, require: req, Response, URL, Promise, Set, Math, Number, String, Date, Object, Array });
+  vm.runInNewContext(src, { exports, console, require: req, Response, URL, URLSearchParams, RegExp, Promise, Set, Math, Number, String, Date, Object, Array });
   return exports;
 }
 
@@ -115,6 +115,7 @@ function harness(ctx) {
     "@/lib/permissions": { can: perms.can },
     "@/lib/supabase/server": { createClient: async () => USER },
     "@/lib/supabase/admin": { createAdminClient: () => (seen.adminCreated++, ADMIN) },
+    "@/lib/payroll-period": load("lib/payroll-period.ts"),
     "@/lib/payroll": {
       computePayroll: async (...args) => {
         seen.computeArgs = args;
@@ -195,4 +196,58 @@ test("DATA-19: no RLS/policy change and the admin client stays server-side", () 
   for (const p of ["app/(app)/payroll/page.tsx", "app/api/payroll/export/route.ts", "lib/payroll.ts"]) {
     assert.doesNotMatch(fs.readFileSync(p, "utf8"), /^["']use client["']/m, `${p} must stay server-only`);
   }
+});
+
+// ---- SNOW low finding: export must reject a bad year/month with 400 (Thai text) ----
+const period = load("lib/payroll-period.ts");
+const NOW = new Date(2026, 11, 26);
+const P = (q) => period.parsePayrollPeriod(new URLSearchParams(q), NOW);
+
+test("payroll period: missing values keep the old default (this month), valid values pass", () => {
+  assert.equal(JSON.stringify(P("")), JSON.stringify({ ok: true, year: 2026, month: 12 }));
+  assert.equal(JSON.stringify(P("year=2026&month=1")), JSON.stringify({ ok: true, year: 2026, month: 1 }));
+  assert.equal(JSON.stringify(P("year=2025&month=07")), JSON.stringify({ ok: true, year: 2025, month: 7 }));
+  assert.equal(JSON.stringify(P("month=3")), JSON.stringify({ ok: true, year: 2026, month: 3 }));
+  assert.equal(JSON.stringify(P("year=2027&month=12")), JSON.stringify({ ok: true, year: 2027, month: 12 }), "next year is allowed");
+});
+
+test("payroll period: month outside 1–12 or not a number is rejected", () => {
+  for (const m of ["0", "13", "-1", "1.5", "abc", "1e1", "123"]) {
+    const r = P(`year=2026&month=${m}`);
+    assert.equal(r.ok, false, m);
+    assert.match(r.error, /เดือนไม่ถูกต้อง/, m);
+  }
+});
+
+test("payroll period: unreasonable years are rejected, Buddhist-era years get a hint", () => {
+  for (const y of ["1999", "2028", "99", "20266", "abcd", "-2026"]) {
+    const r = P(`year=${y}&month=1`);
+    assert.equal(r.ok, false, y);
+    assert.match(r.error, /ปีไม่ถูกต้อง/, y);
+  }
+  const be = P("year=2569&month=12");
+  assert.equal(be.ok, false);
+  assert.match(be.error, /พ\.ศ\..*2026/);
+});
+
+test("payroll export: bad year/month answers 400 in Thai before any data is read", async () => {
+  for (const q of ["year=2026&month=13", "year=2026&month=0", "year=1900&month=5", "year=2569&month=1", "year=x&month=1"]) {
+    const h = harness(ROLES.owner);
+    const res = await load("app/api/payroll/export/route.ts", h.mocks).GET(new Request(`http://localhost/api/payroll/export?${q}`));
+    assert.equal(res.status, 400, q);
+    assert.match(res.headers.get("content-type"), /text\/plain; charset=utf-8/);
+    assert.match(await res.text(), /ไม่ถูกต้อง/, q);
+    assert.equal(h.seen.adminCreated, 0, `${q}: admin client not created`);
+    assert.equal(h.seen.computeArgs, null, `${q}: no payroll read`);
+  }
+  // permission gate still comes first: staff with a bad month still gets 403
+  const h = harness(ROLES.staff);
+  const res = await load("app/api/payroll/export/route.ts", h.mocks).GET(new Request("http://localhost/api/payroll/export?month=13"));
+  assert.equal(res.status, 403);
+  // no query at all still exports the current month
+  const h2 = harness(ROLES.owner);
+  const ok = await load("app/api/payroll/export/route.ts", h2.mocks).GET(new Request("http://localhost/api/payroll/export"));
+  assert.equal(ok.status, 200);
+  const now = new Date();
+  assert.deepEqual(h2.seen.computeArgs.slice(1, 3), [now.getFullYear(), now.getMonth() + 1]);
 });

@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'lib/payroll.ts'
+      - 'lib/payroll-period.ts'
       - 'app/(app)/payroll/**'
       - 'app/api/payroll/**'
       - 'lib/supabase/admin.ts'

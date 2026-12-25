@@ -3,6 +3,7 @@ import { can } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { computePayroll } from "@/lib/payroll";
+import { parsePayrollPeriod } from "@/lib/payroll-period";
 
 export const runtime = "nodejs";
 
@@ -19,13 +20,16 @@ export async function GET(req: Request) {
   }
 
   const url = new URL(req.url);
-  const now = new Date();
-  const year = Number(url.searchParams.get("year")) || now.getFullYear();
-  const month = Number(url.searchParams.get("month")) || now.getMonth() + 1;
+  // ตรวจปี/เดือนก่อนอ่านข้อมูล: month=13 หรือปีแปลก ๆ เคยได้ช่วงวันที่ผิดรูปและยอดเป็น 0 เงียบ ๆ
+  const period = parsePayrollPeriod(url.searchParams);
+  if (!period.ok) {
+    return new Response(period.error, { status: 400, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+  }
+  const { year, month } = period;
 
   const supabase = await createClient();
   // ผ่านด่าน 401/403 ด้านบนแล้วเท่านั้น จึงอ่าน OT ด้วย admin client (ot_requests ไม่มี SELECT policy · DATA-19)
-  const { rows, total, period } = await computePayroll(supabase, year, month, createAdminClient());
+  const { rows, total, period: label } = await computePayroll(supabase, year, month, createAdminClient());
 
   const header = [
     "รหัส", "ชื่อ-นามสกุล", "ประเภท", "สถานะ", "เงินเดือน/เบี้ย", "OT", "โบนัส", "สวัสดิการ",
@@ -46,7 +50,7 @@ export async function GET(req: Request) {
   return new Response(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="payroll-${period.replace("/", "-")}.csv"`,
+      "Content-Disposition": `attachment; filename="payroll-${label.replace("/", "-")}.csv"`,
       "Cache-Control": "no-store",
     },
   });
