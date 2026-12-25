@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Icon } from "@/components/Icon";
 import { compressImage } from "@/lib/image";
-import { countLeaveDays, type LeaveLimits } from "@/lib/leave";
+import { bangkokToday, countLeaveDays, leaveQuotaMessage, type LeaveLimits } from "@/lib/leave";
 import { leaveBalanceLine } from "@/lib/leave-hint";
 import { Modal, ModalTitle } from "@/components/Modal";
 import { friendlyError, responseFailure } from "@/lib/friendly-error";
@@ -55,7 +55,12 @@ export function LeaveRequestForm({
   const quotaUnknown = limitsError && (selKey === "annual" || selKey === "personal");
   // DATA-18: same count as the database (Mon–Fri, half day 0.5)
   const endDate = halfDay ? start : (end || start);
-  const dayCount = start ? countLeaveDays(start, endDate, halfDay) : null;
+  const endBeforeStart = !!start && endDate < start;
+  const dayCount = start && !endBeforeStart ? countLeaveDays(start, endDate, halfDay) : null;
+  // SNOW (low): the balance above is this year's; the database checks the year the leave starts in
+  const thisYear = bangkokToday().slice(0, 4);
+  const quotaYear = start && start.slice(0, 4) !== thisYear ? Number(start.slice(0, 4)) : null;
+  const hasQuota = selKey === "annual" || selKey === "personal";
 
   function pickFile(f: File | null) {
     setError(null);
@@ -71,7 +76,7 @@ export function LeaveRequestForm({
     setError(null);
 
     // quota guard (the database checks again and has the final say, 0031)
-    if (endDate < start) {
+    if (endBeforeStart) {
       setError("วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา");
       return;
     }
@@ -80,19 +85,18 @@ export function LeaveRequestForm({
       setError(halfDay ? "วันที่เลือกเป็นวันเสาร์หรืออาทิตย์ ไม่ต้องยื่นลา" : "ช่วงที่เลือกเป็นวันเสาร์และอาทิตย์ทั้งหมด ไม่ต้องยื่นลา");
       return;
     }
-    if (selKey === "annual") {
-      if (limits?.annual.locked) {
-        setError(`คุณยังไม่มีสิทธิ์ลาพักร้อน — ต้องอยู่กับเราครบ 1 ปีก่อน (อีก ${limits.annual.monthsToUnlock} เดือน)`);
-        return;
-      }
-      if (limits && totalPre > limits.annual.left) {
-        setError(`วันลาพักร้อนคงเหลือไม่พอ — เหลือ ${limits.annual.left} วัน`);
-        return;
-      }
-    }
-    if (selKey === "personal" && limits && totalPre > limits.personal.left) {
-      setError(`วันลากิจคงเหลือไม่พอ — เหลือ ${limits.personal.left} วัน (ขอ ${totalPre} วัน)`);
+    // L3: same sentences as the database (0031), so the message does not change with who refused
+    if (selKey === "annual" && limits?.annual.locked) {
+      setError(`ยังไม่มีสิทธิ์ลาพักร้อน ต้องทำงานครบ 1 ปีก่อน (อีก ${limits.annual.monthsToUnlock} เดือน)`);
       return;
+    }
+    // the loaded balance is this year's: a request in another year is checked by the database only
+    if (limits && !quotaYear && (selKey === "annual" || selKey === "personal")) {
+      const left = selKey === "annual" ? limits.annual.left : limits.personal.left;
+      if (totalPre > left) {
+        setError(leaveQuotaMessage(selKey, left, totalPre));
+        return;
+      }
     }
 
     setLoading(true);
@@ -183,6 +187,11 @@ export function LeaveRequestForm({
                 ) : balanceLine ? (
                   <p id={`${uid}-balance`} data-testid="leave-balance-line" className="mt-1.5 text-sm text-ink">{balanceLine}</p>
                 ) : null}
+                {hasQuota && quotaYear && !quotaUnknown && (
+                  <p data-testid="leave-quota-year" className="mt-1 text-xs text-muted">
+                    วันคงเหลือด้านบนเป็นของปี {Number(thisYear) + 543} · ใบนี้เริ่มปี {quotaYear + 543} ระบบจะตรวจโควตาปี {quotaYear + 543} ตอนกดส่ง
+                  </p>
+                )}
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -191,7 +200,7 @@ export function LeaveRequestForm({
                 </div>
                 <div>
                   <label htmlFor={ids.end} className="label">ถึงวันที่</label>
-                  <input id={ids.end} type="date" className="input" value={end} onChange={(e) => setEnd(e.target.value)} disabled={halfDay} />
+                  <input id={ids.end} type="date" className="input" min={start || undefined} value={end} onChange={(e) => setEnd(e.target.value)} disabled={halfDay} />
                 </div>
               </div>
               {/* C3: พื้นที่แตะทั้งแถว ≥44px */}
@@ -199,11 +208,19 @@ export function LeaveRequestForm({
                 <input type="checkbox" className="size-5 shrink-0" checked={halfDay} onChange={(e) => setHalfDay(e.target.checked)} />
                 ลาครึ่งวัน (นับ 0.5 วัน)
               </label>
-              {dayCount !== null && (
-                <p data-testid="leave-day-count" aria-live="polite" className="-mt-2 text-sm text-muted">
-                  {dayCount > 0 ? `นับ ${dayCount} วันทำการ (ไม่นับเสาร์และอาทิตย์)` : "ช่วงที่เลือกไม่มีวันทำการ (เสาร์และอาทิตย์ไม่ต้องยื่นลา)"}
-                </p>
-              )}
+              {/* L1 end before start · L5 no working day = amber warning · otherwise the plain count */}
+              <div aria-live="polite" className="-mt-2 empty:hidden">
+                {endBeforeStart ? (
+                  <p data-testid="leave-day-count" data-state="end-before-start" className="text-sm text-rose">วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา</p>
+                ) : dayCount === 0 ? (
+                  <div data-testid="leave-day-count" data-state="no-working-day" className="rounded-xl bg-amber-soft text-[#7a5200] text-sm px-3 py-2 flex items-center gap-2">
+                    <Icon name="AlertTriangle" className="size-4 shrink-0" />
+                    ช่วงที่เลือกไม่มีวันทำการ (เสาร์และอาทิตย์ไม่ต้องยื่นลา)
+                  </div>
+                ) : dayCount !== null ? (
+                  <p data-testid="leave-day-count" className="text-sm text-muted">นับ {dayCount} วันทำการ (ไม่นับเสาร์และอาทิตย์)</p>
+                ) : null}
+              </div>
               <div>
                 <label htmlFor={ids.reason} className="label">เหตุผล</label>
                 <textarea id={ids.reason} className="input" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -249,7 +266,13 @@ export function LeaveRequestForm({
                 </div>
               )}
 
-              {error && <p role="alert" className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{error}</p>}
+              {error && (
+                <div role="alert" className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">
+                  <p>{error}</p>
+                  {/* L4: a way forward, for the form's check and the database's alike */}
+                  {/คงเหลือไม่พอ/.test(error) && <p data-testid="leave-quota-next" className="mt-0.5 text-ink">ลดจำนวนวัน หรือเลือกลาประเภทอื่น</p>}
+                </div>
+              )}
               <button type="submit" disabled={loading || annualBlocked} className="btn-brand w-full">
                 {loading ? "กำลังส่ง…" : annualBlocked ? "ยังลาพักร้อนไม่ได้" : "ส่งคำขอ"}
               </button>

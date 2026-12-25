@@ -11,6 +11,8 @@
 --
 -- What this adds (a second BEFORE trigger; it runs after
 -- trg_guard_leave_requests_write from 0024 because triggers fire by name):
+--   * Every write (server side too): a new or changed total_days must not be
+--     negative.
 --   * Every app write: end_date must not be before start_date, and a half-day
 --     request must be a single day.
 --   * Your own request (insert as pending, or edit a pending one), the owner
@@ -56,6 +58,14 @@ declare
   _used     numeric;
   _year     int;
 begin
+  -- every write, server side included: a negative day count would lower
+  -- "used" and give leave back (SNOW seq 609). Only a new or changed value is
+  -- checked, so an old row can still be approved or cancelled.
+  if (tg_op = 'INSERT' or new.total_days is distinct from old.total_days)
+     and new.total_days < 0 then
+    raise exception 'leave_quota: จำนวนวันลาต้องไม่ติดลบ' using errcode = 'P0001';
+  end if;
+
   -- server-side keeps full control. (security definer: current_user is the
   -- function owner here, so the caller is read from the JWT instead.)
   if _uid is null or _role = 'service_role' then
@@ -174,8 +184,10 @@ begin
      and (tg_op = 'INSERT' or r.id <> old.id);
 
   if _used + new.total_days > _entitled then
+    -- names the quota year (Buddhist era) when the leave starts in another year
     raise exception 'leave_quota: วัน%คงเหลือไม่พอ เหลือ % วัน (ขอ % วัน)',
-      case when _key = 'annual' then 'ลาพักร้อน' else 'ลากิจ' end,
+      case when _key = 'annual' then 'ลาพักร้อน' else 'ลากิจ' end
+        || case when _year <> extract(year from _today)::int then 'ปี ' || (_year + 543)::text || ' ' else '' end,
       trim_scale(greatest(0, _entitled - _used)), trim_scale(new.total_days)
       using errcode = 'P0001';
   end if;

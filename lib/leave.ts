@@ -42,6 +42,12 @@ export function countLeaveDays(start: string, end?: string | null, halfDay = fal
   return halfDay ? (days ? 0.5 : 0) : days;
 }
 
+/** The database's sentence for "not enough days" (0031), used by the form's own check too (RAINBOW L3). */
+export function leaveQuotaMessage(key: "annual" | "personal", left: number, asked: number): string {
+  const name = key === "annual" ? "ลาพักร้อน" : "ลากิจ";
+  return `วัน${name}คงเหลือไม่พอ เหลือ ${Math.max(0, left)} วัน (ขอ ${asked} วัน)`;
+}
+
 export function annualEntitlement(tiers: { years: number; days: number }[], years: number) {
   let days = 0;
   for (const t of (tiers ?? []).slice().sort((a, b) => a.years - b.years)) {

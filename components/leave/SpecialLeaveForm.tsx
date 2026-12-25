@@ -35,7 +35,17 @@ export function SpecialLeaveForm({ employees, leaveTypes }: { employees: Emp[]; 
   }
 
   // DATA-18: working days (Mon–Fri) like the database; HR may still type another number
-  const autoDays = f.start ? countLeaveDays(f.start, f.end || f.start) : 0;
+  const endBeforeStart = !!f.start && !!f.end && f.end < f.start;
+  const autoDays = f.start && !endBeforeStart ? countLeaveDays(f.start, f.end || f.start) : 0;
+  // SNOW seq 609 / RAINBOW L2: 0 or negative days would not use leave (or would give it back)
+  const total = f.days ? Number(f.days) : autoDays;
+  const daysProblem = !f.start || endBeforeStart
+    ? null
+    : !Number.isFinite(total) || total <= 0
+      ? f.days
+        ? "จำนวนวันต้องมากกว่า 0"
+        : "ช่วงที่เลือกเป็นเสาร์อาทิตย์ทั้งหมด (0 วันทำการ) ถ้าต้องบันทึกจริงให้กรอกจำนวนวัน"
+      : null;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -43,10 +53,17 @@ export function SpecialLeaveForm({ employees, leaveTypes }: { employees: Emp[]; 
       setError("เลือกพนักงานและวันที่เริ่ม");
       return;
     }
+    if (endBeforeStart) {
+      setError("วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา");
+      return;
+    }
+    if (!(total > 0)) {
+      setError("จำนวนวันต้องมากกว่า 0");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      const total = f.days ? Number(f.days) : autoDays;
       const { data: au } = await createClient().auth.getUser();
       const { error } = await createClient().from("leave_requests").insert({
         employee_id: f.employee_id,
@@ -124,12 +141,19 @@ export function SpecialLeaveForm({ employees, leaveTypes }: { employees: Emp[]; 
                 </div>
                 <div>
                   <label htmlFor={`${uid}-end`} className="label">ถึงวันที่</label>
-                  <input id={`${uid}-end`} type="date" className="input" value={f.end} onChange={(e) => set("end", e.target.value)} />
+                  <input id={`${uid}-end`} type="date" className="input" min={f.start || undefined} value={f.end} onChange={(e) => set("end", e.target.value)} />
                 </div>
               </div>
+              {endBeforeStart && <p data-testid="special-leave-range" aria-live="polite" className="-mt-2 text-sm text-rose">วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา</p>}
               <div>
                 <label htmlFor={`${uid}-days`} className="label">จำนวนวัน {autoDays > 0 && !f.days && <span className="text-muted font-normal">(อัตโนมัติ {autoDays} วันทำการ ไม่นับเสาร์และอาทิตย์ — แก้ได้)</span>}</label>
-                <input id={`${uid}-days`} type="number" step="0.5" className="input" placeholder={String(autoDays || "")} value={f.days} onChange={(e) => set("days", e.target.value)} />
+                <input id={`${uid}-days`} type="number" step="0.5" min="0.5" className="input" placeholder={String(autoDays || "")} value={f.days} onChange={(e) => set("days", e.target.value)} aria-invalid={daysProblem ? true : undefined} />
+                {daysProblem && (
+                  <div data-testid="special-leave-days" aria-live="polite" className="mt-2 rounded-xl bg-amber-soft text-[#7a5200] text-sm px-3 py-2 flex items-center gap-2">
+                    <Icon name="AlertTriangle" className="size-4 shrink-0" />
+                    {daysProblem}
+                  </div>
+                )}
               </div>
               <div>
                 <label htmlFor={`${uid}-reason`} className="label">เหตุผล</label>

@@ -64,6 +64,15 @@ grant execute on function t.act(int) to authenticated, service_role;
 
 -- 2027-01-01 is a Friday. Default policies (0003): annual 6 days after 1 year, personal 3 days.
 
+-- first Monday on or after 1 March of a year (a Mon–Thu range is 4 working days)
+create function t.monday(y int) returns date language sql immutable as $$
+  select make_date(y, 3, 1) + ((8 - extract(isodow from make_date(y, 3, 1))::int) % 7)
+$$;
+create function t.thai_year() returns int language sql stable as $$
+  select extract(year from (now() at time zone 'Asia/Bangkok'))::int
+$$;
+grant execute on all functions in schema t to authenticated, service_role;
+
 -- ---------------------------------------------------------------- 1 staff, own requests
 select t.act(1);
 set role authenticated;
@@ -80,7 +89,7 @@ select t.expect_error('end before start is refused', t.ins(1, 'sick', '2027-01-2
 select t.expect_error('half day over several days is refused', t.ins(1, 'sick', '2027-01-20', '2027-01-21', 0.5, true), 'ลาครึ่งวันเลือกได้วันเดียว');
 select t.expect_ok('personal Mon-Wed = 3 days fits', t.ins(1, 'personal', '2027-02-01', '2027-02-03', 3));
 select t.expect_error('editing a pending request past the quota is refused',
-  $$update public.leave_requests set end_date = '2027-02-05' where start_date = '2027-02-01'$$, 'วันลากิจคงเหลือไม่พอ');
+  $$update public.leave_requests set end_date = '2027-02-05' where start_date = '2027-02-01'$$, 'คงเหลือไม่พอ เหลือ 0 วัน (ขอ 5 วัน)');
 select t.expect_ok('editing only the reason still works',
   $$update public.leave_requests set reason = 'fixture edited' where start_date = '2027-02-01'$$);
 select t.expect_ok('moving a pending request to other weekdays (same size) works',
@@ -101,6 +110,12 @@ select t.act(2);
 set role authenticated;
 select t.expect_error('annual before 1 year is refused', t.ins(2, 'annual', '2027-01-11', '2027-01-11', 1), 'ต้องทำงานครบ 1 ปี');
 select t.expect_ok('personal is fine before 1 year', t.ins(2, 'personal', '2027-01-11', '2027-01-11', 1));
+-- quota message names the year only when the leave starts in another year (SNOW, low)
+select t.expect_error('this year: the message has no year',
+  t.ins(2, 'personal', t.monday(t.thai_year()), t.monday(t.thai_year()) + 3, 4), 'leave_quota: วันลากิจคงเหลือไม่พอ เหลือ');
+select t.expect_error('another year: the message names that year (B.E.)',
+  t.ins(2, 'personal', t.monday(t.thai_year() + 2), t.monday(t.thai_year() + 2) + 3, 4),
+  format('leave_quota: วันลากิจปี %s คงเหลือไม่พอ เหลือ 3 วัน (ขอ 4 วัน)', t.thai_year() + 2 + 543));
 reset role;
 
 -- ---------------------------------------------------------------- 3 HR records for staff 1 (decision 2)
@@ -108,6 +123,12 @@ select t.act(3);
 set role authenticated;
 select t.expect_ok('HR records annual over the quota for staff 1', t.ins(1, 'annual', '2027-03-01', '2027-03-03', 3, false, 'awaiting_confirm'));
 select t.check('HR keeps the days HR typed',
+  (select total_days from public.leave_requests where start_date = '2027-03-01') = 3);
+-- negative days would give leave back (SNOW seq 609 / RAINBOW L2)
+select t.expect_error('HR cannot record negative days', t.ins(1, 'sick', '2027-03-08', '2027-03-08', -1, false, 'awaiting_confirm'), 'ต้องไม่ติดลบ');
+select t.expect_error('HR cannot edit a request to negative days',
+  $$update public.leave_requests set total_days = -3 where start_date = '2027-03-01'$$, 'ต้องไม่ติดลบ');
+select t.check('the HR request still has 3 days',
   (select total_days from public.leave_requests where start_date = '2027-03-01') = 3);
 reset role;
 
@@ -126,7 +147,7 @@ reset role;
 select t.act(2);
 set role authenticated;
 select t.expect_error('unconfirmed HR leave already counts: staff 2 has 1 + 2 of 3 used',
-  t.ins(2, 'personal', '2027-04-12', '2027-04-12', 1), 'วันลากิจคงเหลือไม่พอ เหลือ 0 วัน');
+  t.ins(2, 'personal', '2027-04-12', '2027-04-12', 1), 'คงเหลือไม่พอ เหลือ 0 วัน (ขอ 1 วัน)');
 reset role;
 
 -- ---------------------------------------------------------------- 5 manager approves: no re-check
@@ -149,6 +170,7 @@ reset role;
 select set_config('request.jwt.claim.sub', '', false), set_config('request.jwt.claim.role', 'service_role', false);
 set role service_role;
 select t.expect_ok('service role is not blocked', t.ins(1, 'annual', '2027-05-03', '2027-05-03', 1));
+select t.expect_error('service role cannot write negative days either', t.ins(1, 'sick', '2027-05-04', '2027-05-04', -0.5), 'ต้องไม่ติดลบ');
 reset role;
 
 -- ---------------------------------------------------------------- report
