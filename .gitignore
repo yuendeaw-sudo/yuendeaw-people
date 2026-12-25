@@ -30,3 +30,6 @@ next-env.d.ts
 
 # vercel
 .vercel
+
+# test scratch output
+/.tmp/
