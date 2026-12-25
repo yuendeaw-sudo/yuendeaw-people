@@ -20,10 +20,13 @@ export function LeaveRequestForm({
   leaveTypes,
   employeeId,
   limits,
+  limitsError = false,
 }: {
   leaveTypes: LeaveType[];
   employeeId: string;
   limits?: LeaveLimits | null;
+  /** Quota could not be loaded: the form cannot check remaining days, so it says so. */
+  limitsError?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -44,6 +47,7 @@ export function LeaveRequestForm({
   const annualBlocked = selKey === "annual" && !!limits?.annual.locked;
   const remaining =
     selKey === "annual" ? limits?.annual.left : selKey === "personal" ? limits?.personal.left : null;
+  const quotaUnknown = limitsError && (selKey === "annual" || selKey === "personal");
 
   function pickFile(f: File | null) {
     setError(null);
@@ -137,7 +141,12 @@ export function LeaveRequestForm({
                     <option key={t.id} value={t.id}>{t.name}</option>
                   ))}
                 </select>
-                {annualBlocked ? (
+                {quotaUnknown ? (
+                  <div role="alert" data-testid="leave-limits-error" className="mt-1.5 rounded-xl bg-amber-soft text-[#7a5200] text-sm px-3 py-2 flex items-center gap-2">
+                    <Icon name="AlertTriangle" className="size-4 shrink-0" />
+                    โหลดสิทธิ์วันลาไม่สำเร็จ ระบบยังตรวจวันคงเหลือให้ไม่ได้ ลองโหลดหน้าใหม่ หรือสอบถาม HR ก่อนยื่น
+                  </div>
+                ) : annualBlocked ? (
                   <div className="mt-1.5 rounded-xl bg-rose-soft text-rose text-sm px-3 py-2 flex items-center gap-2">
                     <Icon name="Lock" className="size-4 shrink-0" />
                     คุณยังไม่มีสิทธิ์ลาพักร้อน — ต้องอยู่กับเราครบ 1 ปี (อีก {limits?.annual.monthsToUnlock} เดือน)

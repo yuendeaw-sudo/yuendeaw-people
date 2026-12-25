@@ -91,6 +91,21 @@ test("no screen reads leave_balances any more",()=>{
   assert.match(fs.readFileSync("components/leave/LeaveBalances.tsx","utf8"),/loadLeaveSummary/);
 });
 
+test("guard gets null, not the full quota, when the leave load fails (SNOW seq 448)",async()=>{
+  const failing=(which)=>({from:(t)=>{const err=t===which?{message:"boom"}:null;const rows=t==="leave_policies"?policies:[];const b={select:()=>b,order:()=>b,eq:()=>b,in:()=>b,gte:()=>b,lte:()=>b,then:(r)=>r({data:err?null:rows,error:err})};return b;}});
+  assert.equal(await L.computeLeaveLimits(failing("leave_requests"),"emp-1","2022-01-10","full_time"),null);
+  assert.equal(await L.computeLeaveLimits(failing("leave_policies"),"emp-1","2022-01-10","full_time"),null);
+  const ok=await L.computeLeaveLimits(fakeClient(policies,[]),"emp-1","2022-01-10","full_time");
+  assert.equal(ok.personal.left,3);
+  // the page passes the failure on and the form says it could not check remaining days
+  const page=fs.readFileSync("app/(app)/time-leave/page.tsx","utf8");
+  assert.match(page,/limitsError: limits === null/);
+  assert.match(page,/limitsError=\{limitsError\}/);
+  const form=fs.readFileSync("components/leave/LeaveRequestForm.tsx","utf8");
+  assert.match(form,/const quotaUnknown = limitsError && \(selKey === "annual" \|\| selKey === "personal"\)/);
+  assert.match(form,/โหลดสิทธิ์วันลาไม่สำเร็จ/);
+});
+
 function fakeClient(policies,requests){
   const q=(rows)=>{const b={select:()=>b,order:()=>b,eq:()=>b,in:()=>b,gte:()=>b,lte:()=>b,then:(r)=>r({data:rows,error:null})};return b;};
   return {from:(t)=>q(t==="leave_policies"?policies:requests)};

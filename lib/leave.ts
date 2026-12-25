@@ -180,13 +180,18 @@ export function limitsFromSummary(s: LeaveSummary): LeaveLimits {
   };
 }
 
-/** Remaining quota for the request guard (same numbers the balance panel shows). */
+/**
+ * Remaining quota for the request guard (same numbers the balance panel shows).
+ * Returns null when policies or requests could not be loaded: an empty load would
+ * otherwise look like "nothing used yet" and grant the full quota (SNOW, seq 448).
+ */
 export async function computeLeaveLimits(
   supabase: any,
   employeeId: string,
   startDate?: string | null,
   employmentTypeKey = "full_time"
-): Promise<LeaveLimits> {
-  const { summary } = await loadLeaveSummary(supabase, employeeId, startDate, employmentTypeKey);
+): Promise<LeaveLimits | null> {
+  const { summary, error } = await loadLeaveSummary(supabase, employeeId, startDate, employmentTypeKey);
+  if (error) return null;
   return limitsFromSummary(summary);
 }
