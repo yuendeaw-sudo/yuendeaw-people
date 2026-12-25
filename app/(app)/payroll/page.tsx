@@ -4,7 +4,7 @@ import { can } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader, Card, StatCard, Badge, EmptyState, statusBadge } from "@/components/ui";
 import { Icon } from "@/components/Icon";
-import { formatTHB } from "@/lib/utils";
+import { formatTHB, bangkokYearMonth } from "@/lib/utils";
 import { computePayroll } from "@/lib/payroll";
 
 const TH_MONTHS = ["ม.ค.","ก.พ.","มี.ค.","เม.ย.","พ.ค.","มิ.ย.","ก.ค.","ส.ค.","ก.ย.","ต.ค.","พ.ย.","ธ.ค."];
@@ -14,9 +14,7 @@ export default async function PayrollPage() {
   if (!can(ctx, "people", "sensitive_view") && !can(ctx, "finance", "view")) redirect("/dashboard");
   const supabase = await createClient();
 
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth() + 1;
+  const { year, month } = bangkokYearMonth(); // เดือนตามเวลาไทย (DATA-09)
   const { rows, total } = await computePayroll(supabase, year, month);
 
   const paying = rows.filter((r) => r.net > 0).length;

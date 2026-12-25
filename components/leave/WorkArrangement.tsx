@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { Card } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { WorkArrangementForm } from "@/components/leave/WorkArrangementForm";
+import { bangkokYearMonth } from "@/lib/utils";
 
 /**
  * Work-from-home / on-site logging — NOT leave. Everyone may pick WFH up to
@@ -9,7 +10,7 @@ import { WorkArrangementForm } from "@/components/leave/WorkArrangementForm";
  */
 export async function WorkArrangement({ employeeId }: { employeeId: string }) {
   const supabase = await createClient();
-  const year = new Date().getFullYear();
+  const { year } = bangkokYearMonth();
 
   const [{ data: types }, { data: wfhPolicy }, { data: rows }] = await Promise.all([
     supabase.from("leave_types").select("id, key").in("key", ["wfh", "onsite"]),

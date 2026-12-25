@@ -1,6 +1,7 @@
 import { getAccessContext } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { todayBangkok } from "@/lib/utils";
 
 export const runtime = "nodejs";
 
@@ -17,7 +18,7 @@ export async function POST(req: Request) {
   const internId = canManageOthers && body.intern_id ? String(body.intern_id) : ctx.employeeId;
   if (!internId) return new Response("no employee", { status: 400 });
 
-  const logDate = String(body.log_date || new Date().toISOString().slice(0, 10));
+  const logDate = String(body.log_date || todayBangkok());
 
   const admin = createAdminClient();
   const { data, error } = await admin

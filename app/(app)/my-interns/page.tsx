@@ -3,7 +3,7 @@ import { getAccessContext } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { PageHeader, Card, EmptyState, Avatar, Badge } from "@/components/ui";
-import { formatThaiDate, formatTHB } from "@/lib/utils";
+import { formatThaiDate, formatTHB, todayBangkok } from "@/lib/utils";
 import { stipendDays, evalDueFromStart, internEvalState, DEFAULT_STIPEND } from "@/lib/intern";
 import { InternEvaluation } from "@/components/intern/InternEvaluation";
 
@@ -12,7 +12,7 @@ export default async function MyInternsPage() {
   if (!ctx.employeeId && !ctx.isOwner) redirect("/dashboard");
 
   const admin = createAdminClient();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayBangkok();
   const monthStart = today.slice(0, 7) + "-01";
   const isPeopleEdit = can(ctx, "people", "edit");
 

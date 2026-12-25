@@ -4,7 +4,7 @@ import { can } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { Card, StatCard, Badge, EmptyState, statusBadge } from "@/components/ui";
 import { Icon } from "@/components/Icon";
-import { formatThaiDate, hourBangkok } from "@/lib/utils";
+import { formatThaiDate, hourBangkok, todayBangkok, bangkokYearMonth } from "@/lib/utils";
 import { LeaveBalances } from "@/components/leave/LeaveBalances";
 import { LeavePolicyGuide } from "@/components/leave/LeavePolicyGuide";
 import { InternDailyLog } from "@/components/intern/InternDailyLog";
@@ -23,7 +23,7 @@ export default async function DashboardPage() {
   const greet = hour < 12 ? "สวัสดีตอนเช้า" : hour < 17 ? "สวัสดีตอนบ่าย" : hour < 20 ? "สวัสดีตอนเย็น" : "สวัสดีตอนค่ำ";
 
   // The personal / HR / leave blocks are independent → run them concurrently.
-  const year = new Date().getFullYear();
+  const { year } = bangkokYearMonth();
 
   async function loadPersonal() {
     if (!ctx.employeeId)
@@ -82,7 +82,7 @@ export default async function DashboardPage() {
   const isIntern = empTypeKey === "intern" && !!ctx.employeeId;
   let internHome: any = null;
   if (isIntern) {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayBangkok();
     const monthStart = today.slice(0, 7) + "-01";
     const [{ data: logs }, { data: ev }, { data: emp }] = await Promise.all([
       supabase.from("intern_logs").select("log_date, content").eq("intern_id", ctx.employeeId).order("log_date", { ascending: false }),
