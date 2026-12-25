@@ -1,0 +1,144 @@
+// One set of Work words for every screen (spec B6/B7). Presentation only:
+// transitions and permissions stay in lib/work-commands.ts and SQL.
+import { nextWorkStatuses, type WorkCommandMode } from "./work-commands";
+import type { WorkStatus } from "./work-read-model";
+
+export const STATUS_LABEL: Record<WorkStatus, string> = {
+  backlog: "งานใหม่", ready: "พร้อมทำ", in_progress: "กำลังทำ", review: "รอตรวจ",
+  revision: "ส่งกลับแก้", approved: "ผ่านแล้ว", done: "เสร็จ", blocked: "ติดปัญหา",
+};
+export const statusLabel = (status: string) => (STATUS_LABEL as Record<string, string>)[status] ?? status;
+
+export type KanbanColumn = "todo" | "doing" | "review" | "done";
+export const KANBAN_COLUMNS: readonly { id: KanbanColumn; label: string }[] = [
+  { id: "todo", label: "ต้องทำ" }, { id: "doing", label: "กำลังทำ" },
+  { id: "review", label: "รอตรวจ" }, { id: "done", label: "เสร็จ" },
+];
+export function kanbanColumn(status: string): KanbanColumn {
+  if (status === "in_progress") return "doing";
+  if (status === "review" || status === "revision") return "review";
+  if (status === "approved" || status === "done") return "done";
+  return "todo";
+}
+
+/** Words for moving a task to a status, shown on buttons and in the undo bar. */
+const ACTION_LABEL: Record<string, string> = {
+  ready: "พร้อมทำ", in_progress: "เริ่ม ▶", review: "ส่งตรวจ", revision: "ส่งกลับแก้",
+  approved: "ผ่าน ✓", done: "ปิดงาน", blocked: "ติดปัญหา",
+};
+export type StatusAction = { status: string; label: string };
+const action = (status: string, label = ACTION_LABEL[status] ?? statusLabel(status)): StatusAction => ({ status, label });
+
+/** Card buttons derived only from the existing nextWorkStatuses(); never adds a transition.
+ * primary: the one main button. secondary: other moves (except "blocked", which lives in ⋯).
+ * waiting: text shown instead of a button (employee review). */
+export function statusActions(mode: WorkCommandMode, status: string): { primary: StatusAction | null; secondary: StatusAction[]; block: StatusAction | null; waiting: string | null } {
+  const next = nextWorkStatuses(mode, status);
+  const has = (s: string) => next.includes(s);
+  let primary: StatusAction | null = null;
+  if (status === "backlog" && has("ready")) primary = action("ready");
+  else if (status === "ready" && has("in_progress")) primary = action("in_progress");
+  else if (status === "in_progress" && has("review")) primary = action("review");
+  else if (status === "revision" && has("in_progress")) primary = action("in_progress", "แก้ต่อ");
+  else if (status === "blocked" && has("in_progress")) primary = action("in_progress", "กลับมาทำ");
+  else if (status === "review" && has("approved")) primary = action("approved");
+  else if (status === "approved" && has("done")) primary = action("done");
+  const block = has("blocked") ? action("blocked") : null;
+  const secondary = next.filter(s => s !== primary?.status && s !== "blocked").map(s =>
+    s === "ready" && status === "blocked" ? action(s, "กลับไปพร้อมทำ") : action(s));
+  const waiting = status === "review" && !primary ? "รอหัวหน้าตรวจ" : null;
+  return { primary, secondary, block, waiting };
+}
+/** Text for the undo bar: "ย้ายไป กำลังทำ". */
+export const moveLabel = (status: string) => "ย้ายไป " + statusLabel(status);
+
+// ---------- hours ----------
+export const minutesToHours = (minutes: number) => Number((minutes / 60).toFixed(2));
+export function hoursText(minutes: number | null): string {
+  if (minutes === null) return "ไม่ทราบ";
+  if (minutes > 0 && minutes < 60 && minutes % 15 !== 0) return minutes + " น.";
+  return minutesToHours(minutes) + " ชม.";
+}
+/** Hours (step 0.25 in the UI) to whole minutes for buildWorkRpc. Returns null when not a number. */
+export function hoursToMinutes(value: unknown): number | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const text = String(value).trim().replace(",", ".");
+  if (!/^\d+(\.\d+)?$/.test(text)) return null;
+  const minutes = Math.round(Number(text) * 60);
+  return Number.isSafeInteger(minutes) ? minutes : null;
+}
+
+// ---------- dates (all values are Bangkok calendar dates "YYYY-MM-DD") ----------
+const DAY_SHORT = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."];
+const MONTH_SHORT = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+const utc = (date: string) => Date.parse(date + "T00:00:00Z");
+const parts = (date: string) => { const d = new Date(utc(date)); return { y: d.getUTCFullYear(), m: d.getUTCMonth(), d: d.getUTCDate(), w: d.getUTCDay() }; };
+export const dayShort = (date: string) => DAY_SHORT[parts(date).w];
+export const dateShort = (date: string) => { const p = parts(date); return DAY_SHORT[p.w] + " " + p.d + " " + MONTH_SHORT[p.m]; };
+export const daysBetween = (from: string, to: string) => Math.round((utc(to) - utc(from)) / 86400000);
+
+/** "วันนี้", "พรุ่งนี้", "ศ. 26 ธ.ค.", or "เลยกำหนด 2 วัน" for an open task past due. */
+export function dueWords(due: string | null, today: string, closed = false): { text: string; overdue: boolean } {
+  if (!due) return { text: "ยังไม่กำหนดส่ง", overdue: false };
+  const diff = daysBetween(today, due);
+  if (diff < 0 && !closed) return { text: "เลยกำหนด " + -diff + " วัน", overdue: true };
+  if (diff === 0) return { text: "วันนี้", overdue: false };
+  if (diff === 1) return { text: "พรุ่งนี้", overdue: false };
+  return { text: dateShort(due), overdue: false };
+}
+
+/** "22–28 ธ.ค." or "29 ธ.ค. – 4 ม.ค."; adds the Buddhist year when it is not the current year. */
+export function weekRange(weekStart: string, today?: string): string {
+  const a = parts(weekStart), end = new Date(utc(weekStart) + 6 * 86400000).toISOString().slice(0, 10), b = parts(end);
+  const range = a.m === b.m ? a.d + "–" + b.d + " " + MONTH_SHORT[b.m] : a.d + " " + MONTH_SHORT[a.m] + " – " + b.d + " " + MONTH_SHORT[b.m];
+  const year = today ? parts(today).y : null;
+  return year !== null && b.y !== year ? range + " " + (b.y + 543) : range;
+}
+export function weekName(week: string, todayWeek: string | null): string {
+  if (!todayWeek) return "สัปดาห์";
+  const diff = daysBetween(todayWeek, week) / 7;
+  return diff === 0 ? "สัปดาห์นี้" : diff === 1 ? "สัปดาห์หน้า" : diff === -1 ? "สัปดาห์ก่อน" : "สัปดาห์";
+}
+
+// ---------- load words (B4) ----------
+export type LoadTone = "ok" | "good" | "warn" | "over" | "unknown";
+export type LoadInfo = { label: string; tone: LoadTone; ratio: number | null; rank: number };
+type LoadDay = { date: string; overloaded: boolean | null };
+/** Words only; never a score. rank is for "overloaded first" ordering, not a ranking of people. */
+export function loadInfo(planned: number | null, available: number | null, days: readonly LoadDay[] = []): LoadInfo {
+  if (planned === null || available === null) return { label: "ยังประเมินไม่ได้", tone: "unknown", ratio: null, rank: 3 };
+  if (available === 0) return planned > 0 ? { label: "ล้นแล้ว", tone: "over", ratio: null, rank: 0 } : { label: "ไม่มีเวลาทำงาน", tone: "unknown", ratio: null, rank: 3 };
+  const ratio = planned / available;
+  if (ratio > 1) return { label: "ล้นแล้ว", tone: "over", ratio, rank: 0 };
+  const day = days.find(d => d.overloaded === true);
+  if (day) return { label: "ล้นวัน" + dayShort(day.date), tone: "warn", ratio, rank: 1 };
+  if (ratio >= 0.7) return { label: "กำลังดี", tone: "good", ratio, rank: 2 };
+  return { label: "รับเพิ่มได้", tone: "ok", ratio, rank: 2 };
+}
+/** Warning text before assigning; warns but never blocks (spec B5). */
+export function assignWarning(planned: number | null, available: number | null, days: readonly LoadDay[], addMinutes: number): string | null {
+  if (planned === null || available === null) return null;
+  const over = planned + addMinutes - available;
+  if (over > 0) return "จะล้นสัปดาห์นี้ " + hoursText(over);
+  const day = days.find(d => d.overloaded === true);
+  return day ? "ล้นวัน" + dayShort(day.date) + " อยู่แล้ว" : null;
+}
+
+// ---------- messages (B7/B8) ----------
+export const WORK_TEXT = {
+  invalidProject: "เปิดโปรเจกต์นี้ไม่ได้ อาจไม่มีสิทธิ์แล้ว",
+  backToWork: "กลับไปหน้างาน",
+  directoryFailed: "โหลดรายการโปรเจกต์ไม่สำเร็จ",
+  retry: "ลองใหม่",
+  noProject: "ยังไม่มีโปรเจกต์ที่คุณอยู่ ขอให้หัวหน้าเพิ่มชื่อคุณเข้าโปรเจกต์",
+  saved: "บันทึกแล้ว ✓",
+  disabled: "ระบบงานยังไม่เปิดใช้",
+  emptyBoard: "โต๊ะว่าง ☕ ยังไม่มีงานในสัปดาห์นี้",
+  emptyQueue: "คิวว่างเกลี้ยง ✨",
+  waitingReview: "รอหัวหน้าตรวจ",
+} as const;
+export const CELEBRATIONS = ["ปิดไปอีกงาน! 🎉", "เคลียร์! ไปเติมกาแฟได้ ☕", "เยี่ยม งานนี้จบแล้ว ✨"] as const;
+/** Server-side messages are kept short; map internal gate text to user words. */
+export function userMessage(message: string): string {
+  return message === "QA disabled" ? WORK_TEXT.disabled : message;
+}

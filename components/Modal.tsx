@@ -75,8 +75,15 @@ export function useDialogBehavior(ref: RefObject<HTMLElement | null>, onClose: (
 
 const TitleIdContext = createContext<string | undefined>(undefined);
 
-/** ป๊อปอัปกลาง: role=dialog + aria-modal + aria-labelledby ชี้ <ModalTitle> */
-export function Modal({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+const LAYOUT = {
+  center: "relative min-h-full flex items-center justify-center p-4",
+  // แผ่นเลื่อนขึ้นจากด้านล่างบนมือถือ และแผงข้างขวาบนจอคอม (≥1024px)
+  sheet: "relative min-h-full flex items-end justify-center lg:items-stretch lg:justify-end",
+} as const;
+
+/** ป๊อปอัปกลาง: role=dialog + aria-modal + aria-labelledby ชี้ <ModalTitle>
+ * variant="sheet" ใช้พฤติกรรมเดิมทั้งหมด เปลี่ยนแค่ตำแหน่งวาง */
+export function Modal({ onClose, children, variant = "center" }: { onClose: () => void; children: ReactNode; variant?: keyof typeof LAYOUT }) {
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
   useDialogBehavior(ref, onClose);
@@ -93,7 +100,7 @@ export function Modal({ onClose, children }: { onClose: () => void; children: Re
       >
         <div className="fixed inset-0 bg-ink/40" aria-hidden="true" onClick={onClose} />
         <div
-          className="relative min-h-full flex items-center justify-center p-4"
+          className={LAYOUT[variant]}
           onClick={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
