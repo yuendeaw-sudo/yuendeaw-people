@@ -6,6 +6,9 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Icon } from "@/components/Icon";
 import { Modal, ModalTitle } from "@/components/Modal";
+import { friendlyError } from "@/lib/friendly-error";
+import { announceSuccess } from "@/components/StatusToast";
+import { formatThaiDate } from "@/lib/utils";
 
 export function WorkArrangementForm({
   employeeId,
@@ -43,22 +46,33 @@ export function WorkArrangementForm({
     }
     setLoading(true);
     setError(null);
-    // self-service log — auto-approved (not a leave day)
-    const { error } = await createClient().from("leave_requests").insert({
-      employee_id: employeeId,
-      leave_type_id: typeId,
-      start_date: date,
-      end_date: date,
-      total_days: 1,
-      reason: note || null,
-      status: "approved",
-    });
-    setLoading(false);
-    if (error) return setError(error.message);
-    setOpen(false);
-    setDate("");
-    setNote("");
-    router.refresh();
+    try {
+      // self-service log — auto-approved (not a leave day)
+      const { error } = await createClient().from("leave_requests").insert({
+        employee_id: employeeId,
+        leave_type_id: typeId,
+        start_date: date,
+        end_date: date,
+        total_days: 1,
+        reason: note || null,
+        status: "approved",
+      });
+      if (error) {
+        console.error("work arrangement failed", error);
+        setError(friendlyError(error, "บันทึกไม่สำเร็จ ลองอีกครั้ง"));
+        return;
+      }
+      announceSuccess(`บันทึกทำงานนอกออฟฟิศ ${formatThaiDate(date)} แล้ว`); // B2
+      setOpen(false);
+      setDate("");
+      setNote("");
+      router.refresh();
+    } catch (e) {
+      console.error("work arrangement failed", e);
+      setError(friendlyError(e, "บันทึกไม่สำเร็จ ลองอีกครั้ง"));
+    } finally {
+      setLoading(false);
+    }
   }
 
   const trigger = (
@@ -107,7 +121,7 @@ export function WorkArrangementForm({
                 <label className="label">หมายเหตุ (ถ้ามี)</label>
                 <input className="input" placeholder={mode === "onsite" ? "เช่น ออกกองที่..." : "เช่น ทำงานที่บ้าน"} value={note} onChange={(e) => setNote(e.target.value)} />
               </div>
-              {error && <p className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{error}</p>}
+              {error && <p role="alert" className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{error}</p>}
               <button type="submit" disabled={loading} className="btn-brand w-full">
                 {loading ? "กำลังบันทึก…" : "บันทึก"}
               </button>

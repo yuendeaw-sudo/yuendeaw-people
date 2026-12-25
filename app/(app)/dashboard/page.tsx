@@ -12,12 +12,13 @@ import { TeamTodayStatus } from "@/components/leave/TeamTodayStatus";
 import { PeopleTotalNote } from "@/components/PeopleTotalNote";
 import { countPeopleGroups, type PeopleGroupInput } from "@/lib/people-groups";
 import { stipendDays, stipendAmount, evalDueFromStart, DEFAULT_STIPEND } from "@/lib/intern";
+import { loadDecisionItems, loadPendingLeave } from "@/lib/pending-decisions";
+import { DecisionInbox } from "@/components/leave/DecisionInbox";
 
 export default async function DashboardPage() {
   const ctx = (await getAccessContext())!;
   const supabase = await createClient();
   const isHR = can(ctx, "people", "view");
-  const isLeaveMgr = can(ctx, "time_leave", "view") || can(ctx, "time_leave", "approve");
 
   const hour = hourBangkok();
   const greet = hour < 12 ? "สวัสดีตอนเช้า" : hour < 17 ? "สวัสดีตอนบ่าย" : hour < 20 ? "สวัสดีตอนเย็น" : "สวัสดีตอนค่ำ";
@@ -65,16 +66,18 @@ export default async function DashboardPage() {
     return { counts: countPeopleGroups((people ?? []) as PeopleGroupInput[]), newApps: na.count ?? 0 };
   }
 
-  async function loadLeave() {
-    if (!isLeaveMgr) return 0;
-    const { count } = await supabase
-      .from("leave_requests")
-      .select("*", { count: "exact", head: true })
-      .eq("status", "pending");
-    return count ?? 0;
+  // B3: same pending list as /time-leave (A1 filter: never your own, managers only their reports)
+  async function loadDecisions() {
+    const pending = await loadPendingLeave(supabase, ctx);
+    return {
+      pendingLeave: pending.rows.length,
+      canApproveLeave: pending.canApprove,
+      decisionItems: await loadDecisionItems(supabase, ctx, pending),
+    };
   }
 
-  const [personal, hr, pendingLeave] = await Promise.all([loadPersonal(), loadHR(), loadLeave()]);
+  const [personal, hr, decisions] = await Promise.all([loadPersonal(), loadHR(), loadDecisions()]);
+  const { pendingLeave, canApproveLeave, decisionItems } = decisions;
   const { myBalances, myRequests, empTypeKey, empStart } = personal;
   const { counts, newApps } = hr;
 
@@ -124,6 +127,9 @@ export default async function DashboardPage() {
         <p className="text-muted text-sm mt-1">ภาพรวมของวันนี้</p>
       </div>
 
+      {/* B3: รอคุณตัดสินใจ — บนสุดใต้คำทักทาย (owner / HR / หัวหน้า) */}
+      <DecisionInbox items={decisionItems} />
+
       <Link href="/calendar" className="card flex items-center justify-between gap-3 p-4 hover:bg-brand-soft/30 transition">
         <span className="flex items-center gap-3"><Icon name="CalendarDays" className="size-5 text-gold" /><span><span className="block font-semibold">ปฏิทิน &amp; วันหยุด</span><span className="block text-xs text-muted mt-1">วันหยุดบริษัท ประวัติการลา และข้อมูลสำหรับวางแผนชีวิต</span></span></span>
         <Icon name="ChevronRight" className="size-4 shrink-0" />
@@ -144,20 +150,23 @@ export default async function DashboardPage() {
           </div>
           <PeopleTotalNote counts={counts} />
           <div className="grid sm:grid-cols-2 gap-3 mt-3">
-            <Link href="/time-leave">
-              <div className="card p-4 hover:shadow-pop transition flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="grid place-items-center size-10 rounded-xl bg-amber-soft text-[#9a6b06]">
-                    <Icon name="CalendarClock" className="size-5" />
+            {/* only for those who can decide: people:view alone (e.g. finance) would always read 0 */}
+            {canApproveLeave && (
+              <Link href="/time-leave" data-pending-leave-card>
+                <div className="card p-4 hover:shadow-pop transition flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="grid place-items-center size-10 rounded-xl bg-amber-soft text-[#9a6b06]">
+                      <Icon name="CalendarClock" className="size-5" />
+                    </div>
+                    <div>
+                      <div className="font-semibold">{pendingLeave} คำขอลา</div>
+                      <div className="text-xs text-muted">รออนุมัติ</div>
+                    </div>
                   </div>
-                  <div>
-                    <div className="font-semibold">{pendingLeave} คำขอลา</div>
-                    <div className="text-xs text-muted">รออนุมัติ</div>
-                  </div>
+                  <Icon name="ChevronRight" className="size-5 text-muted" />
                 </div>
-                <Icon name="ChevronRight" className="size-5 text-muted" />
-              </div>
-            </Link>
+              </Link>
+            )}
             {can(ctx, "applications", "view") && (
               <Link href="/applications">
                 <div className="card p-4 hover:shadow-pop transition flex items-center justify-between">

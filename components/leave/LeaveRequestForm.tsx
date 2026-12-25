@@ -8,6 +8,9 @@ import { Icon } from "@/components/Icon";
 import { compressImage } from "@/lib/image";
 import type { LeaveLimits } from "@/lib/leave";
 import { Modal, ModalTitle } from "@/components/Modal";
+import { friendlyError, responseFailure } from "@/lib/friendly-error";
+import { announceSuccess } from "@/components/StatusToast";
+import { formatThaiDate } from "@/lib/utils";
 
 type LeaveType = { id: string; name: string; key?: string; requires_evidence?: boolean };
 
@@ -76,38 +79,51 @@ export function LeaveRequestForm({
     }
 
     setLoading(true);
+    try {
+      // upload evidence first (if any)
+      let evidencePath: string | null = null;
+      if (file) {
+        const compressed = await compressImage(file, { maxDim: 2200, quality: 0.82 });
+        const fd = new FormData();
+        fd.append("file", compressed);
+        const res = await fetch("/api/leave/evidence", { method: "POST", body: fd });
+        if (!res.ok) {
+          const failure = await responseFailure(res);
+          console.error("leave evidence upload failed", failure);
+          setError(friendlyError(failure, "อัปโหลดไฟล์ไม่สำเร็จ ลองอีกครั้ง"));
+          return;
+        }
+        evidencePath = (await res.json()).path;
+      }
 
-    // upload evidence first (if any)
-    let evidencePath: string | null = null;
-    if (file) {
-      const compressed = await compressImage(file, { maxDim: 2200, quality: 0.82 });
-      const fd = new FormData();
-      fd.append("file", compressed);
-      const res = await fetch("/api/leave/evidence", { method: "POST", body: fd });
-      if (!res.ok) {
-        setError(await res.text().catch(() => "อัปโหลดไฟล์ไม่สำเร็จ"));
-        setLoading(false);
+      const total = halfDay ? 0.5 : daysBetween(start, end || start);
+      const endDate = end || start;
+      const { error } = await createClient().from("leave_requests").insert({
+        employee_id: employeeId,
+        leave_type_id: typeId,
+        start_date: start,
+        end_date: endDate,
+        is_half_day: halfDay,
+        total_days: total,
+        reason,
+        evidence_path: evidencePath,
+      });
+      if (error) {
+        console.error("leave request failed", error);
+        setError(friendlyError(error, "ส่งคำขอลาไม่สำเร็จ ลองอีกครั้ง"));
         return;
       }
-      evidencePath = (await res.json()).path;
+      const when = endDate !== start ? `${formatThaiDate(start)} – ${formatThaiDate(endDate)}` : formatThaiDate(start);
+      announceSuccess(`ส่งคำขอ${selected?.name ?? "ลา"} ${when} แล้ว รอหัวหน้าอนุมัติ`); // B2
+      setOpen(false);
+      setStart(""); setEnd(""); setReason(""); setFile(null);
+      router.refresh();
+    } catch (e) {
+      console.error("leave request failed", e);
+      setError(friendlyError(e, "ส่งคำขอลาไม่สำเร็จ ลองอีกครั้ง"));
+    } finally {
+      setLoading(false);
     }
-
-    const total = halfDay ? 0.5 : daysBetween(start, end || start);
-    const { error } = await createClient().from("leave_requests").insert({
-      employee_id: employeeId,
-      leave_type_id: typeId,
-      start_date: start,
-      end_date: end || start,
-      is_half_day: halfDay,
-      total_days: total,
-      reason,
-      evidence_path: evidencePath,
-    });
-    setLoading(false);
-    if (error) return setError(error.message);
-    setOpen(false);
-    setStart(""); setEnd(""); setReason(""); setFile(null);
-    router.refresh();
   }
 
   const trigger = (
@@ -200,7 +216,7 @@ export function LeaveRequestForm({
                 </div>
               )}
 
-              {error && <p className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{error}</p>}
+              {error && <p role="alert" className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{error}</p>}
               <button type="submit" disabled={loading || annualBlocked} className="btn-brand w-full">
                 {loading ? "กำลังส่ง…" : annualBlocked ? "ยังลาพักร้อนไม่ได้" : "ส่งคำขอ"}
               </button>

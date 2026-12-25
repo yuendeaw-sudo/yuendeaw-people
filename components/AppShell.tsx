@@ -9,6 +9,7 @@ import { Icon } from "@/components/Icon";
 import { Avatar } from "@/components/ui";
 import { Logo } from "@/components/Logo";
 import { NotificationBell } from "@/components/NotificationBell";
+import { StatusToastHost } from "@/components/StatusToast";
 import { cn } from "@/lib/utils";
 
 type NavGroup = { section: string; items: { key: string; label: string; href: string; icon: string }[] };
@@ -119,6 +120,7 @@ export function AppShell({
 
         <main className="p-4 sm:p-6 lg:px-8 lg:pb-8 lg:pt-2 max-w-6xl mx-auto w-full">{children}</main>
       </div>
+      <StatusToastHost />
     </div>
   );
 }
