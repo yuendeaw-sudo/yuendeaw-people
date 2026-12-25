@@ -232,3 +232,68 @@ test("incidents / quests แบ่งหน้า และตัวเลขส
     assert.doesNotMatch(pages[k], /createAdminClient/, k + " ไม่เปลี่ยนเป็น admin client");
   }
 });
+
+// ---- รอบแก้ตามรีวิว RAINBOW / SNOW (B1, N1–N3, N6, intern-logs error) ----
+test("intern-logs: ดึงช่วงคำนวณไม่สำเร็จ → error + ข้อความเตือน ไม่เงียบ", async () => {
+  const base = fakeClient({ intern_logs: daysBack(TODAY, 40).map((d) => ({ intern_id: "i1", log_date: d, content: "x" })) });
+  const failing = {
+    from(t) {
+      const b = base.from(t);
+      const orig = b.range;
+      b.range = (a, z) => { orig(a, z); b.then = (res, rej) => Promise.resolve({ data: null, error: { message: "boom" } }).then(res, rej); return b; };
+      return b;
+    },
+  };
+  const s = await internLogs.loadInternLogSummary(failing, "i1", { stipendStart: "2026-07-01", today: TODAY, recent: 10 });
+  assert.equal(s.error, "boom");
+  assert.match(s.warning, /ไม่สำเร็จ/);
+  assert.equal(s.total, 40, "ยอดรวมยังมาจาก count");
+  const ok = await internLogs.loadInternLogSummary(base, "i1", { stipendStart: "2026-07-01", today: TODAY, recent: 10 });
+  assert.equal(ok.error, null);
+  assert.equal(ok.warning, null);
+  assert.match(internLogs.logSummaryWarning({ error: null, truncated: true }), /มากเกิน/);
+});
+
+test("ข้อความเตือนเบี้ยฝึกแสดงทุกหน้าที่มีตัวเลขเบี้ย", () => {
+  for (const k of ["person", "profile", "dashboard"]) assert.match(pages[k], /warning: logSum\.warning/, k);
+  assert.match(pages.myInterns, /logWarning: sum\?\.warning/);
+  assert.match(read("components/intern/InternDailyLog.tsx"), /stipend\.warning &&/);
+  assert.match(read("components/people/EmployeeTabs.tsx"), /intern\.stipend\.warning &&/);
+});
+
+test("B1: ปุ่มเปลี่ยนหน้า ≥44px บนจอ <640px · N6 ตัวเลขมีจุลภาค", () => {
+  const s = read("components/ListPager.tsx");
+  assert.match(s, /PAGER_BTN = "btn-ghost min-h-\[44px\] sm:min-h-0"/);
+  assert.equal((s.match(/className=\{PAGER_BTN\}/g) ?? []).length, 2);
+  assert.match(s, /toLocaleString\("th-TH"\)/);
+  assert.match(s, /แสดง \{n\(first\)\}–\{n\(last\)\} จาก \{n\(total\)\}/);
+  assert.match(s, /className="btn-brand min-h-\[44px\]"[\s\S]*กลับหน้าแรก/);
+  assert.match(pages.myInterns, /logTotal\.toLocaleString\("th-TH"\)/);
+});
+
+test("N3: เปิดหน้าเกิน → 'ไม่มีรายการในหน้านี้' + กลับหน้าแรก ทั้ง 3 หน้า", () => {
+  assert.match(read("components/ListPager.tsx"), /ไม่มีรายการในหน้านี้/);
+  assert.match(read("components/ListPager.tsx"), /if \(pages <= 1 \|\| page > pages\) return null/);
+  for (const k of ["applications", "incidents", "quests"]) {
+    assert.match(pages[k], /\) : page > 1 \? \(\s*<PageOutOfRange basePath="\/[a-z]+" page=\{page\}/, k);
+  }
+});
+
+test("N1/N2 applications: ป้าย 'ในหน้านี้' เมื่อหลายหน้า, กล่องแจ้งเด่น, ตัวเปลี่ยนหน้าบน+ล่าง · ตัวกรองไม่เปลี่ยน", () => {
+  const b = read("components/applications/ApplicationsBrowser.tsx");
+  assert.match(b, /label: paged \? "ในหน้านี้" : "ทั้งหมด"/);
+  assert.match(b, /ไม่พบใบสมัครตามเงื่อนไข\{paged \? "ในหน้านี้ ลองดูหน้าอื่น" : ""\}/);
+  assert.match(pages.applications, /<ApplicationsBrowser apps=\{list\} paged=\{paged\} \/>/);
+  assert.match(pages.applications, /role="note" className="[^"]*text-sm/);
+  assert.match(pages.applications, /position="top"/);
+  assert.equal((pages.applications.match(/<ListPager /g) ?? []).length, 2);
+  // ตัวกรองฝั่งหน้าจอ (ข้อ 19) เหมือนเดิมทุกบรรทัด
+  for (const line of [
+    "if (type && a.applicant_type !== type) return false;",
+    "if (role && !(a.interested_roles ?? []).includes(role)) return false;",
+    "if (status && a.stage !== status) return false;",
+    "if (rec && a.hr_recommendation !== rec) return false;",
+    "if (tag && !(a.tags ?? []).includes(tag)) return false;",
+    "if (minScore && Number(a.score || 0) < minScore) return false;",
+  ]) assert.ok(b.includes(line), line);
+});

@@ -22,7 +22,18 @@ export type InternLogSummary = {
   todayLog: InternLog | null;
   /** true ถ้าดึงวันที่สำหรับคำนวณไม่ครบ (เกินเพดานหน้า) */
   truncated: boolean;
+  /** ข้อความผิดพลาดตอนดึงวันที่สำหรับคำนวณ (null = ดึงได้ครบ) */
+  error: string | null;
+  /** ข้อความเตือนสำหรับแสดงข้างตัวเลขเบี้ยฝึก เมื่อดึงไม่สำเร็จหรือไม่ครบ (null = ไม่ต้องเตือน) */
+  warning: string | null;
 };
+
+/** ข้อความเตือนเมื่อวันที่สำหรับคำนวณเบี้ยฝึกโหลดไม่สำเร็จหรือไม่ครบ */
+export function logSummaryWarning(s: { error: string | null; truncated: boolean }): string | null {
+  if (s.error) return "โหลดบันทึกสำหรับคำนวณเบี้ยฝึกไม่สำเร็จ ตัวเลขวันและเงินด้านบนอาจน้อยกว่าจริง ลองรีเฟรชหน้า";
+  if (s.truncated) return "บันทึกสำหรับคำนวณเบี้ยฝึกมีมากเกินกว่าที่โหลดได้ ตัวเลขวันและเงินด้านบนอาจน้อยกว่าจริง แจ้งทีมระบบ";
+  return null;
+}
 
 /** วันแรกที่ต้องมี log จึงนับเบี้ย = วันที่ช้ากว่าระหว่างวันเริ่มเบี้ยกับ LOG_REQUIRED_FROM; ยังไม่มีเบี้ย → null */
 export function stipendLogFrom(stipendStart: string | null | undefined): string | null {
@@ -72,5 +83,7 @@ export async function loadInternLogSummary(
     countDates: dates.rows.map((r) => r.log_date),
     todayLog: (todayRes?.data as InternLog | null) ?? null,
     truncated: dates.truncated,
+    error: dates.error,
+    warning: logSummaryWarning(dates),
   };
 }

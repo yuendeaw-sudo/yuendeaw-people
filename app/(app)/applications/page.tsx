@@ -5,8 +5,8 @@ import { createClient } from "@/lib/supabase/server";
 import { PageHeader, EmptyState } from "@/components/ui";
 import { ApplicationsBrowser } from "@/components/applications/ApplicationsBrowser";
 import { PublicApplicationLinks } from "@/components/applications/PublicApplicationLinks";
-import { ListPager } from "@/components/ListPager";
-import { parsePage, pageRange } from "@/lib/long-lists";
+import { ListPager, PageOutOfRange } from "@/components/ListPager";
+import { parsePage, pageRange, pageCount } from "@/lib/long-lists";
 
 // DATA-14: แบ่งหน้าละ 200 ใบ (เดิมดึงทั้งตาราง เกิน 1,000 ใบจะถูกตัดเงียบ) — แก้เฉพาะการแบ่งหน้า ไม่แตะสิทธิ์/ตัวกรอง
 const APPS_PAGE_SIZE = 200;
@@ -30,6 +30,8 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
 
   const list = apps ?? [];
   const total = count ?? list.length;
+  const paged = total > APPS_PAGE_SIZE;
+  const th = (v: number) => v.toLocaleString("th-TH");
 
   return (
     <div className="space-y-6">
@@ -42,16 +44,22 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
 
       {list.length ? (
         <>
-          {total > APPS_PAGE_SIZE && (
-            <p className="text-xs text-muted">
-              ใบสมัครทั้งหมด {total} ใบ แบ่งหน้าละ {APPS_PAGE_SIZE} ใบ · ตัวกรองและตัวเลขด้านล่างนับเฉพาะหน้านี้
-            </p>
+          {paged && (
+            <>
+              {/* DATA-14 N2: กล่องแจ้งให้เห็นชัด + ตัวเปลี่ยนหน้าด้านบนอีกชุด (ไม่ต้องเลื่อนผ่าน 200 ใบ) */}
+              <div role="note" className="rounded-xl border border-amber-soft bg-amber-soft/70 px-4 py-3 text-sm text-ink/90">
+                <b>มีใบสมัคร {th(total)} ใบ</b> แสดงทีละ {th(APPS_PAGE_SIZE)} ใบ (หน้า {th(page)} จาก{" "}
+                {th(pageCount(total, APPS_PAGE_SIZE))}) · ช่องค้นหา ตัวกรอง และตัวเลขสรุปด้านล่างใช้กับ {th(list.length)}{" "}
+                ใบในหน้านี้เท่านั้น
+              </div>
+              <ListPager basePath="/applications" page={page} total={total} pageSize={APPS_PAGE_SIZE} unit="ใบ" position="top" />
+            </>
           )}
-          <ApplicationsBrowser apps={list} />
+          <ApplicationsBrowser apps={list} paged={paged} />
           <ListPager basePath="/applications" page={page} total={total} pageSize={APPS_PAGE_SIZE} unit="ใบ" />
         </>
-      ) : page > 1 && total > 0 ? (
-        <ListPager basePath="/applications" page={page} total={total} pageSize={APPS_PAGE_SIZE} unit="ใบ" />
+      ) : page > 1 ? (
+        <PageOutOfRange basePath="/applications" page={page} total={total} pageSize={APPS_PAGE_SIZE} />
       ) : (
         <EmptyState
           icon="FileUser"

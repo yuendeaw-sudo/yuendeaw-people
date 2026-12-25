@@ -6,7 +6,7 @@ import { PageHeader, StatCard, EmptyState } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { QuestForm } from "@/components/quests/QuestForm";
 import { QuestCard } from "@/components/quests/QuestCard";
-import { ListPager } from "@/components/ListPager";
+import { ListPager, PageOutOfRange } from "@/components/ListPager";
 import { parsePage, pageRange, LIST_PAGE_SIZE } from "@/lib/long-lists";
 
 export default async function QuestsPage({ searchParams }: { searchParams: Promise<{ page?: string | string[] }> }) {
@@ -82,7 +82,9 @@ export default async function QuestsPage({ searchParams }: { searchParams: Promi
             <QuestCard key={q.id} q={q} />
           ))}
         </div>
-      ) : page > 1 && total > 0 ? null : (
+      ) : page > 1 ? (
+        <PageOutOfRange basePath="/quests" page={page} total={total} pageSize={LIST_PAGE_SIZE} />
+      ) : (
         <EmptyState
           icon="Target"
           title="ยังไม่มีภารกิจ"

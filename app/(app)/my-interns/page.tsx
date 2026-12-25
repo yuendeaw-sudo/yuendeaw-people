@@ -69,6 +69,7 @@ export default async function MyInternsPage() {
         rate,
         monthDays: stipendDays(logDates, start, today, monthStart),
         totalDays: stipendDays(logDates, start, today),
+        logWarning: sum?.warning ?? null,
         due: evalDueFromStart((it as any).start_date),
         state,
       };
@@ -81,7 +82,7 @@ export default async function MyInternsPage() {
 
       {rows.length ? (
         <div className="space-y-5">
-          {rows.map(({ it, logs, logTotal, rate, monthDays, totalDays, due, state }) => (
+          {rows.map(({ it, logs, logTotal, rate, monthDays, totalDays, due, state, logWarning }) => (
             <Card key={it.id} className={state.finallyPassed ? "opacity-80" : ""}>
               <div className="flex flex-wrap items-center gap-3 mb-4">
                 <Avatar name={it.nickname || it.first_name} size={42} />
@@ -95,6 +96,7 @@ export default async function MyInternsPage() {
                     {state.stage === "passed" ? (
                       <span className="text-mint">
                         เบี้ยเดือนนี้ {monthDays} วัน · {formatTHB(monthDays * rate)} (รวม {totalDays} วัน)
+                        {logWarning && <span role="alert" className="block mt-1 text-amber-700">⚠️ {logWarning}</span>}
                       </span>
                     ) : state.stage === "mentor_passed" ? (
                       <span className="text-amber-700">พี่เลี้ยงประเมินผ่านแล้ว · รอเจ้าของอนุมัติเพื่อเริ่มเบี้ย</span>
@@ -115,7 +117,12 @@ export default async function MyInternsPage() {
                 </p>
               ) : null}
 
-              <h4 className="text-sm font-semibold text-muted mt-5 mb-2">บันทึกประจำวัน ({logTotal})</h4>
+              <h4 className="text-sm font-semibold text-muted mt-5 mb-2">
+                บันทึกประจำวัน ({logTotal.toLocaleString("th-TH")})
+                {logTotal > logs.length && (
+                  <span className="font-normal"> · แสดง {logs.length.toLocaleString("th-TH")} รายการล่าสุด</span>
+                )}
+              </h4>
               {logs.length ? (
                 <div className="space-y-2 max-h-96 overflow-auto pr-1">
                   {logs.map((l) => (
@@ -125,7 +132,9 @@ export default async function MyInternsPage() {
                     </div>
                   ))}
                   {logTotal > logs.length && (
-                    <p className="text-xs text-muted px-1">แสดง {logs.length} รายการล่าสุด จากทั้งหมด {logTotal} รายการ</p>
+                    <p className="text-xs text-muted px-1">
+                      แสดง {logs.length.toLocaleString("th-TH")} รายการล่าสุด จากทั้งหมด {logTotal.toLocaleString("th-TH")} รายการ
+                    </p>
                   )}
                 </div>
               ) : (

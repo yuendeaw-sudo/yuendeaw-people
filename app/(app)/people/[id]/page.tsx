@@ -139,6 +139,7 @@ export default async function EmployeeDetail({ params }: { params: Promise<{ id:
         monthEarned: stipendAmount(monthDays, rate),
         totalDays,
         totalEarned: stipendAmount(totalDays, rate),
+        warning: logSum.warning,
       },
     };
   }

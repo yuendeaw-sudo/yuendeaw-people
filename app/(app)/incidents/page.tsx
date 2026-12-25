@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { PageHeader, Card, EmptyState } from "@/components/ui";
 import { IncidentForm } from "@/components/incidents/IncidentForm";
 import { IncidentRow } from "@/components/incidents/IncidentRow";
-import { ListPager } from "@/components/ListPager";
+import { ListPager, PageOutOfRange } from "@/components/ListPager";
 import { parsePage, pageRange, LIST_PAGE_SIZE } from "@/lib/long-lists";
 
 export default async function IncidentsPage({ searchParams }: { searchParams: Promise<{ page?: string | string[] }> }) {
@@ -64,8 +64,8 @@ export default async function IncidentsPage({ searchParams }: { searchParams: Pr
           ))}
           <ListPager basePath="/incidents" page={page} total={total} pageSize={LIST_PAGE_SIZE} unit="เคส" />
         </div>
-      ) : page > 1 && total > 0 ? (
-        <ListPager basePath="/incidents" page={page} total={total} pageSize={LIST_PAGE_SIZE} unit="เคส" />
+      ) : page > 1 ? (
+        <PageOutOfRange basePath="/incidents" page={page} total={total} pageSize={LIST_PAGE_SIZE} />
       ) : (
         <EmptyState icon="ShieldCheck" title="ยังไม่มีเคส" subtitle="ดีมาก! ยังไม่มีเหตุการณ์ที่ต้องบันทึก" />
       )}

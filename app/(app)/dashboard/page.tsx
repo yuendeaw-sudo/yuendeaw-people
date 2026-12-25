@@ -113,6 +113,7 @@ export default async function DashboardPage() {
         monthEarned: stipendAmount(monthDays, rate),
         totalDays,
         totalEarned: stipendAmount(totalDays, rate),
+        warning: logSum.warning,
         daysSinceStart,
         evalDue: evalDueFromStart(start),
       },

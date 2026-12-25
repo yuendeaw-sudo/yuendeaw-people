@@ -16,6 +16,7 @@ type Stipend = {
   totalEarned: number;
   daysSinceStart?: number; // ฝึกงานมาแล้วกี่วัน (นับจากวันเริ่ม)
   evalDue?: string | null; // กำหนดประเมิน
+  warning?: string | null; // DATA-14: ดึงวันที่สำหรับคำนวณไม่สำเร็จ/ไม่ครบ
 };
 
 export function InternDailyLog({
@@ -81,6 +82,9 @@ export function InternDailyLog({
               <span>เดือนนี้: <b>{stipend.monthDays} วัน</b> · {formatTHB(stipend.monthEarned)}</span>
               <span className="text-muted">รวมทั้งหมด: {stipend.totalDays} วัน · {formatTHB(stipend.totalEarned)}</span>
             </div>
+            {stipend.warning && (
+              <p role="alert" className="mt-2 text-xs rounded-lg bg-amber-soft px-3 py-2 text-ink/80">⚠️ {stipend.warning}</p>
+            )}
           </>
         ) : (
           <div className="text-sm">
@@ -123,7 +127,7 @@ export function InternDailyLog({
       {/* ประวัติบันทึก */}
       {recentLogs.length > 0 && (
         <div>
-          <h4 className="text-sm font-semibold text-muted mb-2">บันทึกย้อนหลัง</h4>
+          <h4 className="text-sm font-semibold text-muted mb-2">บันทึกย้อนหลัง ({recentLogs.length.toLocaleString("th-TH")} รายการล่าสุด)</h4>
           <div className="space-y-2">
             {recentLogs.map((l) => (
               <div key={l.log_date} className="rounded-xl bg-sand/40 px-3 py-2">

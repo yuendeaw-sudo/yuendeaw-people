@@ -375,6 +375,9 @@ export function EmployeeTabs({
                 <div className="text-xs text-muted">
                   รวม {intern.stipend.totalDays} วัน · {formatTHB(intern.stipend.totalEarned)}
                 </div>
+                {intern.stipend.warning && (
+                  <p role="alert" className="mt-1 text-xs rounded-lg bg-amber-soft px-2 py-1 text-ink/80">⚠️ {intern.stipend.warning}</p>
+                )}
               </div>
             </div>
 
@@ -388,7 +391,7 @@ export function EmployeeTabs({
               </p>
             ) : null}
 
-            <h4 className="text-sm font-semibold text-muted mb-2">บันทึกประจำวัน ({intern.logTotal ?? intern.logs.length})</h4>
+            <h4 className="text-sm font-semibold text-muted mb-2">บันทึกประจำวัน ({(intern.logTotal ?? intern.logs.length).toLocaleString("th-TH")})</h4>
             {intern.logs.length ? (
               <div className="space-y-2">
                 {intern.logs.map((l: any) => (
@@ -398,7 +401,7 @@ export function EmployeeTabs({
                   </div>
                 ))}
                 {(intern.logTotal ?? 0) > intern.logs.length && (
-                  <p className="text-xs text-muted px-1">แสดง {intern.logs.length} รายการล่าสุด จากทั้งหมด {intern.logTotal} รายการ</p>
+                  <p className="text-xs text-muted px-1">แสดง {intern.logs.length.toLocaleString("th-TH")} รายการล่าสุด จากทั้งหมด {intern.logTotal.toLocaleString("th-TH")} รายการ</p>
                 )}
               </div>
             ) : (

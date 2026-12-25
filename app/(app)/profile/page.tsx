@@ -98,6 +98,7 @@ export default async function ProfilePage() {
         monthEarned: stipendAmount(monthDays, rate),
         totalDays,
         totalEarned: stipendAmount(totalDays, rate),
+        warning: logSum.warning,
       },
     };
   }
