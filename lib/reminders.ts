@@ -8,9 +8,9 @@
 //   ทดลองงาน   /people/<id>?probation=<วันครบ>            (ใกล้ครบ)
 //              /people/<id>?probation=<วันครบ>&round=<n>  (เลยกำหนด เตือนซ้ำทุก OVERDUE_REPEAT_DAYS วัน)
 //   ประเมินน้องฝึก /people/<id>?eval=<วันกำหนด>[&round=<n>]
-// ไม่ต้องเพิ่มช่องในตาราง notifications (ไม่มี migration) · นิยามทดลองงานใช้ isOnProbation จาก lib/people-groups.ts
+// ไม่ต้องเพิ่มช่องในตาราง notifications (ไม่มี migration) · ใกล้ครบ: ทุกคนที่ไม่ใช่ศิษย์เก่า (isAlumni) · เลยกำหนด: isOnProbation จาก lib/people-groups.ts
 
-import { isOnProbation } from "@/lib/people-groups";
+import { isAlumni, isOnProbation } from "@/lib/people-groups";
 import { evalDueFromStart } from "@/lib/intern";
 import { formatThaiDate } from "@/lib/utils";
 
@@ -56,12 +56,16 @@ export function buildReminders(input: ReminderInput): Reminder[] {
     for (const o of input.owners) out.push({ user_id: o.id, ...n });
   };
 
-  // ทดลองงาน: ใกล้ครบใน 7 วัน → เตือน 1 ครั้งต่อรอบ · เลยกำหนดแล้ว → เตือนซ้ำทุก 7 วันจนกว่าจะเปลี่ยนสถานะ
+  // ทดลองงาน: ใกล้ครบใน 7 วัน → เตือนทุกคนที่ยังไม่ใช่ศิษย์เก่า 1 ครั้งต่อรอบ
+  //   (รวม full_time+active ที่ HR ตั้งประเภทไว้ก่อนแต่วันครบยังมาไม่ถึง)
+  // เลยกำหนดแล้ว → เตือนซ้ำทุก 7 วัน เฉพาะคนที่ยังอยู่ระหว่างทดลองงาน (isOnProbation) จนกว่าจะเปลี่ยนสถานะ
   for (const e of input.probation) {
     const end = e?.probation_end_date;
-    if (!end || end > until || !isOnProbation(e)) continue;
+    if (!end || end > until || isAlumni(e)) continue;
+    const upcoming = end >= today;
+    if (!upcoming && !isOnProbation(e)) continue;
     const name = nameOf(e);
-    if (end >= today) {
+    if (upcoming) {
       toOwners({
         title: `ทดลองงานใกล้ครบ: ${name}`,
         body: `ครบกำหนด ${formatThaiDate(end)}`,
@@ -118,6 +122,11 @@ export function filterFresh(candidates: Reminder[], existing: Pick<Reminder, "us
   return candidates.filter((c) => !seen.has(reminderKey(c)));
 }
 
+/** กันชื่อเล่น/ชื่อบริการที่มี < > & " ' ไม่ให้กลายเป็น HTML ในอีเมล */
+export function escapeHtml(s: string): string {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}
+
 /** สรุปอีเมลรายเจ้าของ (ส่งเฉพาะเจ้าของที่มีอีเมลและมีเรื่องใหม่) */
 export function ownerDigests(owners: Owner[], fresh: Reminder[]): { to: string; subject: string; html: string }[] {
   const out: { to: string; subject: string; html: string }[] = [];
@@ -126,7 +135,7 @@ export function ownerDigests(owners: Owner[], fresh: Reminder[]): { to: string; 
     const mine = fresh.filter((f) => f.user_id === o.id);
     if (!mine.length) continue;
     const html = `<h3>YuenDeaw People OS — แจ้งเตือน</h3><ul>${mine
-      .map((m) => `<li><b>${m.title}</b><br/>${m.body}</li>`)
+      .map((m) => `<li><b>${escapeHtml(m.title)}</b><br/>${escapeHtml(m.body)}</li>`)
       .join("")}</ul>`;
     out.push({ to: o.email, subject: `มี ${mine.length} เรื่องต้องดู — YuenDeaw People OS`, html });
   }
@@ -156,9 +165,9 @@ export async function runDailyReminders(deps: { admin: any; today: Date; send: S
   const todayYmd = ymd(deps.today);
   const until = addDaysYmd(todayYmd, DAYS_AHEAD);
 
-  const [{ data: owners }, probation, { data: subs }, { data: interns }] = await Promise.all([
+  const [ownersRes, probation, subsRes, internsRes] = await Promise.all([
     admin.from("app_users").select("id, email").eq("is_owner", true),
-    // ทุกคนที่วันครบทดลองงาน ≤ 7 วันข้างหน้า แล้วกรองด้วย isOnProbation (นิยามเดียวกับหน้าอื่น) — แบ่งหน้ากันตัดที่ 1,000
+    // ทุกคนที่วันครบทดลองงาน ≤ 7 วันข้างหน้า แล้วกรองใน buildReminders (ใกล้ครบ: ไม่ใช่ศิษย์เก่า · เลยกำหนด: isOnProbation) — แบ่งหน้ากันตัดที่ 1,000
     pageAll<any>((a, b) =>
       admin
         .from("employees")
@@ -184,9 +193,27 @@ export async function runDailyReminders(deps: { admin: any; today: Date; send: S
       .in("status", ["active", "probation", "intern"]),
   ]);
 
-  const ownerList: Owner[] = owners ?? [];
-  const candidates = buildReminders({ todayYmd, owners: ownerList, probation, subs: subs ?? [], interns: interns ?? [] });
-  if (!candidates.length) return { created: 0, scanned: 0, digests: 0 };
+  // อ่านไม่สำเร็จต้องไม่เงียบ: เจ้าของอ่านไม่ได้ = ไม่มีผู้รับ หยุดทั้งรอบ · ค่าบริการ/น้องฝึกอ่านไม่ได้ = เตือนส่วนอื่นต่อ แล้วคืน error
+  const readErrors: string[] = [];
+  if (ownersRes?.error) {
+    const msg = `owners: ${ownersRes.error.message}`;
+    console.error("[reminders] read failed", msg);
+    return { created: 0, scanned: 0, digests: 0, error: msg };
+  }
+  if (subsRes?.error) readErrors.push(`subscriptions: ${subsRes.error.message}`);
+  if (internsRes?.error) readErrors.push(`interns: ${internsRes.error.message}`);
+  if (readErrors.length) console.error("[reminders] read failed", readErrors.join("; "));
+  const withErr = <T extends object>(r: T) => (readErrors.length ? { ...r, error: readErrors.join("; ") } : r);
+
+  const ownerList: Owner[] = ownersRes?.data ?? [];
+  const candidates = buildReminders({
+    todayYmd,
+    owners: ownerList,
+    probation,
+    subs: subsRes?.error ? [] : subsRes?.data ?? [],
+    interns: internsRes?.error ? [] : internsRes?.data ?? [],
+  });
+  if (!candidates.length) return withErr({ created: 0, scanned: 0, digests: 0 });
 
   // ของที่เคยแจ้งแล้ว: ลิงก์เดียวกัน (รายการ+รอบ) — แบ่งชุดละ 100 ลิงก์
   const links = Array.from(new Set(candidates.map((c) => c.link)));
@@ -200,15 +227,15 @@ export async function runDailyReminders(deps: { admin: any; today: Date; send: S
     );
   }
   const fresh = filterFresh(candidates, existing);
-  if (!fresh.length) return { created: 0, scanned: candidates.length, digests: 0 };
+  if (!fresh.length) return withErr({ created: 0, scanned: candidates.length, digests: 0 });
 
   const { error } = await admin.from("notifications").insert(fresh);
-  if (error) return { created: 0, scanned: candidates.length, digests: 0, error: error.message };
+  if (error) return { created: 0, scanned: candidates.length, digests: 0, error: [error.message, ...readErrors].join("; ") };
 
   let digests = 0;
   for (const d of ownerDigests(ownerList, fresh)) {
     await send(d.to, d.subject, d.html);
     digests++;
   }
-  return { created: fresh.length, scanned: candidates.length, digests };
+  return withErr({ created: fresh.length, scanned: candidates.length, digests });
 }

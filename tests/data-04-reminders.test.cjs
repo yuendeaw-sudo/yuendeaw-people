@@ -8,6 +8,8 @@ const vm = require("node:vm");
 const ts = require("typescript");
 
 let fetchCalls = 0;
+const logged = [];
+const fakeConsole = { error: (...a) => logged.push(a.join(" ")), log: () => {}, warn: () => {} };
 const noFetch = () => { fetchCalls++; throw Error("network is not allowed in tests"); };
 function load(file, deps = {}) {
   const js = ts.transpileModule(fs.readFileSync(file, "utf8"), {
@@ -17,7 +19,7 @@ function load(file, deps = {}) {
   vm.runInNewContext(js, {
     exports,
     require: (n) => { if (n in deps) return deps[n]; throw Error("Unexpected dependency: " + n); },
-    Date, Math, Number, Array, Set, Map, Promise, Object, String, JSON, Error, fetch: noFetch,
+    Date, Math, Number, Array, Set, Map, Promise, Object, String, JSON, Error, fetch: noFetch, console: fakeConsole,
   });
   return exports;
 }
@@ -30,7 +32,7 @@ const R = load("lib/reminders.ts", {
 });
 
 // ---- ฐานจำลอง (รองรับเฉพาะ filter ที่ lib/reminders.ts ใช้ + ตัดที่ 1,000 แถว) ----
-function fakeDb(seed) {
+function fakeDb(seed, fail = {}) {
   const db = { app_users: [], employees: [], subscriptions: [], notifications: [], ...structuredClone(seed) };
   const get = (row, path) => path.split(".").reduce((v, k) => (Array.isArray(v) ? v[0] : v)?.[k], row);
   const admin = {
@@ -59,6 +61,7 @@ function fakeDb(seed) {
           return { error: null };
         },
         then(res, rej) {
+          if (fail[table]) return Promise.resolve({ data: null, error: { message: fail[table] } }).then(res, rej);
           let rows = db[table].filter((r) => st.filters.every((f) => f(r)));
           rows.sort((x, y) => { for (const [c, asc] of st.orders) { if (x[c] < y[c]) return asc ? -1 : 1; if (x[c] > y[c]) return asc ? 1 : -1; } return 0; });
           const end = Math.min(st.to == null ? rows.length : st.to + 1, st.from + 1000);
@@ -173,6 +176,78 @@ test("นิยามทดลองงานตรงกับ lib/people-group
   });
   await R.runDailyReminders({ admin, today: day("2027-01-01"), send: mockSender().send });
   assert.deepEqual(db.notifications.map((n) => n.link.split("?")[0]).sort(), ["/people/a", "/people/b"]);
+});
+
+test("SNOW: full_time+active ที่วันครบยังไม่ถึง ได้เตือนใกล้ครบ แต่เลยกำหนดแล้วไม่เตือนซ้ำ", async () => {
+  const { db, admin } = fakeDb({
+    app_users: [OWNER],
+    employees: [
+      emp("ft", "full_time", "active", { probation_end_date: "2027-01-05" }), // ใกล้ครบ → เตือน
+      emp("nt", null, "active", { probation_end_date: "2027-01-04" }), // ไม่มีประเภท → เตือน
+      emp("al", "full_time", "alumni", { probation_end_date: "2027-01-05" }), // ศิษย์เก่า → ไม่เตือน
+      emp("in", "full_time", "inactive", { probation_end_date: "2027-01-05" }), // ออกแล้ว → ไม่เตือน
+    ],
+  });
+  const m = mockSender();
+  const d = (s) => R.runDailyReminders({ admin, today: day(s), send: m.send });
+  const r = await d("2027-01-01");
+  assert.equal(r.created, 2);
+  assert.deepEqual(db.notifications.map((n) => n.link).sort(), ["/people/ft?probation=2027-01-05", "/people/nt?probation=2027-01-04"]);
+  assert.ok(db.notifications.every((n) => n.title.startsWith("ทดลองงานใกล้ครบ")));
+  // เลยกำหนดไปแล้ว: ไม่ได้อยู่ระหว่างทดลองงาน (full_time+active) → ไม่เตือนซ้ำ
+  assert.equal((await d("2027-01-08")).created, 0);
+  assert.equal((await d("2027-01-15")).created, 0);
+  assert.equal(db.notifications.length, 2);
+  // เทียบ: ถ้ายังเป็นสถานะทดลองงาน เลยกำหนดแล้วเตือนซ้ำ
+  db.employees[0].status = "probation";
+  const late = await d("2027-01-15");
+  assert.equal(late.created, 1);
+  assert.equal(db.notifications.at(-1).link, "/people/ft?probation=2027-01-05&round=1");
+});
+
+test("อ่านเจ้าของไม่ได้ → คืน error ไม่บันทึก ไม่ส่ง และมี log", async () => {
+  logged.length = 0;
+  const { db, admin } = fakeDb({ app_users: [OWNER], subscriptions: [{ id: "s1", service_name: "A", renewal_date: "2027-01-03" }] }, { app_users: "boom-owner" });
+  const m = mockSender();
+  const r = await R.runDailyReminders({ admin, today: day("2027-01-01"), send: m.send });
+  assert.match(r.error, /owners: boom-owner/);
+  assert.equal(db.notifications.length, 0);
+  assert.equal(m.sent.length, 0);
+  assert.ok(logged.some((l) => l.includes("boom-owner")));
+});
+
+test("อ่านค่าบริการไม่ได้ → ยังเตือนทดลองงาน แต่คืน error และมี log (ไม่ข้ามเงียบ)", async () => {
+  logged.length = 0;
+  const { db, admin } = fakeDb(
+    { app_users: [OWNER], employees: [emp("p9", "probation", "active", { probation_end_date: "2027-01-03" })] },
+    { subscriptions: "boom-subs" }
+  );
+  const r = await R.runDailyReminders({ admin, today: day("2027-01-01"), send: mockSender().send });
+  assert.equal(r.created, 1);
+  assert.match(r.error, /subscriptions: boom-subs/);
+  assert.equal(db.notifications[0].link, "/people/p9?probation=2027-01-03");
+  assert.ok(logged.some((l) => l.includes("boom-subs")));
+  // ไม่มีอะไรใหม่ แต่อ่านไม่ได้ ก็ยังคืน error
+  const again = await R.runDailyReminders({ admin, today: day("2027-01-01"), send: mockSender().send });
+  assert.equal(again.created, 0);
+  assert.match(again.error, /boom-subs/);
+});
+
+test("อีเมลสรุป: ชื่อเล่นและชื่อบริการถูก escape ไม่กลายเป็น HTML", async () => {
+  const { admin } = fakeDb({
+    app_users: [OWNER],
+    employees: [emp("x", "probation", "active", { nickname: '<img src=x onerror="a()">', probation_end_date: "2027-01-03" })],
+    subscriptions: [{ id: "s2", service_name: "A&B <script>", renewal_date: "2027-01-03" }],
+  });
+  const m = mockSender();
+  await R.runDailyReminders({ admin, today: day("2027-01-01"), send: m.send });
+  assert.equal(m.sent.length, 1);
+  const html = m.sent[0].html;
+  assert.ok(!html.includes("<img"), html);
+  assert.ok(!html.includes("<script>"), html);
+  assert.ok(html.includes("&lt;img src=x onerror=&quot;a()&quot;&gt;"));
+  assert.ok(html.includes("A&amp;B &lt;script&gt;"));
+  assert.equal(R.escapeHtml(`<a href='x'>&</a>`), "&lt;a href=&#39;x&#39;&gt;&amp;&lt;/a&gt;");
 });
 
 test("น้องฝึก: เตือนพี่เลี้ยง+เจ้าของ ไม่ซ้ำคนเดียวกัน และเลยกำหนดเตือนซ้ำเป็นรอบ", async () => {
