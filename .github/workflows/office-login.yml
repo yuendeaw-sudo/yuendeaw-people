@@ -1,0 +1,33 @@
+name: Office login eligibility
+on:
+  pull_request:
+    paths:
+      - 'lib/office-employee.ts'
+      - 'lib/office-policy.ts'
+      - 'lib/office-crypto.ts'
+      - 'app/auth/**'
+      - 'app/oauth/**'
+      - 'app/office/**'
+      - 'app/api/office/**'
+      - 'tests/office-login.mjs'
+      - 'tests/office-employee-active.mjs'
+      - '.github/workflows/office-login.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-fund
+      - run: node tests/office-login.mjs
+      - run: node tests/office-employee-active.mjs
+      - run: npx tsc --noEmit
+      - run: git diff --check
