@@ -1,7 +1,7 @@
 "use client";
 
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Icon } from "@/components/Icon";
@@ -9,6 +9,7 @@ import { Modal, ModalTitle } from "@/components/Modal";
 import { friendlyError } from "@/lib/friendly-error";
 import { announceSuccess } from "@/components/StatusToast";
 import { formatThaiDate } from "@/lib/utils";
+import { useOpenFormRequest } from "@/lib/open-form";
 
 export function WorkArrangementForm({
   employeeId,
@@ -23,6 +24,8 @@ export function WorkArrangementForm({
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  useOpenFormRequest("wfh", () => setOpen(true)); // C1
+  const uid = useId();
   const [mode, setMode] = useState<"wfh" | "onsite">("wfh");
   const [date, setDate] = useState("");
   const [note, setNote] = useState("");
@@ -114,12 +117,12 @@ export function WorkArrangementForm({
             </div>
             <div className="space-y-4">
               <div>
-                <label className="label">วันที่</label>
-                <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} required />
+                <label htmlFor={`${uid}-date`} className="label">วันที่</label>
+                <input id={`${uid}-date`} type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} required />
               </div>
               <div>
-                <label className="label">หมายเหตุ (ถ้ามี)</label>
-                <input className="input" placeholder={mode === "onsite" ? "เช่น ออกกองที่..." : "เช่น ทำงานที่บ้าน"} value={note} onChange={(e) => setNote(e.target.value)} />
+                <label htmlFor={`${uid}-note`} className="label">หมายเหตุ (ถ้ามี)</label>
+                <input id={`${uid}-note`} className="input" placeholder={mode === "onsite" ? "เช่น ออกกองที่..." : "เช่น ทำงานที่บ้าน"} value={note} onChange={(e) => setNote(e.target.value)} />
               </div>
               {error && <p role="alert" className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{error}</p>}
               <button type="submit" disabled={loading} className="btn-brand w-full">

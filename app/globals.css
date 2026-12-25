@@ -57,3 +57,10 @@ body {
   .work-confetti, .work-pop { animation: none; display: none; }
   .work-undo-bar { animation: none; }
 }
+
+/* C2: upload hint. Touch screens or under 640px say "แตะ" (tap); desktop keeps the drag-and-drop text. */
+.upload-hint-touch { display: none; }
+@media (max-width: 639.98px), (pointer: coarse) {
+  .upload-hint-touch { display: inline; }
+  .upload-hint-desktop { display: none; }
+}

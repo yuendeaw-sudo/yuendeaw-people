@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/Icon";
 import { formatThaiDate, formatTHB } from "@/lib/utils";
@@ -31,6 +31,7 @@ export function InternDailyLog({
 }) {
   const router = useRouter();
   const [content, setContent] = useState(todayLog);
+  const logId = useId(); // C5: ผูกหัว "บันทึกวันนี้" กับช่องเขียน
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -99,17 +100,18 @@ export function InternDailyLog({
       {/* เขียนบันทึกวันนี้ */}
       <div>
         <div className="flex items-center justify-between mb-2">
-          <label className="font-semibold text-sm">บันทึกวันนี้ · {formatThaiDate(todayDate)}</label>
+          <label htmlFor={logId} className="font-semibold text-sm">บันทึกวันนี้ · {formatThaiDate(todayDate)}</label>
           {todayLog && <span className="chip bg-mint-soft text-mint text-[11px]">✓ เขียนแล้ว</span>}
         </div>
         <textarea
+          id={logId}
           className="input min-h-28"
           placeholder="วันนี้ทำอะไรบ้าง เรียนรู้อะไร ติดปัญหาตรงไหน…"
           value={content}
           onChange={(e) => setContent(e.target.value)}
         />
         {err && <p className="text-sm text-rose mt-1">{err}</p>}
-        <button onClick={save} disabled={busy} className="btn-brand mt-2">
+        <button onClick={save} disabled={busy} className="btn-brand mt-2 min-h-[44px]">
           <Icon name={saved ? "Check" : "Save"} className="size-4" />
           {busy ? "กำลังบันทึก…" : saved ? "บันทึกแล้ว" : todayLog ? "อัปเดตบันทึก" : "บันทึกเข้างานวันนี้"}
         </button>
