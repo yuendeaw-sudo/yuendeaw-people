@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Icon } from "@/components/Icon";
 import { compressImage } from "@/lib/image";
-import type { LeaveLimits } from "@/lib/leave";
+import { countLeaveDays, type LeaveLimits } from "@/lib/leave";
 import { leaveBalanceLine } from "@/lib/leave-hint";
 import { Modal, ModalTitle } from "@/components/Modal";
 import { friendlyError, responseFailure } from "@/lib/friendly-error";
@@ -15,11 +15,6 @@ import { formatThaiDate } from "@/lib/utils";
 import { useOpenFormRequest } from "@/lib/open-form";
 
 type LeaveType = { id: string; name: string; key?: string; requires_evidence?: boolean };
-
-function daysBetween(a: string, b: string) {
-  const d = (new Date(b).getTime() - new Date(a).getTime()) / 86400000;
-  return isNaN(d) ? 1 : Math.max(1, Math.round(d) + 1);
-}
 
 export function LeaveRequestForm({
   leaveTypes,
@@ -58,6 +53,9 @@ export function LeaveRequestForm({
   const annualBlocked = selKey === "annual" && !!limits?.annual.locked;
   const balanceLine = leaveBalanceLine(selKey, limits);
   const quotaUnknown = limitsError && (selKey === "annual" || selKey === "personal");
+  // DATA-18: same count as the database (Mon–Fri, half day 0.5)
+  const endDate = halfDay ? start : (end || start);
+  const dayCount = start ? countLeaveDays(start, endDate, halfDay) : null;
 
   function pickFile(f: File | null) {
     setError(null);
@@ -72,8 +70,16 @@ export function LeaveRequestForm({
     e.preventDefault();
     setError(null);
 
-    // quota guard
-    const totalPre = halfDay ? 0.5 : daysBetween(start, end || start);
+    // quota guard (the database checks again and has the final say, 0031)
+    if (endDate < start) {
+      setError("วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา");
+      return;
+    }
+    const totalPre = countLeaveDays(start, endDate, halfDay);
+    if (totalPre === 0) {
+      setError(halfDay ? "วันที่เลือกเป็นวันเสาร์หรืออาทิตย์ ไม่ต้องยื่นลา" : "ช่วงที่เลือกเป็นวันเสาร์และอาทิตย์ทั้งหมด ไม่ต้องยื่นลา");
+      return;
+    }
     if (selKey === "annual") {
       if (limits?.annual.locked) {
         setError(`คุณยังไม่มีสิทธิ์ลาพักร้อน — ต้องอยู่กับเราครบ 1 ปีก่อน (อีก ${limits.annual.monthsToUnlock} เดือน)`);
@@ -107,8 +113,7 @@ export function LeaveRequestForm({
         evidencePath = (await res.json()).path;
       }
 
-      const total = halfDay ? 0.5 : daysBetween(start, end || start);
-      const endDate = end || start;
+      const total = totalPre;
       const { error } = await createClient().from("leave_requests").insert({
         employee_id: employeeId,
         leave_type_id: typeId,
@@ -168,7 +173,7 @@ export function LeaveRequestForm({
                 {quotaUnknown ? (
                   <div role="alert" data-testid="leave-limits-error" className="mt-1.5 rounded-xl bg-amber-soft text-[#7a5200] text-sm px-3 py-2 flex items-center gap-2">
                     <Icon name="AlertTriangle" className="size-4 shrink-0" />
-                    โหลดสิทธิ์วันลาไม่สำเร็จ ระบบยังตรวจวันคงเหลือให้ไม่ได้ ลองโหลดหน้าใหม่ หรือสอบถาม HR ก่อนยื่น
+                    โหลดสิทธิ์วันลาไม่สำเร็จ จึงแสดงวันคงเหลือไม่ได้ ยื่นได้ตามปกติ ระบบจะตรวจวันคงเหลือให้ตอนกดส่ง
                   </div>
                 ) : annualBlocked ? (
                   <div id={`${uid}-balance`} data-testid="leave-balance-line" className="mt-1.5 rounded-xl bg-rose-soft text-rose text-sm px-3 py-2 flex items-center gap-2">
@@ -194,6 +199,11 @@ export function LeaveRequestForm({
                 <input type="checkbox" className="size-5 shrink-0" checked={halfDay} onChange={(e) => setHalfDay(e.target.checked)} />
                 ลาครึ่งวัน (นับ 0.5 วัน)
               </label>
+              {dayCount !== null && (
+                <p data-testid="leave-day-count" aria-live="polite" className="-mt-2 text-sm text-muted">
+                  {dayCount > 0 ? `นับ ${dayCount} วันทำการ (ไม่นับเสาร์และอาทิตย์)` : "ช่วงที่เลือกไม่มีวันทำการ (เสาร์และอาทิตย์ไม่ต้องยื่นลา)"}
+                </p>
+              )}
               <div>
                 <label htmlFor={ids.reason} className="label">เหตุผล</label>
                 <textarea id={ids.reason} className="input" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />

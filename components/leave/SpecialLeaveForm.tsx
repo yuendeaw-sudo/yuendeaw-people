@@ -9,14 +9,10 @@ import { notifyEmployee } from "@/lib/notify";
 import { Modal, ModalTitle } from "@/components/Modal";
 import { friendlyError } from "@/lib/friendly-error";
 import { announceSuccess } from "@/components/StatusToast";
+import { countLeaveDays } from "@/lib/leave";
 
 type Emp = { id: string; name: string };
 type LType = { id: string; name: string; key?: string };
-
-function daysBetween(a: string, b: string) {
-  const d = (new Date(b).getTime() - new Date(a).getTime()) / 86400000;
-  return isNaN(d) ? 1 : Math.max(1, Math.round(d) + 1);
-}
 
 export function SpecialLeaveForm({ employees, leaveTypes }: { employees: Emp[]; leaveTypes: LType[] }) {
   const router = useRouter();
@@ -38,7 +34,8 @@ export function SpecialLeaveForm({ employees, leaveTypes }: { employees: Emp[]; 
     setF((s) => ({ ...s, [k]: v }));
   }
 
-  const autoDays = f.start ? daysBetween(f.start, f.end || f.start) : 0;
+  // DATA-18: working days (Mon–Fri) like the database; HR may still type another number
+  const autoDays = f.start ? countLeaveDays(f.start, f.end || f.start) : 0;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -131,7 +128,7 @@ export function SpecialLeaveForm({ employees, leaveTypes }: { employees: Emp[]; 
                 </div>
               </div>
               <div>
-                <label htmlFor={`${uid}-days`} className="label">จำนวนวัน {autoDays > 0 && !f.days && <span className="text-muted font-normal">(อัตโนมัติ {autoDays} วัน — แก้ได้)</span>}</label>
+                <label htmlFor={`${uid}-days`} className="label">จำนวนวัน {autoDays > 0 && !f.days && <span className="text-muted font-normal">(อัตโนมัติ {autoDays} วันทำการ ไม่นับเสาร์และอาทิตย์ — แก้ได้)</span>}</label>
                 <input id={`${uid}-days`} type="number" step="0.5" className="input" placeholder={String(autoDays || "")} value={f.days} onChange={(e) => set("days", e.target.value)} />
               </div>
               <div>

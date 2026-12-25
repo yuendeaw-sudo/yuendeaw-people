@@ -65,6 +65,9 @@ export function friendlyError(value: Failure, fallback: string): string {
     value && typeof value === "object" && typeof (value as Record<string, unknown>).message === "string"
       ? String((value as Record<string, unknown>).message).trim()
       : text;
+  // DATA-18: the leave quota guard (0031) sends "leave_quota: <Thai sentence>"
+  const quota = /^leave_quota:\s*([\s\S]+)$/.exec(message);
+  if (quota) return quota[1].trim();
   if (message && THAI.test(message) && !ENGLISH_WORD.test(message.replace(/\b(?:OT|WFH|HR|PDF|PNG|JPG|MB)\b/g, ""))) {
     return message;
   }
