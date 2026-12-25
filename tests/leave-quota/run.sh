@@ -11,7 +11,11 @@ for f in 0001_init 0002_rls 0003_seed 0024_security_owner_flag_leave_guard 0031_
   q < "supabase/migrations/$f.sql" 2>/dev/null
 done
 q < supabase/migrations/0031_leave_quota_guard.sql 2>/dev/null   # idempotent: second run is fine
-q -o /dev/null < tests/leave-quota/guard.sql; echo "select n, case when ok then 'PASS' else 'FAIL' end, label, coalesce(detail, '') from t.results order by n" | $PSQL -tA -F " | "
+# print every check even when one fails, so the CI log shows which one
+guard_rc=0
+q -o /dev/null < tests/leave-quota/guard.sql || guard_rc=$?
+echo "select n, case when ok then 'PASS' else 'FAIL' end, label, coalesce(detail, '') from t.results order by n" | $PSQL -tA -F " | "
+[ "$guard_rc" = 0 ] || exit "$guard_rc"
 
 # Two requests at the same time (two tabs): quota 3, each asks for 2 days.
 as6="select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000006',false), set_config('request.jwt.claim.role','authenticated',false); set role authenticated;"

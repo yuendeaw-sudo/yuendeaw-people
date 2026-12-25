@@ -89,7 +89,7 @@ select t.expect_error('end before start is refused', t.ins(1, 'sick', '2027-01-2
 select t.expect_error('half day over several days is refused', t.ins(1, 'sick', '2027-01-20', '2027-01-21', 0.5, true), 'ลาครึ่งวันเลือกได้วันเดียว');
 select t.expect_ok('personal Mon-Wed = 3 days fits', t.ins(1, 'personal', '2027-02-01', '2027-02-03', 3));
 select t.expect_error('editing a pending request past the quota is refused',
-  $$update public.leave_requests set end_date = '2027-02-05' where start_date = '2027-02-01'$$, 'คงเหลือไม่พอ เหลือ 0 วัน (ขอ 5 วัน)');
+  $$update public.leave_requests set end_date = '2027-02-05' where start_date = '2027-02-01'$$, 'คงเหลือไม่พอ เหลือ 3 วัน (ขอ 5 วัน)');
 select t.expect_ok('editing only the reason still works',
   $$update public.leave_requests set reason = 'fixture edited' where start_date = '2027-02-01'$$);
 select t.expect_ok('moving a pending request to other weekdays (same size) works',
