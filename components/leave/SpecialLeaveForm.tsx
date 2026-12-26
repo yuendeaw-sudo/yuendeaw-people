@@ -9,14 +9,10 @@ import { notifyEmployee } from "@/lib/notify";
 import { Modal, ModalTitle } from "@/components/Modal";
 import { friendlyError } from "@/lib/friendly-error";
 import { announceSuccess } from "@/components/StatusToast";
+import { countLeaveDays } from "@/lib/leave";
 
 type Emp = { id: string; name: string };
 type LType = { id: string; name: string; key?: string };
-
-function daysBetween(a: string, b: string) {
-  const d = (new Date(b).getTime() - new Date(a).getTime()) / 86400000;
-  return isNaN(d) ? 1 : Math.max(1, Math.round(d) + 1);
-}
 
 export function SpecialLeaveForm({ employees, leaveTypes }: { employees: Emp[]; leaveTypes: LType[] }) {
   const router = useRouter();
@@ -36,9 +32,20 @@ export function SpecialLeaveForm({ employees, leaveTypes }: { employees: Emp[]; 
 
   function set<K extends keyof typeof f>(k: K, v: string) {
     setF((s) => ({ ...s, [k]: v }));
+    setError(null); // RAINBOW S1: an old error must not stay after a field is changed
   }
 
-  const autoDays = f.start ? daysBetween(f.start, f.end || f.start) : 0;
+  // DATA-18: working days (Mon–Fri) like the database; HR may still type another number
+  const endBeforeStart = !!f.start && !!f.end && f.end < f.start;
+  const autoDays = f.start && !endBeforeStart ? countLeaveDays(f.start, f.end || f.start) : 0;
+  // SNOW seq 609 / RAINBOW L2: 0 or negative days would not use leave (or would give it back)
+  const total = f.days ? Number(f.days) : autoDays;
+  // RAINBOW S1: a typed 0 or negative number is always flagged, whatever the dates say
+  const daysProblem = f.days && !(Number(f.days) > 0)
+    ? "จำนวนวันต้องมากกว่า 0"
+    : !f.days && f.start && !endBeforeStart && autoDays <= 0
+      ? "ช่วงที่เลือกเป็นเสาร์อาทิตย์ทั้งหมด (0 วันทำการ) ถ้าต้องบันทึกจริงให้กรอกจำนวนวัน"
+      : null;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -46,10 +53,17 @@ export function SpecialLeaveForm({ employees, leaveTypes }: { employees: Emp[]; 
       setError("เลือกพนักงานและวันที่เริ่ม");
       return;
     }
+    if (endBeforeStart) {
+      setError("วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา");
+      return;
+    }
+    if (!(total > 0)) {
+      setError(daysProblem ?? "จำนวนวันต้องมากกว่า 0"); // RAINBOW S3: same sentence as the amber box
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      const total = f.days ? Number(f.days) : autoDays;
       const { data: au } = await createClient().auth.getUser();
       const { error } = await createClient().from("leave_requests").insert({
         employee_id: f.employee_id,
@@ -86,6 +100,9 @@ export function SpecialLeaveForm({ employees, leaveTypes }: { employees: Emp[]; 
     }
   }
 
+  // RAINBOW N1: closing the form clears the red box, so it is not still there when the form opens again
+  const close = () => { setOpen(false); setError(null); };
+
   const trigger = (
     <button onClick={() => setOpen(true)} className="btn-outline">
       <Icon name="FilePlus2" className="size-4" /> บันทึกลาเคสพิเศษ
@@ -96,11 +113,11 @@ export function SpecialLeaveForm({ employees, leaveTypes }: { employees: Emp[]; 
     <>
       {trigger}
       {open && (
-        <Modal onClose={() => setOpen(false)}>
+        <Modal onClose={close}>
           <form onSubmit={submit} className="relative card p-6 w-full max-w-md my-8">
             <div className="flex items-center justify-between mb-2">
               <ModalTitle>บันทึกลาเคสพิเศษ</ModalTitle>
-              <button type="button" onClick={() => setOpen(false)} aria-label="ปิด" className="text-muted hover:text-ink">
+              <button type="button" onClick={close} aria-label="ปิด" className="text-muted hover:text-ink">
                 <Icon name="X" className="size-5" />
               </button>
             </div>
@@ -127,12 +144,24 @@ export function SpecialLeaveForm({ employees, leaveTypes }: { employees: Emp[]; 
                 </div>
                 <div>
                   <label htmlFor={`${uid}-end`} className="label">ถึงวันที่</label>
-                  <input id={`${uid}-end`} type="date" className="input" value={f.end} onChange={(e) => set("end", e.target.value)} />
+                  <input id={`${uid}-end`} type="date" className={`input${endBeforeStart ? " border-rose ring-1 ring-rose focus:border-rose focus:ring-rose/30" : ""}`} min={f.start || undefined} value={f.end} onChange={(e) => set("end", e.target.value)} aria-invalid={endBeforeStart ? true : undefined} aria-describedby={endBeforeStart ? `${uid}-range` : undefined} />
                 </div>
               </div>
+              {/* RAINBOW N4: the live region is always in the page; only its content appears (same as the staff form) */}
+              <div aria-live="polite" className="-mt-2 empty:hidden">
+                {endBeforeStart && <p id={`${uid}-range`} data-testid="special-leave-range" className="text-sm text-rose">วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา</p>}
+              </div>
               <div>
-                <label htmlFor={`${uid}-days`} className="label">จำนวนวัน {autoDays > 0 && !f.days && <span className="text-muted font-normal">(อัตโนมัติ {autoDays} วัน — แก้ได้)</span>}</label>
-                <input id={`${uid}-days`} type="number" step="0.5" className="input" placeholder={String(autoDays || "")} value={f.days} onChange={(e) => set("days", e.target.value)} />
+                <label htmlFor={`${uid}-days`} className="label">จำนวนวัน {autoDays > 0 && !f.days && <span className="text-muted font-normal">(อัตโนมัติ {autoDays} วันทำการ ไม่นับเสาร์และอาทิตย์ — แก้ได้)</span>}</label>
+                <input id={`${uid}-days`} type="number" step="0.5" min="0.5" className="input" placeholder={String(autoDays || "")} value={f.days} onChange={(e) => set("days", e.target.value)} aria-invalid={daysProblem ? true : undefined} />
+                <div aria-live="polite" className="empty:hidden">
+                  {daysProblem && (
+                    <div data-testid="special-leave-days" className="mt-2 rounded-xl bg-amber-soft text-[#7a5200] text-sm px-3 py-2 flex items-center gap-2">
+                      <Icon name="AlertTriangle" className="size-4 shrink-0" />
+                      {daysProblem}
+                    </div>
+                  )}
+                </div>
               </div>
               <div>
                 <label htmlFor={`${uid}-reason`} className="label">เหตุผล</label>

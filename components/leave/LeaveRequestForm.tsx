@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Icon } from "@/components/Icon";
 import { compressImage } from "@/lib/image";
-import type { LeaveLimits } from "@/lib/leave";
+import { bangkokToday, countLeaveDays, leaveQuotaMessage, type LeaveLimits } from "@/lib/leave";
 import { leaveBalanceLine } from "@/lib/leave-hint";
 import { Modal, ModalTitle } from "@/components/Modal";
 import { friendlyError, responseFailure } from "@/lib/friendly-error";
@@ -15,11 +15,6 @@ import { formatThaiDate } from "@/lib/utils";
 import { useOpenFormRequest } from "@/lib/open-form";
 
 type LeaveType = { id: string; name: string; key?: string; requires_evidence?: boolean };
-
-function daysBetween(a: string, b: string) {
-  const d = (new Date(b).getTime() - new Date(a).getTime()) / 86400000;
-  return isNaN(d) ? 1 : Math.max(1, Math.round(d) + 1);
-}
 
 export function LeaveRequestForm({
   leaveTypes,
@@ -58,6 +53,20 @@ export function LeaveRequestForm({
   const annualBlocked = selKey === "annual" && !!limits?.annual.locked;
   const balanceLine = leaveBalanceLine(selKey, limits);
   const quotaUnknown = limitsError && (selKey === "annual" || selKey === "personal");
+  // DATA-18: same count as the database (Mon–Fri, half day 0.5)
+  const endDate = halfDay ? start : (end || start);
+  const endBeforeStart = !!start && endDate < start;
+  const dayCount = start && !endBeforeStart ? countLeaveDays(start, endDate, halfDay) : null;
+  // SNOW (low): the balance above is this year's; the database checks the year the leave starts in
+  const thisYear = bangkokToday().slice(0, 4);
+  const quotaYear = start && start.slice(0, 4) !== thisYear ? Number(start.slice(0, 4)) : null;
+  const hasQuota = selKey === "annual" || selKey === "personal";
+  // RAINBOW S3: the red box on submit and the amber box say the same sentence
+  const NO_WORKING_DAY = "ช่วงที่เลือกไม่มีวันทำการ (เสาร์และอาทิตย์ไม่ต้องยื่นลา)";
+  // RAINBOW S1: an old error must not stay after a field is changed
+  function edit<T>(setter: (v: T) => void) {
+    return (v: T) => { setError(null); setter(v); };
+  }
 
   function pickFile(f: File | null) {
     setError(null);
@@ -72,21 +81,28 @@ export function LeaveRequestForm({
     e.preventDefault();
     setError(null);
 
-    // quota guard
-    const totalPre = halfDay ? 0.5 : daysBetween(start, end || start);
-    if (selKey === "annual") {
-      if (limits?.annual.locked) {
-        setError(`คุณยังไม่มีสิทธิ์ลาพักร้อน — ต้องอยู่กับเราครบ 1 ปีก่อน (อีก ${limits.annual.monthsToUnlock} เดือน)`);
-        return;
-      }
-      if (limits && totalPre > limits.annual.left) {
-        setError(`วันลาพักร้อนคงเหลือไม่พอ — เหลือ ${limits.annual.left} วัน`);
-        return;
-      }
-    }
-    if (selKey === "personal" && limits && totalPre > limits.personal.left) {
-      setError(`วันลากิจคงเหลือไม่พอ — เหลือ ${limits.personal.left} วัน (ขอ ${totalPre} วัน)`);
+    // quota guard (the database checks again and has the final say, 0031)
+    if (endBeforeStart) {
+      setError("วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา");
       return;
+    }
+    const totalPre = countLeaveDays(start, endDate, halfDay);
+    if (totalPre === 0) {
+      setError(NO_WORKING_DAY);
+      return;
+    }
+    // L3: same sentences as the database (0031), so the message does not change with who refused
+    if (selKey === "annual" && limits?.annual.locked) {
+      setError(`ยังไม่มีสิทธิ์ลาพักร้อน ต้องทำงานครบ 1 ปีก่อน (อีก ${limits.annual.monthsToUnlock} เดือน)`);
+      return;
+    }
+    // the loaded balance is this year's: a request in another year is checked by the database only
+    if (limits && !quotaYear && (selKey === "annual" || selKey === "personal")) {
+      const left = selKey === "annual" ? limits.annual.left : limits.personal.left;
+      if (totalPre > left) {
+        setError(leaveQuotaMessage(selKey, left, totalPre));
+        return;
+      }
     }
 
     setLoading(true);
@@ -107,8 +123,7 @@ export function LeaveRequestForm({
         evidencePath = (await res.json()).path;
       }
 
-      const total = halfDay ? 0.5 : daysBetween(start, end || start);
-      const endDate = end || start;
+      const total = totalPre;
       const { error } = await createClient().from("leave_requests").insert({
         employee_id: employeeId,
         leave_type_id: typeId,
@@ -137,6 +152,9 @@ export function LeaveRequestForm({
     }
   }
 
+  // RAINBOW N1: closing the form clears the red box, so it is not still there when the form opens again
+  const close = () => { setOpen(false); setError(null); };
+
   const trigger = (
     <button onClick={() => setOpen(true)} className={hideTriggerOnMobile ? "btn-brand hidden sm:inline-flex" : "btn-brand"}>
       <Icon name="CalendarPlus" className="size-4" /> ขอลา
@@ -147,11 +165,11 @@ export function LeaveRequestForm({
     <>
       {trigger}
       {open && (
-        <Modal onClose={() => setOpen(false)}>
+        <Modal onClose={close}>
           <form onSubmit={submit} className="relative card p-6 w-full max-w-md my-8">
             <div className="flex items-center justify-between mb-5">
               <ModalTitle>ขอลางาน</ModalTitle>
-              <button type="button" onClick={() => setOpen(false)} aria-label="ปิด" className="text-muted hover:text-ink">
+              <button type="button" onClick={close} aria-label="ปิด" className="text-muted hover:text-ink">
                 <Icon name="X" className="size-5" />
               </button>
             </div>
@@ -159,7 +177,7 @@ export function LeaveRequestForm({
             <div className="space-y-4">
               <div>
                 <label htmlFor={ids.type} className="label">ประเภทการลา</label>
-                <select id={ids.type} aria-describedby={balanceLine ? `${uid}-balance` : undefined} className="input" value={typeId} onChange={(e) => setTypeId(e.target.value)}>
+                <select id={ids.type} aria-describedby={balanceLine ? `${uid}-balance` : undefined} className="input" value={typeId} onChange={(e) => edit(setTypeId)(e.target.value)}>
                   {leaveTypes.map((t) => (
                     <option key={t.id} value={t.id}>{t.name}</option>
                   ))}
@@ -168,7 +186,7 @@ export function LeaveRequestForm({
                 {quotaUnknown ? (
                   <div role="alert" data-testid="leave-limits-error" className="mt-1.5 rounded-xl bg-amber-soft text-[#7a5200] text-sm px-3 py-2 flex items-center gap-2">
                     <Icon name="AlertTriangle" className="size-4 shrink-0" />
-                    โหลดสิทธิ์วันลาไม่สำเร็จ ระบบยังตรวจวันคงเหลือให้ไม่ได้ ลองโหลดหน้าใหม่ หรือสอบถาม HR ก่อนยื่น
+                    โหลดสิทธิ์วันลาไม่สำเร็จ จึงแสดงวันคงเหลือไม่ได้ ยื่นได้ตามปกติ ระบบจะตรวจวันคงเหลือให้ตอนกดส่ง
                   </div>
                 ) : annualBlocked ? (
                   <div id={`${uid}-balance`} data-testid="leave-balance-line" className="mt-1.5 rounded-xl bg-rose-soft text-rose text-sm px-3 py-2 flex items-center gap-2">
@@ -178,25 +196,47 @@ export function LeaveRequestForm({
                 ) : balanceLine ? (
                   <p id={`${uid}-balance`} data-testid="leave-balance-line" className="mt-1.5 text-sm text-ink">{balanceLine}</p>
                 ) : null}
+                {hasQuota && quotaYear && !quotaUnknown && (
+                  <p data-testid="leave-quota-year" className="mt-1 text-xs text-muted">
+                    วันคงเหลือด้านบนเป็นของปี {Number(thisYear) + 543} · ใบนี้เริ่มปี {quotaYear + 543} ระบบจะตรวจโควตาปี {quotaYear + 543} ตอนกดส่ง
+                  </p>
+                )}
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label htmlFor={ids.start} className="label">วันที่เริ่ม</label>
-                  <input id={ids.start} type="date" className="input" value={start} onChange={(e) => setStart(e.target.value)} required />
+                  <input id={ids.start} type="date" className="input" value={start} onChange={(e) => edit(setStart)(e.target.value)} required />
                 </div>
                 <div>
                   <label htmlFor={ids.end} className="label">ถึงวันที่</label>
-                  <input id={ids.end} type="date" className="input" value={end} onChange={(e) => setEnd(e.target.value)} disabled={halfDay} />
+                  <input id={ids.end} type="date" className={`input${endBeforeStart ? " border-rose ring-1 ring-rose focus:border-rose focus:ring-rose/30" : ""}`} min={start || undefined} value={end} onChange={(e) => edit(setEnd)(e.target.value)} disabled={halfDay} aria-invalid={endBeforeStart ? true : undefined} aria-describedby={endBeforeStart ? `${uid}-range` : undefined} />
                 </div>
+              </div>
+              {/* L1 / RAINBOW S2: end before start shows right under the date row */}
+              <div aria-live="polite" className="-mt-2 empty:hidden">
+                {endBeforeStart && (
+                  <p id={`${uid}-range`} data-testid="leave-day-count" data-state="end-before-start" className="text-sm text-rose">วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา</p>
+                )}
               </div>
               {/* C3: พื้นที่แตะทั้งแถว ≥44px */}
               <label className="flex items-center gap-3 text-sm min-h-[44px] py-2 cursor-pointer">
-                <input type="checkbox" className="size-5 shrink-0" checked={halfDay} onChange={(e) => setHalfDay(e.target.checked)} />
+                <input type="checkbox" className="size-5 shrink-0" checked={halfDay} onChange={(e) => edit(setHalfDay)(e.target.checked)} />
                 ลาครึ่งวัน (นับ 0.5 วัน)
               </label>
+              {/* L5 no working day = amber warning · otherwise the plain count */}
+              <div aria-live="polite" className="-mt-2 empty:hidden">
+                {endBeforeStart ? null : dayCount === 0 ? (
+                  <div data-testid="leave-day-count" data-state="no-working-day" className="rounded-xl bg-amber-soft text-[#7a5200] text-sm px-3 py-2 flex items-center gap-2">
+                    <Icon name="AlertTriangle" className="size-4 shrink-0" />
+                    {NO_WORKING_DAY}
+                  </div>
+                ) : dayCount !== null ? (
+                  <p data-testid="leave-day-count" className="text-sm text-muted">นับ {dayCount} วันทำการ (ไม่นับเสาร์และอาทิตย์)</p>
+                ) : null}
+              </div>
               <div>
                 <label htmlFor={ids.reason} className="label">เหตุผล</label>
-                <textarea id={ids.reason} className="input" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
+                <textarea id={ids.reason} className="input" rows={2} value={reason} onChange={(e) => edit(setReason)(e.target.value)} />
               </div>
 
               {/* evidence upload — shown for sick / emergency */}
@@ -207,7 +247,7 @@ export function LeaveRequestForm({
                     <div className="flex items-center gap-2 rounded-xl border border-sand bg-sand/40 px-3 py-2.5">
                       <Icon name="FileCheck" className="size-5 text-mint shrink-0" />
                       <span className="text-sm truncate flex-1">{file.name}</span>
-                      <button type="button" onClick={() => setFile(null)} className="text-muted hover:text-rose">
+                      <button type="button" onClick={() => edit(setFile)(null)} className="text-muted hover:text-rose">
                         <Icon name="X" className="size-4" />
                       </button>
                     </div>
@@ -239,7 +279,13 @@ export function LeaveRequestForm({
                 </div>
               )}
 
-              {error && <p role="alert" className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{error}</p>}
+              {error && (
+                <div role="alert" className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">
+                  <p>{error}</p>
+                  {/* L4: a way forward, for the form's check and the database's alike */}
+                  {/คงเหลือไม่พอ/.test(error) && <p data-testid="leave-quota-next" className="mt-0.5 text-ink">ลดจำนวนวัน หรือเลือกลาประเภทอื่น</p>}
+                </div>
+              )}
               <button type="submit" disabled={loading || annualBlocked} className="btn-brand w-full">
                 {loading ? "กำลังส่ง…" : annualBlocked ? "ยังลาพักร้อนไม่ได้" : "ส่งคำขอ"}
               </button>

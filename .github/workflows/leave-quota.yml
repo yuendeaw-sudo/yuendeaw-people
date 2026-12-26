@@ -1,0 +1,55 @@
+name: Leave quota guard (DATA-18)
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/0031_leave_quota_guard.sql'
+      - 'supabase/migrations/0024_security_owner_flag_leave_guard.sql'
+      - 'lib/leave.ts'
+      - 'lib/friendly-error.ts'
+      - 'components/leave/**'
+      - 'tests/leave-quota/**'
+      - 'tests/leave-quota.test.cjs'
+      - '.github/workflows/leave-quota.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic-postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: disposable-fixture-only
+          POSTGRES_DB: leave_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d leave_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Apply real migrations and check the guard in a throwaway PostgreSQL
+        env:
+          PGPASSWORD: disposable-fixture-only
+          PSQL: psql -h 127.0.0.1 -U postgres -d leave_test
+        run: bash tests/leave-quota/run.sh
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-fund
+      - run: node --test tests/leave-quota.test.cjs tests/leave-balance.test.cjs tests/ux-set-b.test.cjs tests/ux-set-c.test.cjs
+      - run: npx tsc --noEmit
+      - run: git diff --check

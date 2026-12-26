@@ -20,6 +20,34 @@ export function tenureMonths(start?: string | null, today: string = bangkokToday
   return Math.max(0, m);
 }
 
+/**
+ * Leave days the way the database counts them (0031 leave_working_days, DATA-18):
+ * Monday–Friday only, both ends included, half day = 0.5. Saturday and Sunday are
+ * not counted (Fri → Mon = 2). Company holidays are not subtracted (owner decision).
+ * Returns 0 for a weekend-only range or a bad range.
+ */
+export function countLeaveDays(start: string, end?: string | null, halfDay = false): number {
+  const parse = (v?: string | null) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v ?? "");
+    return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : NaN;
+  };
+  const a = parse(start);
+  const b = halfDay ? a : parse(end || start);
+  if (isNaN(a) || isNaN(b) || b < a) return 0;
+  let days = 0;
+  for (let t = a; t <= b; t += 86400000) {
+    const dow = new Date(t).getUTCDay();
+    if (dow !== 0 && dow !== 6) days += 1;
+  }
+  return halfDay ? (days ? 0.5 : 0) : days;
+}
+
+/** The database's sentence for "not enough days" (0031), used by the form's own check too (RAINBOW L3). */
+export function leaveQuotaMessage(key: "annual" | "personal", left: number, asked: number): string {
+  const name = key === "annual" ? "ลาพักร้อน" : "ลากิจ";
+  return `วัน${name}คงเหลือไม่พอ เหลือ ${Math.max(0, left)} วัน (ขอ ${asked} วัน)`;
+}
+
 export function annualEntitlement(tiers: { years: number; days: number }[], years: number) {
   let days = 0;
   for (const t of (tiers ?? []).slice().sort((a, b) => a.years - b.years)) {
