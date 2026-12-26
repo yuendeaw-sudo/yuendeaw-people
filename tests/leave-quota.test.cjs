@@ -85,12 +85,12 @@ test("the form says it like the database (L3) and both use one sentence",()=>{
   const form=read("components/leave/LeaveRequestForm.tsx");
   assert.doesNotMatch(form,/— เหลือ|— ต้องอยู่กับเรา/);
   assert.match(form,/ยังไม่มีสิทธิ์ลาพักร้อน ต้องทำงานครบ 1 ปีก่อน \(อีก/);
-  assert.match(form,/leaveQuotaMessage\(selKey, left, totalPre\)/);
+  assert.match(form,/leaveQuotaMessage\(selKey, left, workingDays\)/);
 });
 test("leave form: end before start in red (L1), next step on quota errors (L4), 0 days amber (L5), other year note",()=>{
   const form=read("components/leave/LeaveRequestForm.tsx");
   assert.match(form,/min=\{start \|\| undefined\}/);
-  assert.match(form,/id=\{`\$\{uid\}-range`\} data-testid="leave-day-count" data-state="end-before-start" className="text-sm text-rose">วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา/);
+  assert.match(form,/id=\{`\$\{uid\}-range`\} data-testid="leave-day-count" data-state="end-before-start" className="mt-2 text-sm text-rose">วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา/);
   assert.match(form,/\/คงเหลือไม่พอ\/\.test\(error\)[^\n]*ลดจำนวนวัน หรือเลือกลาประเภทอื่น/);
   assert.match(form,/data-state="no-working-day" className="rounded-xl bg-amber-soft/);
   assert.match(form,/data-testid="leave-quota-year"/);
@@ -134,7 +134,7 @@ test("S2: the end date is marked invalid with a red border, its message right un
 test("S3: a weekend-only range says the same sentence in the red box and the amber box",()=>{
   const lf=read("components/leave/LeaveRequestForm.tsx");
   assert.match(lf,/const NO_WORKING_DAY = "ช่วงที่เลือกไม่มีวันทำการ \(เสาร์และอาทิตย์ไม่ต้องยื่นลา\)";/);
-  assert.match(lf,/if \(totalPre === 0\) \{\s+setError\(NO_WORKING_DAY\);/);
+  assert.match(lf,/if \(workingDays === 0\) \{\s+setError\(NO_WORKING_DAY\);/);
   assert.match(lf,/data-state="no-working-day"[\s\S]{0,250}\{NO_WORKING_DAY\}/);
   assert.doesNotMatch(lf,/ทั้งหมด ไม่ต้องยื่นลา"/);
   const sp=read("components/leave/SpecialLeaveForm.tsx");
@@ -161,9 +161,10 @@ test("N4: special leave live messages sit in a wrapper that is always on the pag
   assert.doesNotMatch(sp,/data-testid="special-leave-range"[^>]*aria-live/);
   assert.doesNotMatch(sp,/data-testid="special-leave-days"[^>]*aria-live/);
   // each sits inside an always-rendered aria-live wrapper
-  assert.match(sp,/<div aria-live="polite" className="-mt-2 empty:hidden">\s+\{endBeforeStart && <p id=\{`\$\{uid\}-range`\} data-testid="special-leave-range"/);
-  assert.match(sp,/<div aria-live="polite" className="empty:hidden">\s+\{daysProblem && \(\s+<div data-testid="special-leave-days"/);
+  // PPL-59 #52 L1: the wrappers carry no class at all (empty:hidden would make them display:none while empty)
+  assert.match(sp,/<div aria-live="polite" data-testid="special-live-range">\s+\{endBeforeStart && <p id=\{`\$\{uid\}-range`\} data-testid="special-leave-range"/);
+  assert.match(sp,/<div aria-live="polite" data-testid="special-live-days">\s+\{daysProblem && \(\s+<div data-testid="special-leave-days"/);
   // the staff form keeps the same pattern
   const lf=read("components/leave/LeaveRequestForm.tsx");
-  assert.equal((lf.match(/<div aria-live="polite" className="-mt-2 empty:hidden">/g)||[]).length,2);
+  assert.equal((lf.match(/<div aria-live="polite" data-testid="leave-live-(range|count)">/g)||[]).length,2);
 });

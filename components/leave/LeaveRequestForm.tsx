@@ -86,8 +86,10 @@ export function LeaveRequestForm({
       setError("วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา");
       return;
     }
-    const totalPre = countLeaveDays(start, endDate, halfDay);
-    if (totalPre === 0) {
+    // PPL-59 (SNOW 710 L2): the 0-day check uses the counted working days (Mon–Fri, half day 0.5), the same
+    // number as the count shown above and the total_days sent, never the calendar span of the dates
+    const workingDays = countLeaveDays(start, endDate, halfDay);
+    if (workingDays === 0) {
       setError(NO_WORKING_DAY);
       return;
     }
@@ -99,8 +101,8 @@ export function LeaveRequestForm({
     // the loaded balance is this year's: a request in another year is checked by the database only
     if (limits && !quotaYear && (selKey === "annual" || selKey === "personal")) {
       const left = selKey === "annual" ? limits.annual.left : limits.personal.left;
-      if (totalPre > left) {
-        setError(leaveQuotaMessage(selKey, left, totalPre));
+      if (workingDays > left) {
+        setError(leaveQuotaMessage(selKey, left, workingDays));
         return;
       }
     }
@@ -123,7 +125,7 @@ export function LeaveRequestForm({
         evidencePath = (await res.json()).path;
       }
 
-      const total = totalPre;
+      const total = workingDays;
       const { error } = await createClient().from("leave_requests").insert({
         employee_id: employeeId,
         leave_type_id: typeId,
@@ -202,37 +204,43 @@ export function LeaveRequestForm({
                   </p>
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor={ids.start} className="label">วันที่เริ่ม</label>
-                  <input id={ids.start} type="date" className="input" value={start} onChange={(e) => edit(setStart)(e.target.value)} required />
-                </div>
-                <div>
-                  <label htmlFor={ids.end} className="label">ถึงวันที่</label>
-                  <input id={ids.end} type="date" className={`input${endBeforeStart ? " border-rose ring-1 ring-rose focus:border-rose focus:ring-rose/30" : ""}`} min={start || undefined} value={end} onChange={(e) => edit(setEnd)(e.target.value)} disabled={halfDay} aria-invalid={endBeforeStart ? true : undefined} aria-describedby={endBeforeStart ? `${uid}-range` : undefined} />
-                </div>
-              </div>
-              {/* L1 / RAINBOW S2: end before start shows right under the date row */}
-              <div aria-live="polite" className="-mt-2 empty:hidden">
-                {endBeforeStart && (
-                  <p id={`${uid}-range`} data-testid="leave-day-count" data-state="end-before-start" className="text-sm text-rose">วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา</p>
-                )}
-              </div>
-              {/* C3: พื้นที่แตะทั้งแถว ≥44px */}
-              <label className="flex items-center gap-3 text-sm min-h-[44px] py-2 cursor-pointer">
-                <input type="checkbox" className="size-5 shrink-0" checked={halfDay} onChange={(e) => edit(setHalfDay)(e.target.checked)} />
-                ลาครึ่งวัน (นับ 0.5 วัน)
-              </label>
-              {/* L5 no working day = amber warning · otherwise the plain count */}
-              <div aria-live="polite" className="-mt-2 empty:hidden">
-                {endBeforeStart ? null : dayCount === 0 ? (
-                  <div data-testid="leave-day-count" data-state="no-working-day" className="rounded-xl bg-amber-soft text-[#7a5200] text-sm px-3 py-2 flex items-center gap-2">
-                    <Icon name="AlertTriangle" className="size-4 shrink-0" />
-                    {NO_WORKING_DAY}
+              {/* PPL-59 #52 L1: the live region stays in the page (no empty:hidden, which is display:none and is not
+                  read when its message appears); it sits inside this group so an empty one adds no gap */}
+              <div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor={ids.start} className="label">วันที่เริ่ม</label>
+                    <input id={ids.start} type="date" className="input" value={start} onChange={(e) => edit(setStart)(e.target.value)} required />
                   </div>
-                ) : dayCount !== null ? (
-                  <p data-testid="leave-day-count" className="text-sm text-muted">นับ {dayCount} วันทำการ (ไม่นับเสาร์และอาทิตย์)</p>
-                ) : null}
+                  <div>
+                    <label htmlFor={ids.end} className="label">ถึงวันที่</label>
+                    <input id={ids.end} type="date" className={`input${endBeforeStart ? " border-rose ring-1 ring-rose focus:border-rose focus:ring-rose/30" : ""}`} min={start || undefined} value={end} onChange={(e) => edit(setEnd)(e.target.value)} disabled={halfDay} aria-invalid={endBeforeStart ? true : undefined} aria-describedby={endBeforeStart ? `${uid}-range` : undefined} />
+                  </div>
+                </div>
+                {/* L1 / RAINBOW S2: end before start shows right under the date row */}
+                <div aria-live="polite" data-testid="leave-live-range">
+                  {endBeforeStart && (
+                    <p id={`${uid}-range`} data-testid="leave-day-count" data-state="end-before-start" className="mt-2 text-sm text-rose">วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา</p>
+                  )}
+                </div>
+              </div>
+              <div>
+                {/* C3: พื้นที่แตะทั้งแถว ≥44px */}
+                <label className="flex items-center gap-3 text-sm min-h-[44px] py-2 cursor-pointer">
+                  <input type="checkbox" className="size-5 shrink-0" checked={halfDay} onChange={(e) => edit(setHalfDay)(e.target.checked)} />
+                  ลาครึ่งวัน (นับ 0.5 วัน)
+                </label>
+                {/* L5 no working day = amber warning · otherwise the plain count */}
+                <div aria-live="polite" data-testid="leave-live-count">
+                  {endBeforeStart ? null : dayCount === 0 ? (
+                    <div data-testid="leave-day-count" data-state="no-working-day" className="rounded-xl bg-amber-soft text-[#7a5200] text-sm px-3 py-2 flex items-center gap-2">
+                      <Icon name="AlertTriangle" className="size-4 shrink-0" />
+                      {NO_WORKING_DAY}
+                    </div>
+                  ) : dayCount !== null ? (
+                    <p data-testid="leave-day-count" className="text-sm text-muted">นับ {dayCount} วันทำการ (ไม่นับเสาร์และอาทิตย์)</p>
+                  ) : null}
+                </div>
               </div>
               <div>
                 <label htmlFor={ids.reason} className="label">เหตุผล</label>

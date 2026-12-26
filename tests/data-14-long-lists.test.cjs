@@ -548,13 +548,13 @@ test("U1: บันทึกแล้วรีเฟรชกลับมาไ�
 
 test("U2/U3: ช่องที่ล็อกพื้นสีทราย + 'รอโหลดบันทึกของวันนี้…' · ปุ่มที่ปิดเขียน 'ยังบันทึกไม่ได้' · ช่องปกติไม่เปลี่ยน", () => {
   const locked = mountDailyLog().render({ todayWarning: internLogs.TODAY_LOG_WARNING, todayLog: "" });
-  assert.match(locked.area().className, /(^| )bg-sand\/40( |$)/);
+  assert.match(locked.area().className, /(^| )bg-sand( |$)/); // PPL-59 L1: full sand, see tests/ppl-59-polish.test.cjs
   assert.match(locked.area().className, /cursor-not-allowed/);
   assert.equal(locked.area().placeholder, "รอโหลดบันทึกของวันนี้…");
   assert.equal(locked.save().children.at(-1), "ยังบันทึกไม่ได้");
   assert.doesNotMatch(String(locked.save().children.at(-1)), /บันทึกเข้างาน/);
   const open = mountDailyLog().render({ todayWarning: null, todayLog: "" });
-  assert.equal(open.area().className, "input min-h-28");
+  assert.equal(open.area().className, "input min-h-28 placeholder:text-muted");
   assert.match(open.area().placeholder, /วันนี้ทำอะไรบ้าง/);
   assert.equal(open.save().children.at(-1), "บันทึกเข้างานวันนี้");
 });

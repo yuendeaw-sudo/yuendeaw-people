@@ -137,24 +137,28 @@ export function SpecialLeaveForm({ employees, leaveTypes }: { employees: Emp[]; 
                   {leaveTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                 </select>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor={`${uid}-start`} className="label">วันที่เริ่ม</label>
-                  <input id={`${uid}-start`} type="date" className="input" value={f.start} onChange={(e) => set("start", e.target.value)} required />
+              {/* PPL-59 #52 L1: the live regions stay in the page (no empty:hidden = display:none); this group keeps an
+                  empty one from adding a gap */}
+              <div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor={`${uid}-start`} className="label">วันที่เริ่ม</label>
+                    <input id={`${uid}-start`} type="date" className="input" value={f.start} onChange={(e) => set("start", e.target.value)} required />
+                  </div>
+                  <div>
+                    <label htmlFor={`${uid}-end`} className="label">ถึงวันที่</label>
+                    <input id={`${uid}-end`} type="date" className={`input${endBeforeStart ? " border-rose ring-1 ring-rose focus:border-rose focus:ring-rose/30" : ""}`} min={f.start || undefined} value={f.end} onChange={(e) => set("end", e.target.value)} aria-invalid={endBeforeStart ? true : undefined} aria-describedby={endBeforeStart ? `${uid}-range` : undefined} />
+                  </div>
                 </div>
-                <div>
-                  <label htmlFor={`${uid}-end`} className="label">ถึงวันที่</label>
-                  <input id={`${uid}-end`} type="date" className={`input${endBeforeStart ? " border-rose ring-1 ring-rose focus:border-rose focus:ring-rose/30" : ""}`} min={f.start || undefined} value={f.end} onChange={(e) => set("end", e.target.value)} aria-invalid={endBeforeStart ? true : undefined} aria-describedby={endBeforeStart ? `${uid}-range` : undefined} />
+                {/* RAINBOW N4: the live region is always in the page; only its content appears (same as the staff form) */}
+                <div aria-live="polite" data-testid="special-live-range">
+                  {endBeforeStart && <p id={`${uid}-range`} data-testid="special-leave-range" className="mt-2 text-sm text-rose">วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา</p>}
                 </div>
-              </div>
-              {/* RAINBOW N4: the live region is always in the page; only its content appears (same as the staff form) */}
-              <div aria-live="polite" className="-mt-2 empty:hidden">
-                {endBeforeStart && <p id={`${uid}-range`} data-testid="special-leave-range" className="text-sm text-rose">วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา</p>}
               </div>
               <div>
                 <label htmlFor={`${uid}-days`} className="label">จำนวนวัน {autoDays > 0 && !f.days && <span className="text-muted font-normal">(อัตโนมัติ {autoDays} วันทำการ ไม่นับเสาร์และอาทิตย์ — แก้ได้)</span>}</label>
                 <input id={`${uid}-days`} type="number" step="0.5" min="0.5" className="input" placeholder={String(autoDays || "")} value={f.days} onChange={(e) => set("days", e.target.value)} aria-invalid={daysProblem ? true : undefined} />
-                <div aria-live="polite" className="empty:hidden">
+                <div aria-live="polite" data-testid="special-live-days">
                   {daysProblem && (
                     <div data-testid="special-leave-days" className="mt-2 rounded-xl bg-amber-soft text-[#7a5200] text-sm px-3 py-2 flex items-center gap-2">
                       <Icon name="AlertTriangle" className="size-4 shrink-0" />
