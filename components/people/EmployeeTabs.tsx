@@ -13,6 +13,7 @@ import { CompDayOffGrant } from "@/components/leave/CompDayOffGrant";
 import { otRate, DEFAULT_OT_RATE } from "@/lib/ot";
 import { EmployeeDocuments } from "@/components/people/EmployeeDocuments";
 import { InternEvaluation } from "@/components/intern/InternEvaluation";
+import { LogWarning } from "@/components/intern/LogWarning";
 
 type Tab = { key: string; label: string; icon: string };
 
@@ -375,6 +376,9 @@ export function EmployeeTabs({
                 <div className="text-xs text-muted">
                   รวม {intern.stipend.totalDays} วัน · {formatTHB(intern.stipend.totalEarned)}
                 </div>
+                {intern.stipend.warning && (
+                  <LogWarning className="mt-1">{intern.stipend.warning}</LogWarning>
+                )}
               </div>
             </div>
 
@@ -388,7 +392,10 @@ export function EmployeeTabs({
               </p>
             ) : null}
 
-            <h4 className="text-sm font-semibold text-muted mb-2">บันทึกประจำวัน ({intern.logs.length})</h4>
+            <h4 className="text-sm font-semibold text-muted mb-2">บันทึกประจำวัน ({(intern.logTotal ?? intern.logs.length).toLocaleString("th-TH")})</h4>
+            {intern.logsWarning && (
+              <LogWarning testId="intern-logs-warning" className="mb-2">{intern.logsWarning}</LogWarning>
+            )}
             {intern.logs.length ? (
               <div className="space-y-2">
                 {intern.logs.map((l: any) => (
@@ -397,8 +404,11 @@ export function EmployeeTabs({
                     <div className="text-sm whitespace-pre-wrap">{l.content}</div>
                   </div>
                 ))}
+                {(intern.logTotal ?? 0) > intern.logs.length && (
+                  <p className="text-xs text-muted px-1">แสดง {intern.logs.length.toLocaleString("th-TH")} รายการล่าสุด จากทั้งหมด {intern.logTotal.toLocaleString("th-TH")} รายการ</p>
+                )}
               </div>
-            ) : (
+            ) : intern.logsWarning ? null /* RAINBOW I6: โหลดไม่สำเร็จ ≠ ยังไม่มีบันทึก (กล่องเตือนบอกแล้ว) */ : (
               <p className="text-sm text-muted">ยังไม่มีบันทึกประจำวัน</p>
             )}
           </Block>

@@ -15,6 +15,7 @@ import { stipendDays, stipendAmount, evalDueFromStart, DEFAULT_STIPEND } from "@
 import { loadDecisionItems, loadPendingLeave } from "@/lib/pending-decisions";
 import { DecisionInbox } from "@/components/leave/DecisionInbox";
 import { loadLeaveSummary, type LeaveSummary } from "@/lib/leave";
+import { loadInternLogSummary } from "@/lib/intern-logs";
 
 export default async function DashboardPage() {
   const ctx = (await getAccessContext())!;
@@ -87,14 +88,14 @@ export default async function DashboardPage() {
   if (isIntern) {
     const today = todayBangkok();
     const monthStart = today.slice(0, 7) + "-01";
-    const [{ data: logs }, { data: ev }, { data: emp }] = await Promise.all([
-      supabase.from("intern_logs").select("log_date, content").eq("intern_id", ctx.employeeId).order("log_date", { ascending: false }),
+    const [{ data: ev }, { data: emp }] = await Promise.all([
       supabase.from("intern_evaluations").select("status").eq("intern_id", ctx.employeeId).order("created_at", { ascending: false }).limit(1).maybeSingle(),
       supabase.from("employees").select("start_date, stipend_start_date, stipend_daily_rate").eq("id", ctx.employeeId).maybeSingle(),
     ]);
-    const allLogs = logs ?? [];
-    const logDates = allLogs.map((l: any) => l.log_date);
     const stipendStart = (emp as any)?.stipend_start_date ?? null;
+    // DATA-14: ใช้ client ของผู้ใช้เหมือนเดิม (สิทธิ์ไม่เปลี่ยน) แต่ดึงเฉพาะช่วงคำนวณเบี้ยแบบแบ่งหน้า + 10 รายการล่าสุด
+    const logSum = await loadInternLogSummary(supabase, ctx.employeeId!, { stipendStart, today, recent: 10 });
+    const logDates = logSum.countDates;
     const rate = Number((emp as any)?.stipend_daily_rate) || DEFAULT_STIPEND;
     const start = (emp as any)?.start_date ?? empStart;
     const totalDays = stipendDays(logDates, stipendStart, today);
@@ -102,8 +103,10 @@ export default async function DashboardPage() {
     const daysSinceStart = start ? Math.max(0, Math.floor((Date.parse(today) - Date.parse(start)) / 86400000)) : 0;
     internHome = {
       todayDate: today,
-      todayLog: allLogs.find((l: any) => l.log_date === today)?.content ?? "",
-      recentLogs: allLogs.slice(0, 10),
+      todayLog: logSum.todayLog?.content ?? "",
+      recentLogs: logSum.recent,
+      logsWarning: logSum.listWarning,
+      todayWarning: logSum.todayWarning,
       stipend: {
         evalStatus: (ev as any)?.status ?? null,
         stipendStart,
@@ -112,6 +115,7 @@ export default async function DashboardPage() {
         monthEarned: stipendAmount(monthDays, rate),
         totalDays,
         totalEarned: stipendAmount(totalDays, rate),
+        warning: logSum.warning,
         daysSinceStart,
         evalDue: evalDueFromStart(start),
       },

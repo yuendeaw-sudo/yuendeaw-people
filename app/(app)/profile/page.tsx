@@ -5,6 +5,7 @@ import { Card, PageHeader, Badge, statusBadge, EmptyState } from "@/components/u
 import { formatThaiDate, todayBangkok } from "@/lib/utils";
 import { workModeLabel } from "@/lib/phase2-labels";
 import { stipendDays, stipendAmount, DEFAULT_STIPEND } from "@/lib/intern";
+import { loadInternLogSummary } from "@/lib/intern-logs";
 import { Icon } from "@/components/Icon";
 import { InternDailyLog } from "@/components/intern/InternDailyLog";
 import { SalaryReveal } from "@/components/profile/SalaryReveal";
@@ -74,21 +75,23 @@ export default async function ProfilePage() {
   if (et?.key === "intern") {
     const admin = createAdminClient();
     const today = todayBangkok();
-    const [{ data: logs }, { data: ev }] = await Promise.all([
-      admin.from("intern_logs").select("log_date, content").eq("intern_id", ctx.employeeId).order("log_date", { ascending: false }),
+    const stipendStart = (emp as any).stipend_start_date ?? null;
+    // DATA-14: 10 รายการล่าสุด + บันทึกวันนี้ + วันที่ในช่วงคำนวณเบี้ยแบบแบ่งหน้า (ไม่ถูกตัดที่ 1,000 แถว)
+    const [logSum, { data: ev }] = await Promise.all([
+      loadInternLogSummary(admin, ctx.employeeId!, { stipendStart, today, recent: 10 }),
       admin.from("intern_evaluations").select("status").eq("intern_id", ctx.employeeId).order("created_at", { ascending: false }).limit(1).maybeSingle(),
     ]);
-    const allLogs = logs ?? [];
-    const logDates = allLogs.map((l) => l.log_date);
-    const stipendStart = (emp as any).stipend_start_date ?? null;
+    const logDates = logSum.countDates;
     const rate = Number((emp as any).stipend_daily_rate) || DEFAULT_STIPEND;
     const monthStart = today.slice(0, 7) + "-01";
     const totalDays = stipendDays(logDates, stipendStart, today);
     const monthDays = stipendDays(logDates, stipendStart, today, monthStart);
     internData = {
       todayDate: today,
-      todayLog: allLogs.find((l) => l.log_date === today)?.content ?? "",
-      recentLogs: allLogs.slice(0, 10),
+      todayLog: logSum.todayLog?.content ?? "",
+      recentLogs: logSum.recent,
+      logsWarning: logSum.listWarning,
+      todayWarning: logSum.todayWarning,
       stipend: {
         evalStatus: ev?.status ?? null,
         stipendStart,
@@ -97,6 +100,7 @@ export default async function ProfilePage() {
         monthEarned: stipendAmount(monthDays, rate),
         totalDays,
         totalEarned: stipendAmount(totalDays, rate),
+        warning: logSum.warning,
       },
     };
   }
