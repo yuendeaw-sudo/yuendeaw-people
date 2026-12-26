@@ -101,7 +101,7 @@ export default async function MyInternsPage() {
                         {logWarning && <LogWarning className="mt-1">{logWarning}</LogWarning>}
                       </span>
                     ) : state.stage === "mentor_passed" ? (
-                      <span className="text-amber-700">พี่เลี้ยงประเมินผ่านแล้ว · รอเจ้าของอนุมัติเพื่อเริ่มเบี้ย</span>
+                      <span className="text-amber-ink">พี่เลี้ยงประเมินผ่านแล้ว · รอเจ้าของอนุมัติเพื่อเริ่มเบี้ย</span>
                     ) : state.stage === "failed" ? (
                       <span className="text-rose">ไม่ผ่านการประเมิน</span>
                     ) : (

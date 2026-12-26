@@ -71,6 +71,32 @@ test("PPL-67 L4: no hard-coded #7a5200 in the leave, OT, payroll and intern file
   assert.deepEqual(hits(/#7a5200/i).filter((h) => !h.startsWith("components/work/")), []);
 });
 
+// PPL-78: one dark amber everywhere outside /work — the old Badge amber #9a6b06 and Tailwind amber-700 become amber-ink
+const mix = (fg, a, bg) => "#" + rgb(fg).map((v, i) => Math.round(v * a + rgb(bg)[i] * (1 - a)).toString(16).padStart(2, "0")).join("");
+test("PPL-78: no #9a6b06 or amber-700 in app/ and components/ (components/work held for PPL-72) · the 7 spots use text-amber-ink", () => {
+  const outsideWork = (h) => !h.startsWith("components/work/");
+  assert.deepEqual(hits(/#9a6b06/i).filter(outsideWork), [], "#9a6b06 (4.14:1 on amber-soft)");
+  assert.deepEqual(hits(/\bamber-700\b/).filter(outsideWork), [], "Tailwind amber-700");
+  const spots = [
+    ["components/subscriptions/RenewControls.tsx", /"bg-amber-soft text-amber-ink"/],
+    ["components/quests/QuestCard.tsx", /<div className="font-semibold text-amber-ink mb-0\.5">ข้อความจาก Owner<\/div>/],
+    ["app/(app)/dashboard/page.tsx", /bg-amber-soft text-amber-ink">/],
+    ["components/leave/ConfirmLeaveRow.tsx", /bg-amber-soft text-amber-ink shrink-0/],
+    ["components/leave/LeavePolicyGuide.tsx", /<Icon name="Hand" className="size-4 text-amber-ink" \/> การแจ้งเหตุและบันทึกการลา/],
+    ["app/(app)/my-interns/page.tsx", /<span className="text-amber-ink">พี่เลี้ยงประเมินผ่านแล้ว/],
+    ["components/people/EmployeeTabs.tsx", /<span className="text-amber-ink">พี่เลี้ยงผ่านแล้ว/],
+  ];
+  for (const [f, re] of spots) assert.match(read(f), re, f);
+});
+
+test("PPL-78: the 2 text spots pass AA — RenewControls chip on amber-soft · QuestCard heading on amber-soft/50 over the white card", () => {
+  const questBg = mix(theme["amber-soft"], 0.5, WHITE);
+  AA(theme["amber-ink"], theme["amber-soft"], "RenewControls chip");
+  AA(theme["amber-ink"], questBg, "QuestCard heading");
+  assert.ok(ratio("#9A6B06", theme["amber-soft"]) < 4.5, "the check catches the old RenewControls colour (4.14:1)");
+  assert.ok(ratio("#9A6B06", questBg) < 4.5, "the check catches the old QuestCard colour (4.42:1)");
+});
+
 test("text-brand (1.70:1 on white) only on ink backgrounds: the 4 known spots · the 3 on white are text-gold", () => {
   const ONINK = ["app/(app)/dashboard/page.tsx", "app/(app)/owner/page.tsx", "app/apply/[slug]/page.tsx", "app/login/page.tsx"];
   const found = hits(/(^|[\s"'`{])text-brand(?![-\w])/).map((h) => h.replace(/:\d+$/, ""));

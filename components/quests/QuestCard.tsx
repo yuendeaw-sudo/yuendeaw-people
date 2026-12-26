@@ -81,7 +81,7 @@ export function QuestCard({ q }: { q: any }) {
       {/* owner note / adjustment */}
       {q.owner_note && ["needs_revision", "awaiting_employee"].includes(q.status) && (
         <div className="mt-3 rounded-xl bg-amber-soft/50 p-3 text-sm">
-          <div className="font-semibold text-[#9a6b06] mb-0.5">ข้อความจาก Owner</div>
+          <div className="font-semibold text-amber-ink mb-0.5">ข้อความจาก Owner</div>
           {q.owner_note}
         </div>
       )}

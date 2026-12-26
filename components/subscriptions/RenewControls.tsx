@@ -57,7 +57,7 @@ export function RenewControls({
 
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-      <span className={`chip text-[11px] ${overdue ? "bg-rose-soft text-rose" : "bg-amber-soft text-[#9a6b06]"}`}>
+      <span className={`chip text-[11px] ${overdue ? "bg-rose-soft text-rose" : "bg-amber-soft text-amber-ink"}`}>
         <Icon name="Clock" className="size-3" /> {overdue ? "เลยกำหนดต่ออายุ" : "ใกล้ครบกำหนด"}
       </span>
       <button onClick={renew} disabled={!!busy} className="btn bg-mint text-white text-[11px] px-2 py-1">

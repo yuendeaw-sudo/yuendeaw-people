@@ -356,7 +356,7 @@ export function EmployeeTabs({
                   {intern.stage === "passed" ? (
                     <span className="text-mint">ผ่านสมบูรณ์</span>
                   ) : intern.stage === "mentor_passed" ? (
-                    <span className="text-amber-700">พี่เลี้ยงผ่านแล้ว · รอเจ้าของอนุมัติ</span>
+                    <span className="text-amber-ink">พี่เลี้ยงผ่านแล้ว · รอเจ้าของอนุมัติ</span>
                   ) : intern.stage === "failed" ? (
                     <span className="text-rose">ไม่ผ่าน</span>
                   ) : (

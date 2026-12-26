@@ -159,7 +159,7 @@ export default async function DashboardPage() {
               <Link href="/time-leave" data-pending-leave-card>
                 <div className="card p-4 hover:shadow-pop transition flex items-center justify-between">
                   <div className="flex items-center gap-3">
-                    <div className="grid place-items-center size-10 rounded-xl bg-amber-soft text-[#9a6b06]">
+                    <div className="grid place-items-center size-10 rounded-xl bg-amber-soft text-amber-ink">
                       <Icon name="CalendarClock" className="size-5" />
                     </div>
                     <div>
