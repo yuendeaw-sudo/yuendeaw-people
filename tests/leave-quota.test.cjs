@@ -145,3 +145,25 @@ test("S3: a weekend-only range says the same sentence in the red box and the amb
   assert.equal(weekend.length,2);
   for(const w of weekend) assert.equal(w,"ช่วงที่เลือกไม่มีวันทำการ (เสาร์และอาทิตย์ไม่ต้องยื่นลา)");
 });
+test("N1: closing either form clears the red box, so it is not there when the form opens again",()=>{
+  for(const file of ["components/leave/LeaveRequestForm.tsx","components/leave/SpecialLeaveForm.tsx"]){
+    const src=read(file);
+    assert.match(src,/const close = \(\) => \{ setOpen\(false\); setError\(null\); \};/,file);
+    // the backdrop/Escape and the X button both use it; nothing closes the modal without clearing
+    assert.ok(src.includes("<Modal onClose={close}>"),file);
+    assert.match(src,/<button type="button" onClick=\{close\} aria-label="ปิด"/,file);
+    assert.doesNotMatch(src,/onClose=\{\(\) => setOpen\(false\)\}|onClick=\{\(\) => setOpen\(false\)\}/,file);
+  }
+});
+test("N4: special leave live messages sit in a wrapper that is always on the page (like the staff form)",()=>{
+  const sp=read("components/leave/SpecialLeaveForm.tsx");
+  // the messages that come and go carry no aria-live themselves
+  assert.doesNotMatch(sp,/data-testid="special-leave-range"[^>]*aria-live/);
+  assert.doesNotMatch(sp,/data-testid="special-leave-days"[^>]*aria-live/);
+  // each sits inside an always-rendered aria-live wrapper
+  assert.match(sp,/<div aria-live="polite" className="-mt-2 empty:hidden">\s+\{endBeforeStart && <p id=\{`\$\{uid\}-range`\} data-testid="special-leave-range"/);
+  assert.match(sp,/<div aria-live="polite" className="empty:hidden">\s+\{daysProblem && \(\s+<div data-testid="special-leave-days"/);
+  // the staff form keeps the same pattern
+  const lf=read("components/leave/LeaveRequestForm.tsx");
+  assert.equal((lf.match(/<div aria-live="polite" className="-mt-2 empty:hidden">/g)||[]).length,2);
+});

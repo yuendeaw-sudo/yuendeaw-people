@@ -100,6 +100,9 @@ export function SpecialLeaveForm({ employees, leaveTypes }: { employees: Emp[]; 
     }
   }
 
+  // RAINBOW N1: closing the form clears the red box, so it is not still there when the form opens again
+  const close = () => { setOpen(false); setError(null); };
+
   const trigger = (
     <button onClick={() => setOpen(true)} className="btn-outline">
       <Icon name="FilePlus2" className="size-4" /> บันทึกลาเคสพิเศษ
@@ -110,11 +113,11 @@ export function SpecialLeaveForm({ employees, leaveTypes }: { employees: Emp[]; 
     <>
       {trigger}
       {open && (
-        <Modal onClose={() => setOpen(false)}>
+        <Modal onClose={close}>
           <form onSubmit={submit} className="relative card p-6 w-full max-w-md my-8">
             <div className="flex items-center justify-between mb-2">
               <ModalTitle>บันทึกลาเคสพิเศษ</ModalTitle>
-              <button type="button" onClick={() => setOpen(false)} aria-label="ปิด" className="text-muted hover:text-ink">
+              <button type="button" onClick={close} aria-label="ปิด" className="text-muted hover:text-ink">
                 <Icon name="X" className="size-5" />
               </button>
             </div>
@@ -144,16 +147,21 @@ export function SpecialLeaveForm({ employees, leaveTypes }: { employees: Emp[]; 
                   <input id={`${uid}-end`} type="date" className={`input${endBeforeStart ? " border-rose ring-1 ring-rose focus:border-rose focus:ring-rose/30" : ""}`} min={f.start || undefined} value={f.end} onChange={(e) => set("end", e.target.value)} aria-invalid={endBeforeStart ? true : undefined} aria-describedby={endBeforeStart ? `${uid}-range` : undefined} />
                 </div>
               </div>
-              {endBeforeStart && <p id={`${uid}-range`} data-testid="special-leave-range" aria-live="polite" className="-mt-2 text-sm text-rose">วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา</p>}
+              {/* RAINBOW N4: the live region is always in the page; only its content appears (same as the staff form) */}
+              <div aria-live="polite" className="-mt-2 empty:hidden">
+                {endBeforeStart && <p id={`${uid}-range`} data-testid="special-leave-range" className="text-sm text-rose">วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา</p>}
+              </div>
               <div>
                 <label htmlFor={`${uid}-days`} className="label">จำนวนวัน {autoDays > 0 && !f.days && <span className="text-muted font-normal">(อัตโนมัติ {autoDays} วันทำการ ไม่นับเสาร์และอาทิตย์ — แก้ได้)</span>}</label>
                 <input id={`${uid}-days`} type="number" step="0.5" min="0.5" className="input" placeholder={String(autoDays || "")} value={f.days} onChange={(e) => set("days", e.target.value)} aria-invalid={daysProblem ? true : undefined} />
-                {daysProblem && (
-                  <div data-testid="special-leave-days" aria-live="polite" className="mt-2 rounded-xl bg-amber-soft text-[#7a5200] text-sm px-3 py-2 flex items-center gap-2">
-                    <Icon name="AlertTriangle" className="size-4 shrink-0" />
-                    {daysProblem}
-                  </div>
-                )}
+                <div aria-live="polite" className="empty:hidden">
+                  {daysProblem && (
+                    <div data-testid="special-leave-days" className="mt-2 rounded-xl bg-amber-soft text-[#7a5200] text-sm px-3 py-2 flex items-center gap-2">
+                      <Icon name="AlertTriangle" className="size-4 shrink-0" />
+                      {daysProblem}
+                    </div>
+                  )}
+                </div>
               </div>
               <div>
                 <label htmlFor={`${uid}-reason`} className="label">เหตุผล</label>

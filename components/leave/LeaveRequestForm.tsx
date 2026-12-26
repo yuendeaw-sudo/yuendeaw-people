@@ -152,6 +152,9 @@ export function LeaveRequestForm({
     }
   }
 
+  // RAINBOW N1: closing the form clears the red box, so it is not still there when the form opens again
+  const close = () => { setOpen(false); setError(null); };
+
   const trigger = (
     <button onClick={() => setOpen(true)} className={hideTriggerOnMobile ? "btn-brand hidden sm:inline-flex" : "btn-brand"}>
       <Icon name="CalendarPlus" className="size-4" /> ขอลา
@@ -162,11 +165,11 @@ export function LeaveRequestForm({
     <>
       {trigger}
       {open && (
-        <Modal onClose={() => setOpen(false)}>
+        <Modal onClose={close}>
           <form onSubmit={submit} className="relative card p-6 w-full max-w-md my-8">
             <div className="flex items-center justify-between mb-5">
               <ModalTitle>ขอลางาน</ModalTitle>
-              <button type="button" onClick={() => setOpen(false)} aria-label="ปิด" className="text-muted hover:text-ink">
+              <button type="button" onClick={close} aria-label="ปิด" className="text-muted hover:text-ink">
                 <Icon name="X" className="size-5" />
               </button>
             </div>

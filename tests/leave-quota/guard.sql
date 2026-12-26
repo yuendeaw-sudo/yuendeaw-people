@@ -194,6 +194,29 @@ select t.expect_ok('an old 0-day row can still be approved (status only)',
   $$update public.leave_requests set status = 'approved', decided_at = now() where start_date = '2027-06-07'$$);
 reset role;
 
+-- SNOW PPL-45 (low): two more old 0-day rows of staff 1, also written before 0031
+set session_replication_role = replica;
+insert into public.leave_requests(employee_id, leave_type_id, start_date, end_date, total_days, is_half_day, status, reason)
+values ('20000000-0000-0000-0000-000000000001', t.lt('personal'), '2027-06-14', '2027-06-14', 0, false, 'pending', 'fixture old 0-day row to cancel'),
+       ('20000000-0000-0000-0000-000000000001', t.lt('sick'), '2027-06-21', '2027-06-21', 0, false, 'pending', 'fixture old 0-day row HR re-dates');
+set session_replication_role = origin;
+-- the employee cancels their own old 0-day row (status only, the day count is not touched)
+select t.act(1);
+set role authenticated;
+select t.expect_ok('staff can cancel their own old 0-day row',
+  $$update public.leave_requests set status = 'cancelled' where reason = 'fixture old 0-day row to cancel'$$);
+reset role;
+select t.check('the cancelled old row is cancelled and still 0 days',
+  (select status = 'cancelled' and total_days = 0 from public.leave_requests where reason = 'fixture old 0-day row to cancel'));
+-- HR moves the dates of an old 0-day row: HR keeps the days it has (no recount on the HR path), so it stays 0
+select t.act(3);
+set role authenticated;
+select t.expect_ok('HR can change the dates of an old 0-day row',
+  $$update public.leave_requests set start_date = '2027-06-22', end_date = '2027-06-23' where reason = 'fixture old 0-day row HR re-dates'$$);
+reset role;
+select t.check('the re-dated old row has the new dates and still 0 days (HR path does not recount)',
+  (select start_date = '2027-06-22' and end_date = '2027-06-23' and total_days = 0 from public.leave_requests where reason = 'fixture old 0-day row HR re-dates'));
+
 -- ---------------------------------------------------------------- report
 \pset footer off
 select n, case when ok then 'PASS' else 'FAIL' end as result, label, detail from t.results order by n;
