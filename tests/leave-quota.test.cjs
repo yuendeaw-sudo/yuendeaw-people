@@ -57,16 +57,27 @@ test("both forms use the shared counter, half day sends one date",()=>{
   assert.match(form,/ระบบจะตรวจวันคงเหลือให้ตอนกดส่ง/);
 });
 
-// ---- PPL-37: negative days, one wording, the quota year
-test("the guard refuses negative days on every write, before the server-side bypass",()=>{
+// ---- PPL-37 / PPL-43: 0 or negative days, one wording, the quota year
+test("the guard refuses 0 or negative days on every write, before the server-side bypass (owner seq 672)",()=>{
   const sql=read("supabase/migrations/0031_leave_quota_guard.sql");
-  const neg=sql.indexOf("new.total_days < 0"), bypass=sql.indexOf("_role = 'service_role' then");
-  assert.ok(neg>0&&bypass>neg,"negative check comes before the service-role return");
-  assert.match(sql,/raise exception 'leave_quota: จำนวนวันลาต้องไม่ติดลบ'/);
+  const zero=sql.indexOf("new.total_days <= 0"), bypass=sql.indexOf("_role = 'service_role' then");
+  assert.ok(zero>0&&bypass>zero,"0-day check comes before the service-role return");
+  assert.doesNotMatch(sql,/new\.total_days < 0/);
+  // only on insert or when the number changes: a status-only update of an old row still passes
+  assert.match(sql,/\(tg_op = 'INSERT' or new\.total_days is distinct from old\.total_days\)\s+and new\.total_days <= 0/);
+  assert.match(sql,/raise exception 'leave_quota: จำนวนวันต้องมากกว่า 0'/);
   assert.match(sql,/_year <> extract\(year from _today\)::int then 'ปี ' \|\| \(_year \+ 543\)::text/);
   const guard=read("tests/leave-quota/guard.sql");
-  for(const want of ["HR cannot record negative days","HR cannot edit a request to negative days","service role cannot write negative days either","another year: the message names that year"])
+  for(const want of ["own request with 0 days is refused","own half day (0.5) on a weekday still passes","HR cannot record negative days","HR cannot record 0 days","HR cannot edit a request to 0 days","HR can still record half a day (0.5)","service role cannot write negative days either","service role cannot write 0 days either","service role can write half a day (0.5)","an old 0-day row can still be approved (status only)","another year: the message names that year"])
     assert.ok(guard.includes(want),want);
+  assert.doesNotMatch(guard,/ต้องไม่ติดลบ/);
+});
+test("the database 0-day sentence is the same as the special-leave form (PPL-43)",()=>{
+  const sql=read("supabase/migrations/0031_leave_quota_guard.sql");
+  const db=/raise exception 'leave_quota: ([^']+)'[^;]*\n?[^;]*;\s*\n\s*end if;\s*\n[\s\S]*?_role = 'service_role' then/.exec(sql);
+  assert.ok(db,"0-day raise found");
+  assert.equal(db[1],"จำนวนวันต้องมากกว่า 0");
+  assert.ok(read("components/leave/SpecialLeaveForm.tsx").includes(`"${db[1]}"`));
 });
 test("the form says it like the database (L3) and both use one sentence",()=>{
   assert.equal(L.leaveQuotaMessage("personal",1,2),"วันลากิจคงเหลือไม่พอ เหลือ 1 วัน (ขอ 2 วัน)");
@@ -79,7 +90,7 @@ test("the form says it like the database (L3) and both use one sentence",()=>{
 test("leave form: end before start in red (L1), next step on quota errors (L4), 0 days amber (L5), other year note",()=>{
   const form=read("components/leave/LeaveRequestForm.tsx");
   assert.match(form,/min=\{start \|\| undefined\}/);
-  assert.match(form,/data-state="end-before-start" className="text-sm text-rose">วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา/);
+  assert.match(form,/id=\{`\$\{uid\}-range`\} data-testid="leave-day-count" data-state="end-before-start" className="text-sm text-rose">วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา/);
   assert.match(form,/\/คงเหลือไม่พอ\/\.test\(error\)[^\n]*ลดจำนวนวัน หรือเลือกลาประเภทอื่น/);
   assert.match(form,/data-state="no-working-day" className="rounded-xl bg-amber-soft/);
   assert.match(form,/data-testid="leave-quota-year"/);
@@ -87,10 +98,44 @@ test("leave form: end before start in red (L1), next step on quota errors (L4), 
 });
 test("special leave: days must be more than 0, end not before start (SNOW seq 609 / L2)",()=>{
   const src=read("components/leave/SpecialLeaveForm.tsx");
-  assert.match(src,/if \(!\(total > 0\)\) \{\s+setError\("จำนวนวันต้องมากกว่า 0"\);\s+return;/);
+  assert.match(src,/if \(!\(total > 0\)\) \{\s+setError\(daysProblem \?\? "จำนวนวันต้องมากกว่า 0"\);[^\n]*\s+return;/);
   assert.match(src,/if \(endBeforeStart\) \{\s+setError\("วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา"\);/);
   assert.match(src,/step="0\.5" min="0\.5"/);
   assert.match(src,/0 วันทำการ\) ถ้าต้องบันทึกจริงให้กรอกจำนวนวัน/);
   // the check runs before the insert
   assert.ok(src.indexOf("!(total > 0)")<src.indexOf('.from("leave_requests").insert('));
+});
+
+// ---- PPL-43: RAINBOW S1 / S2 / S3
+test("S1: editing any field clears the old error; a typed 0 or less is always flagged",()=>{
+  const sp=read("components/leave/SpecialLeaveForm.tsx");
+  assert.match(sp,/function set<K[^{]+\{\s+setF\(\(s\) => \(\{ \.\.\.s, \[k\]: v \}\)\);\s+setError\(null\);/);
+  // the 0-day warning no longer waits for the dates to be valid
+  assert.match(sp,/const daysProblem = f\.days && !\(Number\(f\.days\) > 0\)\s+\? "จำนวนวันต้องมากกว่า 0"/);
+  const lf=read("components/leave/LeaveRequestForm.tsx");
+  assert.match(lf,/function edit<T>\(setter: \(v: T\) => void\) \{\s+return \(v: T\) => \{ setError\(null\); setter\(v\); \};/);
+  for(const s of ["setTypeId","setStart","setEnd","setHalfDay","setReason","setFile"])
+    assert.ok(lf.includes(`edit(${s})(`),s);
+  // no field still calls its setter straight from onChange
+  assert.doesNotMatch(lf,/onChange=\{\(e\) => set(TypeId|Start|End|HalfDay|Reason)\(/);
+});
+test("S2: the end date is marked invalid with a red border, its message right under the date row",()=>{
+  for(const [file,msgId] of [["components/leave/LeaveRequestForm.tsx","`${uid}-range`"],["components/leave/SpecialLeaveForm.tsx","`${uid}-range`"]]){
+    const src=read(file);
+    assert.match(src,/aria-invalid=\{endBeforeStart \? true : undefined\} aria-describedby=\{endBeforeStart \? `\$\{uid\}-range` : undefined\}/,file);
+    assert.match(src,/\{`input\$\{endBeforeStart \? " border-rose ring-1 ring-rose" : ""\}`\}/,file);
+    assert.ok(src.includes(`id={${msgId}}`),file);
+  }
+  const lf=read("components/leave/LeaveRequestForm.tsx");
+  // the red line comes before the half-day checkbox, not after it
+  assert.ok(lf.indexOf('data-state="end-before-start"')<lf.indexOf("ลาครึ่งวัน (นับ 0.5 วัน)"));
+});
+test("S3: a weekend-only range says the same sentence in the red box and the amber box",()=>{
+  const lf=read("components/leave/LeaveRequestForm.tsx");
+  assert.match(lf,/const NO_WORKING_DAY = "ช่วงที่เลือกไม่มีวันทำการ \(เสาร์และอาทิตย์ไม่ต้องยื่นลา\)";/);
+  assert.match(lf,/if \(totalPre === 0\) \{\s+setError\(NO_WORKING_DAY\);/);
+  assert.match(lf,/data-state="no-working-day"[\s\S]{0,250}\{NO_WORKING_DAY\}/);
+  assert.doesNotMatch(lf,/ทั้งหมด ไม่ต้องยื่นลา"/);
+  const sp=read("components/leave/SpecialLeaveForm.tsx");
+  assert.match(sp,/setError\(daysProblem \?\? "จำนวนวันต้องมากกว่า 0"\)/);
 });

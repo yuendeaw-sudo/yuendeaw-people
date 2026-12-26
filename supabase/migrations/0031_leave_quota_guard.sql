@@ -11,8 +11,9 @@
 --
 -- What this adds (a second BEFORE trigger; it runs after
 -- trg_guard_leave_requests_write from 0024 because triggers fire by name):
---   * Every write (server side too): a new or changed total_days must not be
---     negative.
+--   * Every write (server side too): a new or changed total_days must be more
+--     than 0 (owner, channel seq 672: 0 days is refused too; half a day = 0.5
+--     still passes).
 --   * Every app write: end_date must not be before start_date, and a half-day
 --     request must be a single day.
 --   * Your own request (insert as pending, or edit a pending one), the owner
@@ -59,11 +60,12 @@ declare
   _year     int;
 begin
   -- every write, server side included: a negative day count would lower
-  -- "used" and give leave back (SNOW seq 609). Only a new or changed value is
-  -- checked, so an old row can still be approved or cancelled.
+  -- "used" and give leave back (SNOW seq 609), and a 0-day request means
+  -- nothing (owner seq 672). Only a new or changed value is checked, so an
+  -- old row can still be approved or cancelled. Same words as the form.
   if (tg_op = 'INSERT' or new.total_days is distinct from old.total_days)
-     and new.total_days < 0 then
-    raise exception 'leave_quota: จำนวนวันลาต้องไม่ติดลบ' using errcode = 'P0001';
+     and new.total_days <= 0 then
+    raise exception 'leave_quota: จำนวนวันต้องมากกว่า 0' using errcode = 'P0001';
   end if;
 
   -- server-side keeps full control. (security definer: current_user is the

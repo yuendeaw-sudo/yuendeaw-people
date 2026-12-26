@@ -87,6 +87,8 @@ select t.expect_error('weekend-only range is refused', t.ins(1, 'personal', '202
 select t.expect_error('half day on a Saturday is refused', t.ins(1, 'personal', '2027-01-02', '2027-01-02', 0.5, true), 'เสาร์หรืออาทิตย์');
 select t.expect_error('end before start is refused', t.ins(1, 'sick', '2027-01-20', '2027-01-19', 1), 'วันสิ้นสุดต้องไม่ก่อน');
 select t.expect_error('half day over several days is refused', t.ins(1, 'sick', '2027-01-20', '2027-01-21', 0.5, true), 'ลาครึ่งวันเลือกได้วันเดียว');
+select t.expect_error('own request with 0 days is refused (owner seq 672)', t.ins(1, 'sick', '2027-01-26', '2027-01-26', 0), 'leave_quota: จำนวนวันต้องมากกว่า 0');
+select t.expect_ok('own half day (0.5) on a weekday still passes', t.ins(1, 'sick', '2027-01-27', '2027-01-27', 0.5, true));
 select t.expect_ok('personal Mon-Wed = 3 days fits', t.ins(1, 'personal', '2027-02-01', '2027-02-03', 3));
 select t.expect_error('editing a pending request past the quota is refused',
   $$update public.leave_requests set end_date = '2027-02-05' where start_date = '2027-02-01'$$, 'คงเหลือไม่พอ เหลือ 3 วัน (ขอ 5 วัน)');
@@ -125,9 +127,14 @@ select t.expect_ok('HR records annual over the quota for staff 1', t.ins(1, 'ann
 select t.check('HR keeps the days HR typed',
   (select total_days from public.leave_requests where start_date = '2027-03-01') = 3);
 -- negative days would give leave back (SNOW seq 609 / RAINBOW L2)
-select t.expect_error('HR cannot record negative days', t.ins(1, 'sick', '2027-03-08', '2027-03-08', -1, false, 'awaiting_confirm'), 'ต้องไม่ติดลบ');
+select t.expect_error('HR cannot record negative days', t.ins(1, 'sick', '2027-03-08', '2027-03-08', -1, false, 'awaiting_confirm'), 'จำนวนวันต้องมากกว่า 0');
 select t.expect_error('HR cannot edit a request to negative days',
-  $$update public.leave_requests set total_days = -3 where start_date = '2027-03-01'$$, 'ต้องไม่ติดลบ');
+  $$update public.leave_requests set total_days = -3 where start_date = '2027-03-01'$$, 'จำนวนวันต้องมากกว่า 0');
+-- 0 days is refused too (owner seq 672); half a day still passes
+select t.expect_error('HR cannot record 0 days', t.ins(1, 'sick', '2027-03-09', '2027-03-09', 0, false, 'awaiting_confirm'), 'leave_quota: จำนวนวันต้องมากกว่า 0');
+select t.expect_error('HR cannot edit a request to 0 days',
+  $$update public.leave_requests set total_days = 0 where start_date = '2027-03-01'$$, 'leave_quota: จำนวนวันต้องมากกว่า 0');
+select t.expect_ok('HR can still record half a day (0.5)', t.ins(1, 'sick', '2027-03-10', '2027-03-10', 0.5, true, 'awaiting_confirm'));
 select t.check('the HR request still has 3 days',
   (select total_days from public.leave_requests where start_date = '2027-03-01') = 3);
 reset role;
@@ -170,7 +177,21 @@ reset role;
 select set_config('request.jwt.claim.sub', '', false), set_config('request.jwt.claim.role', 'service_role', false);
 set role service_role;
 select t.expect_ok('service role is not blocked', t.ins(1, 'annual', '2027-05-03', '2027-05-03', 1));
-select t.expect_error('service role cannot write negative days either', t.ins(1, 'sick', '2027-05-04', '2027-05-04', -0.5), 'ต้องไม่ติดลบ');
+select t.expect_error('service role cannot write 0 days either', t.ins(1, 'sick', '2027-05-05', '2027-05-05', 0), 'leave_quota: จำนวนวันต้องมากกว่า 0');
+select t.expect_ok('service role can write half a day (0.5)', t.ins(1, 'sick', '2027-05-06', '2027-05-06', 0.5, true));
+select t.expect_error('service role cannot write negative days either', t.ins(1, 'sick', '2027-05-04', '2027-05-04', -0.5), 'จำนวนวันต้องมากกว่า 0');
+reset role;
+
+-- ---------------------------------------------------------------- an old 0-day row (before 0031) is not blocked
+-- written with triggers off, as rows that exist before 0031 runs
+set session_replication_role = replica;
+insert into public.leave_requests(employee_id, leave_type_id, start_date, end_date, total_days, is_half_day, status, reason)
+values ('20000000-0000-0000-0000-000000000001', t.lt('sick'), '2027-06-07', '2027-06-07', 0, false, 'pending', 'fixture old 0-day row');
+set session_replication_role = origin;
+select t.act(5);
+set role authenticated;
+select t.expect_ok('an old 0-day row can still be approved (status only)',
+  $$update public.leave_requests set status = 'approved', decided_at = now() where start_date = '2027-06-07'$$);
 reset role;
 
 -- ---------------------------------------------------------------- report
