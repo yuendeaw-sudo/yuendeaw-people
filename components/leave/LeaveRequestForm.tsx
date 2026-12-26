@@ -241,7 +241,7 @@ export function LeaveRequestForm({
                 {/* L5 no working day = amber warning · otherwise the plain count */}
                 <div aria-live="polite" data-testid="leave-live-count">
                   {endBeforeStart ? null : dayCount === 0 ? (
-                    <div data-testid="leave-day-count" data-state="no-working-day" className={`rounded-xl bg-amber-soft text-[#7a5200] text-sm px-3 py-2 flex items-center gap-2${errorInAmber ? " ring-2 ring-[#7a5200]/50" : ""}`}>
+                    <div data-testid="leave-day-count" data-state="no-working-day" className={`rounded-xl bg-amber-soft text-[#7a5200] text-sm px-3 py-2 flex items-center gap-2${errorInAmber ? " ring-2 ring-[#7a5200]" : ""}`}>
                       <Icon name="AlertTriangle" className="size-4 shrink-0" />
                       {noWorkingDay}
                     </div>

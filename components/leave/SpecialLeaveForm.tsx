@@ -168,7 +168,7 @@ export function SpecialLeaveForm({ employees, leaveTypes }: { employees: Emp[]; 
                 <input id={`${uid}-days`} type="number" step="0.5" min="0.5" className="input" placeholder={String(autoDays || "")} value={f.days} onChange={(e) => set("days", e.target.value)} aria-invalid={daysProblem ? true : undefined} />
                 <div aria-live="polite" data-testid="special-live-days">
                   {daysProblem && (
-                    <div data-testid="special-leave-days" className={`mt-2 rounded-xl bg-amber-soft text-[#7a5200] text-sm px-3 py-2 flex items-center gap-2${errorInAmber ? " ring-2 ring-[#7a5200]/50" : ""}`}>
+                    <div data-testid="special-leave-days" className={`mt-2 rounded-xl bg-amber-soft text-[#7a5200] text-sm px-3 py-2 flex items-center gap-2${errorInAmber ? " ring-2 ring-[#7a5200]" : ""}`}>
                       <Icon name="AlertTriangle" className="size-4 shrink-0" />
                       {daysProblem}
                     </div>

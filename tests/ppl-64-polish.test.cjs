@@ -315,3 +315,25 @@ test("DATA-23: เตือนอย่างเดียว · การคิ�
   assert.match(team, /const today = bangkokToday\(\);\s+const range = monthRange\(today\);/);
   assert.match(team, /<OTApprovalRow key=\{r\.id\} req=\{r\} today=\{today\} \/>/);
 });
+
+// ---- RAINBOW seq 902 S1: the amber box outline after submit must be a full-strength line (≥3:1), not /50 ----
+test("S1 (RAINBOW 902): ขอบกล่องเหลืองหลังกดส่งเป็น ring-[#7a5200] เต็ม ≥3:1 บนพื้นขาวและพื้นกล่อง · ทั้งฟอร์มพนักงานและ HR · ก่อนกดส่งไม่มีขอบ", async () => {
+  const theme = read("tailwind.config.ts");
+  const hex = (k) => theme.match(new RegExp(`"?${k}"?:\\s*"(#[0-9A-Fa-f]{6})"`))[1];
+  const lumi = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const ratio = (a, b) => { const x = lumi(a), y = lumi(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  assert.ok(ratio("#7a5200", hex("surface")) >= 3, "outline vs the white form");
+  assert.ok(ratio("#7a5200", hex("amber-soft")) >= 3, "outline vs the amber box itself");
+  const RING = /(^|\s)ring-2 ring-\[#7a5200\](\s|$)/;
+  const s = staffForm();
+  s.set("U-start", "2027-01-09"); s.set("U-end", "2027-01-10");
+  assert.doesNotMatch(s.byTest("leave-day-count").props.className, /ring-/, "no outline before submit");
+  await s.submit();
+  assert.match(s.byTest("leave-day-count").props.className, RING, "staff form: full-strength outline");
+  const h = hrForm();
+  h.set("U-start", "2027-01-09"); h.set("U-end", "2027-01-10");
+  assert.doesNotMatch(h.byTest("special-leave-days").props.className, /ring-/, "no outline before save");
+  await h.submit();
+  assert.match(h.byTest("special-leave-days").props.className, RING, "HR form: full-strength outline");
+  for (const f of ["components/leave/LeaveRequestForm.tsx", "components/leave/SpecialLeaveForm.tsx"]) assert.doesNotMatch(read(f), /ring-\[#7a5200\]\/\d/, f + ": no faded outline left");
+});
