@@ -1,15 +1,8 @@
 import { getAccessContext } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { formatThaiDate } from "@/lib/utils";
-import { evalDueFromStart } from "@/lib/intern";
+import { runDailyReminders } from "@/lib/reminders";
 
 export const runtime = "nodejs";
-
-const DAYS_AHEAD = 7;
-
-function ymd(d: Date) {
-  return d.toISOString().slice(0, 10);
-}
 
 async function authorize(req: Request) {
   const secret = process.env.CRON_SECRET;
@@ -42,102 +35,8 @@ async function sendEmail(to: string, subject: string, html: string) {
 export async function GET(req: Request) {
   if (!(await authorize(req))) return new Response("forbidden", { status: 403 });
 
-  const admin = createAdminClient();
-  const today = new Date();
-  const until = new Date(today.getTime() + DAYS_AHEAD * 86400000);
-
-  const [{ data: owners }, { data: probation }, { data: subs }, { data: interns }] = await Promise.all([
-    admin.from("app_users").select("id, email").eq("is_owner", true),
-    admin
-      .from("employees")
-      .select("id, first_name, nickname, probation_end_date")
-      .gte("probation_end_date", ymd(today))
-      .lte("probation_end_date", ymd(until))
-      .in("status", ["active", "probation"]),
-    admin
-      .from("subscriptions")
-      .select("id, service_name, renewal_date")
-      .gte("renewal_date", ymd(today))
-      .lte("renewal_date", ymd(until))
-      .neq("status", "cancelled"),
-    // น้องฝึกที่ยังไม่ผ่านประเมิน (stipend ยังไม่เริ่ม) — เตือนพี่เลี้ยง
-    admin
-      .from("employees")
-      .select("id, first_name, nickname, start_date, manager:manager_id(user_id), employment_types!inner(key)")
-      .eq("employment_types.key", "intern")
-      .is("stipend_start_date", null)
-      .in("status", ["active", "probation", "intern"]),
-  ]);
-
-  const ownerList = owners ?? [];
-  type N = { user_id: string; title: string; body: string; link: string; kind: string };
-  const candidates: N[] = [];
-
-  for (const e of probation ?? []) {
-    const name = (e as any).nickname || (e as any).first_name;
-    for (const o of ownerList)
-      candidates.push({
-        user_id: o.id,
-        title: `ทดลองงานใกล้ครบ: ${name}`,
-        body: `ครบกำหนด ${formatThaiDate((e as any).probation_end_date)}`,
-        link: `/people/${(e as any).id}`,
-        kind: "probation",
-      });
-  }
-  for (const s of subs ?? []) {
-    for (const o of ownerList)
-      candidates.push({
-        user_id: o.id,
-        title: `Subscription ใกล้ต่ออายุ: ${(s as any).service_name}`,
-        body: `ต่ออายุ ${formatThaiDate((s as any).renewal_date)}`,
-        link: `/subscriptions`,
-        kind: "subscription",
-      });
-  }
-  // เตือนพี่เลี้ยง + เจ้าของ ให้ประเมินน้องฝึกที่ถึง/ใกล้กำหนด
-  for (const e of interns ?? []) {
-    const due = evalDueFromStart((e as any).start_date);
-    if (!due || due > ymd(until)) continue; // ยังไม่ถึงกำหนด/ใกล้กำหนด
-    const name = (e as any).nickname || (e as any).first_name;
-    const overdue = due < ymd(today);
-    const note: Omit<N, "user_id"> = {
-      title: `${overdue ? "เลยกำหนด" : "ใกล้กำหนด"}ประเมินน้องฝึก: ${name}`,
-      body: `กำหนดประเมิน ${formatThaiDate(due)} — กรุณาประเมินในระบบ`,
-      link: `/people/${(e as any).id}`,
-      kind: "intern_eval",
-    };
-    const mentorUid = (e as any).manager?.user_id;
-    if (mentorUid) candidates.push({ user_id: mentorUid, ...note });
-    for (const o of ownerList) candidates.push({ user_id: o.id, ...note });
-  }
-
-  if (!candidates.length) return Response.json({ created: 0 });
-
-  // dedup against notifications created in the last 30 days with the same user+link+kind
-  const since = new Date(today.getTime() - 30 * 86400000).toISOString();
-  const links = Array.from(new Set(candidates.map((c) => c.link)));
-  const { data: existing } = await admin
-    .from("notifications")
-    .select("user_id, link, kind")
-    .in("link", links)
-    .gte("created_at", since);
-  const seen = new Set((existing ?? []).map((x: any) => `${x.user_id}|${x.link}|${x.kind}`));
-  const fresh = candidates.filter((c) => !seen.has(`${c.user_id}|${c.link}|${c.kind}`));
-
-  if (fresh.length) {
-    await admin.from("notifications").insert(fresh);
-
-    // email digest per owner (only if Resend configured)
-    for (const o of ownerList) {
-      if (!o.email) continue;
-      const mine = fresh.filter((f) => f.user_id === o.id);
-      if (!mine.length) continue;
-      const html = `<h3>YuenDeaw People OS — แจ้งเตือน</h3><ul>${mine
-        .map((m) => `<li><b>${m.title}</b><br/>${m.body}</li>`)
-        .join("")}</ul>`;
-      await sendEmail(o.email, `มี ${mine.length} เรื่องต้องดู — YuenDeaw People OS`, html);
-    }
-  }
-
-  return Response.json({ created: fresh.length, scanned: candidates.length });
+  // DATA-04: ตรรกะทั้งหมดอยู่ใน lib/reminders.ts (กันซ้ำรายรายการ + รอบครบกำหนด, ทดลองงานเลยกำหนดเตือนซ้ำ)
+  const result = await runDailyReminders({ admin: createAdminClient(), today: new Date(), send: sendEmail });
+  if ("error" in result && result.error) return Response.json(result, { status: 500 });
+  return Response.json(result);
 }
