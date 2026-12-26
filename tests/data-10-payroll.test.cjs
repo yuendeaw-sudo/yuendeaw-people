@@ -288,12 +288,22 @@ test("DATA-10 T1: every header and short cell stays on one line, full Thai words
   assert.match(src, /const STICKY = `\$\{STICKY_BASE\} py-2 font-medium whitespace-nowrap`/);
   assert.match(src, /<th data-payroll-sticky className=\{STICKY\}>พนักงาน<\/th>/);
   assert.match(src, /<td data-payroll-sticky className=\{`\$\{STICKY_TD\} py-3`\}>/);
-  assert.match(src, /font-medium truncate max-w-\[8rem\] lg:max-w-none" title=\{r\.name\}/, "long names truncate, full name on hover");
+  assert.match(src, /font-medium line-clamp-2 break-words max-w-\[8rem\] lg:max-w-none lg:whitespace-nowrap" title=\{r\.name\}/, "T5: long names wrap to 2 lines on phones, one full line on lg, full name in title");
   assert.match(src, /<Badge tone=\{sb\.tone\} className="whitespace-nowrap shrink-0">/, "status badge does not split");
   assert.match(src, /<td className="px-2 py-3 text-muted whitespace-nowrap">\{r\.type \?\? "—"\}<\/td>/, "type cell (ฟรีแลนซ์) does not split");
   const tds = [...src.matchAll(/<td className="px-2 py-3 text-right[^"]*"/g)].map((m) => m[0]);
   assert.equal(tds.length, 8, "8 number cells");
   for (const t of tds) assert.match(t, /whitespace-nowrap/, t);
+});
+
+test("DATA-10 T5: the name cell is not cut to one line with … on phones (line-clamp-2, no truncate)", () => {
+  const src = fs.readFileSync("app/(app)/payroll/page.tsx", "utf8");
+  const name = src.match(/<div className="([^"]*)" title=\{r\.name\}>\{r\.name\}<\/div>/);
+  assert.ok(name, "name cell found");
+  const cls = name[1].split(" ");
+  assert.ok(cls.includes("line-clamp-2"), "2 lines on phones");
+  assert.ok(!cls.includes("truncate"), "no one-line … on the name");
+  assert.ok(cls.includes("lg:whitespace-nowrap") && cls.includes("lg:max-w-none"), "desktop keeps one full line");
 });
 
 test("DATA-10 T2: no '—' above the other-compensation badge; '—' stays for nobody-paid, amount for paid", async () => {

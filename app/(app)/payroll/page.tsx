@@ -142,7 +142,8 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
                   return (
                     <tr key={r.employeeId} className="border-t border-sand/70">
                       <td data-payroll-sticky className={`${STICKY_TD} py-3`}>
-                        <div className="font-medium truncate max-w-[8rem] lg:max-w-none" title={r.name}>{r.name}</div>
+                        {/* RAINBOW T5: บนมือถือชื่อยาวขึ้นได้ 2 บรรทัดแทน … (จอสัมผัสเปิด title ไม่ได้) · จอใหญ่บรรทัดเดียวเต็มเหมือนเดิม */}
+                        <div className="font-medium line-clamp-2 break-words max-w-[8rem] lg:max-w-none lg:whitespace-nowrap" title={r.name}>{r.name}</div>
                         <div className="flex items-center gap-1.5 mt-0.5 whitespace-nowrap max-w-[8rem] lg:max-w-none">
                           {r.code && <span className="text-xs text-muted truncate">{r.code}</span>}
                           <Badge tone={sb.tone} className="whitespace-nowrap shrink-0">{sb.label}</Badge>
