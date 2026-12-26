@@ -35,7 +35,8 @@ function LoginInner() {
     const origin = window.location.origin;
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: `${origin}/auth/callback?next=${encodeURIComponent(next)}` },
+      // Use the exact allow-listed callback URL; query strings may not match Supabase redirect allow lists.
+      options: { redirectTo: `${origin}/auth/callback` },
     });
     if (error) {
       setError(translate(error.message));
