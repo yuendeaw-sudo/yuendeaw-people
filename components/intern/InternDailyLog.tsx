@@ -57,11 +57,14 @@ export function InternDailyLog({
   const [shownFrom, setShownFrom] = useState(loadedFrom);
   // RAINBOW U1 (PPL-55): ข้อความที่เพิ่งบันทึกสำเร็จ · ถ้า router.refresh ส่งบันทึกเดียวกันนี้กลับมา ช่องเขียนมาจากมันอยู่แล้ว
   // จึงไม่ต้องตั้งใหม่ คำที่พิมพ์ต่อระหว่างรีเฟรชไม่หาย · ถ้าฐานต่างจากที่บันทึก (อีกแท็บ) หรือโหลดไม่ได้ ยังตั้งใหม่ตาม MF1
-  const [savedAs, setSavedAs] = useState<string | null>(null);
+  // PPL-59 (SNOW PPL-56 / RAINBOW L5): บันทึกถี่ ๆ (B แล้ว C ก่อนรีเฟรชของ B มาถึง) → เก็บทุกครั้งที่บันทึกสำเร็จเป็นคิว
+  // รีเฟรชที่ส่งค่าใดค่าหนึ่งในคิวกลับมาคือของเราเอง ไม่ตั้งช่องใหม่ (ช่องไม่ย้อนเป็น B คำที่พิมพ์ไม่หาย) แล้วตัดคิวถึงค่านั้น
+  const [savedAs, setSavedAs] = useState<string[]>([]);
   if (shownFrom !== loadedFrom) {
     setShownFrom(loadedFrom);
-    setSavedAs(null);
-    if (loadedFrom !== savedAs) {
+    const mine = savedAs.indexOf(loadedFrom);
+    setSavedAs(mine >= 0 ? savedAs.slice(mine + 1) : []);
+    if (mine < 0) {
       setContent(todayLog);
       setErr(null);
       setConflict(false);
@@ -87,7 +90,7 @@ export function InternDailyLog({
         setErr((await r.text()) || "บันทึกไม่สำเร็จ");
       } else {
         setWroteHere(true);
-        setSavedAs(`loaded:${sent}`); // RAINBOW U1
+        setSavedAs((q) => [...q, `loaded:${sent}`]); // RAINBOW U1 · PPL-59 คิว
         setSaved(true);
         setTimeout(() => setSaved(false), 2000);
         router.refresh();
@@ -154,10 +157,11 @@ export function InternDailyLog({
             </button>
           </LogWarning>
         )}
-        {/* RAINBOW U2 (PPL-55): ช่องที่ล็อกต้องดูต่างจากช่องปกติ (พื้นสีทราย + คำว่ารอโหลด) */}
+        {/* RAINBOW U2 (PPL-55): ช่องที่ล็อกต้องดูต่างจากช่องปกติ (พื้นสีทราย + คำว่ารอโหลด)
+            PPL-59 RAINBOW L1: พื้นทรายเต็ม + ขอบประสีเทา (≥3:1 กับพื้นหน้าและพื้นการ์ด) · คำในช่องว่าง ≥4.5:1 ทั้งสองแบบ */}
         <textarea
           id={logId}
-          className={todayUnknown ? "input min-h-28 bg-sand/40 cursor-not-allowed" : "input min-h-28"}
+          className={todayUnknown ? "input min-h-28 bg-sand border-dashed border-muted placeholder:text-ink/70 cursor-not-allowed" : "input min-h-28 placeholder:text-muted"}
           placeholder={todayUnknown ? "รอโหลดบันทึกของวันนี้…" : "วันนี้ทำอะไรบ้าง เรียนรู้อะไร ติดปัญหาตรงไหน…"}
           value={content}
           onChange={(e) => setContent(e.target.value)}
@@ -175,13 +179,14 @@ export function InternDailyLog({
         )}
         <button
           onClick={save}
-          disabled={busy || todayUnknown}
+          disabled={busy || todayUnknown || conflict}
           aria-describedby={todayWarning ? `${logId}-today` : undefined}
           className="btn-brand mt-2 min-h-[44px] disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Icon name={saved ? "Check" : "Save"} className="size-4" />
           {/* RAINBOW U3 (PPL-55): ตอนยังไม่รู้บันทึกวันนี้ ไม่พูดว่า "บันทึกเข้างานวันนี้" */}
-          {busy ? "กำลังบันทึก…" : saved ? "บันทึกแล้ว" : todayUnknown ? "ยังบันทึกไม่ได้" : todayLog ? "อัปเดตบันทึก" : "บันทึกเข้างานวันนี้"}
+          {/* PPL-59 RAINBOW L2: หลัง 409 ปุ่มปิดและบอกว่าต้องรีเฟรชก่อน (กดซ้ำก็ได้ 409 เดิม) */}
+          {busy ? "กำลังบันทึก…" : saved ? "บันทึกแล้ว" : todayUnknown ? "ยังบันทึกไม่ได้" : conflict ? "รีเฟรชก่อนบันทึก" : todayLog ? "อัปเดตบันทึก" : "บันทึกเข้างานวันนี้"}
         </button>
         <p className="text-[11px] text-muted mt-2">
           ⚠️ วันไหนไม่เขียนบันทึก หรือลา = ถือว่าขาดงาน (ไม่นับเบี้ยฝึกวันนั้น)

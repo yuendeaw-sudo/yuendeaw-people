@@ -17,6 +17,9 @@ on:
       - 'app/(app)/incidents/**'
       - 'app/(app)/quests/**'
       - 'tests/data-14-long-lists.test.cjs'
+      - 'tests/ppl-59-polish.test.cjs'
+      - 'tailwind.config.ts'
+      - 'app/globals.css'
       - '.github/workflows/data-14-long-lists.yml'
 permissions:
   contents: read
@@ -33,7 +36,7 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci --ignore-scripts --no-fund
-      - run: node --test tests/data-14-long-lists.test.cjs
-      - run: npx eslint lib/long-lists.ts lib/intern-logs.ts components/ListPager.tsx components/intern/LogWarning.tsx components/intern/InternDailyLog.tsx
+      - run: node --test tests/data-14-long-lists.test.cjs tests/ppl-59-polish.test.cjs
+      - run: npx eslint lib/long-lists.ts lib/intern-logs.ts components/ListPager.tsx components/intern/LogWarning.tsx components/intern/InternDailyLog.tsx components/leave/LeaveRequestForm.tsx components/leave/SpecialLeaveForm.tsx
       - run: npx tsc --noEmit
       - run: git diff --check

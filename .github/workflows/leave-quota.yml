@@ -9,6 +9,10 @@ on:
       - 'components/leave/**'
       - 'tests/leave-quota/**'
       - 'tests/leave-quota.test.cjs'
+      - 'tests/ppl-59-polish.test.cjs'
+      - 'components/intern/InternDailyLog.tsx'
+      - 'tailwind.config.ts'
+      - 'app/globals.css'
       - '.github/workflows/leave-quota.yml'
 permissions:
   contents: read
@@ -50,6 +54,6 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci --ignore-scripts --no-fund
-      - run: node --test tests/leave-quota.test.cjs tests/leave-balance.test.cjs tests/ux-set-b.test.cjs tests/ux-set-c.test.cjs
+      - run: node --test tests/leave-quota.test.cjs tests/leave-balance.test.cjs tests/ux-set-b.test.cjs tests/ux-set-c.test.cjs tests/ppl-59-polish.test.cjs
       - run: npx tsc --noEmit
       - run: git diff --check
