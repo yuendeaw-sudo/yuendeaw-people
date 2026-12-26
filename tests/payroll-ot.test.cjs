@@ -121,7 +121,7 @@ function harness(ctx) {
     "@/lib/payroll": {
       computePayroll: async (...args) => {
         seen.computeArgs = args;
-        return { rows: [{ employeeId: "a", code: "A", name: "QA a", type: "ประจำ", status: "active", pay: 0, ot: 1200, bonus: 0, welfare: 0, sso: 0, wht: 0, net: 1200, bankName: null, bankAccount: null }], total: 1200, period: "12/2026" };
+        return { rows: [{ employeeId: "a", code: "A", name: "QA a", type: "ประจำ", status: "active", pay: 0, otherComp: [], ot: 1200, bonus: 0, welfare: 0, sso: 0, wht: 0, net: 1200, bankName: null, bankAccount: null }], total: 1200, period: "12/2026" };
       },
     },
     "next/navigation": { redirect: (to) => { seen.redirected = to; throw new Error("REDIRECT " + to); } },
@@ -174,14 +174,14 @@ test("DATA-19: export gives 401/403 without touching the admin client, and passe
 test("DATA-19: payroll page redirects without the admin client, and reads OT with it after the gate", async () => {
   {
     const h = harness(ROLES.staff);
-    await assert.rejects(load("app/(app)/payroll/page.tsx", h.mocks).default(), /REDIRECT \/dashboard/);
+    await assert.rejects(load("app/(app)/payroll/page.tsx", h.mocks).default({ searchParams: Promise.resolve({}) }), /REDIRECT \/dashboard/);
     assert.equal(h.seen.redirected, "/dashboard");
     assert.equal(h.seen.adminCreated, 0);
     assert.equal(h.seen.computeArgs, null);
   }
   for (const role of ["owner", "hr", "finance"]) {
     const h = harness(ROLES[role]);
-    await load("app/(app)/payroll/page.tsx", h.mocks).default();
+    await load("app/(app)/payroll/page.tsx", h.mocks).default({ searchParams: Promise.resolve({}) });
     assert.equal(h.seen.redirected, null, role);
     assert.equal(h.seen.adminCreated, 1, role);
     assert.equal(h.seen.computeArgs[0], h.USER);
@@ -250,8 +250,8 @@ test("payroll export: bad year/month answers 400 in Thai before any data is read
   const h2 = harness(ROLES.owner);
   const ok = await load("app/api/payroll/export/route.ts", h2.mocks).GET(new Request("http://localhost/api/payroll/export"));
   assert.equal(ok.status, 200);
-  const now = new Date();
-  assert.deepEqual(h2.seen.computeArgs.slice(1, 3), [now.getFullYear(), now.getMonth() + 1]);
+  const t = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
+  assert.deepEqual(h2.seen.computeArgs.slice(1, 3), [Number(t.slice(0, 4)), Number(t.slice(5, 7))], "current month in Thai time");
 });
 
 test("payroll period: default month follows Thai time, same as the /payroll page (DATA-09)", () => {
