@@ -115,16 +115,17 @@ begin
     return new;  -- work-arrangement log, not leave
   end if;
 
-  -- the database decides the day count (decision 3)
+  -- the database decides the day count (decision 3); the weekend sentence is
+  -- the one the form shows in its amber and red boxes (RAINBOW S3)
   if new.is_half_day then
     if extract(isodow from new.start_date) >= 6 then
-      raise exception 'leave_quota: วันที่เลือกเป็นวันเสาร์หรืออาทิตย์ ไม่ต้องยื่นลา' using errcode = 'P0001';
+      raise exception 'leave_quota: ช่วงที่เลือกไม่มีวันทำการ (เสาร์และอาทิตย์ไม่ต้องยื่นลา)' using errcode = 'P0001';
     end if;
     new.total_days := 0.5;
   else
     new.total_days := public.leave_working_days(new.start_date, new.end_date);
     if new.total_days = 0 then
-      raise exception 'leave_quota: ช่วงที่เลือกเป็นวันเสาร์และอาทิตย์ทั้งหมด ไม่ต้องยื่นลา' using errcode = 'P0001';
+      raise exception 'leave_quota: ช่วงที่เลือกไม่มีวันทำการ (เสาร์และอาทิตย์ไม่ต้องยื่นลา)' using errcode = 'P0001';
     end if;
   end if;
 

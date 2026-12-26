@@ -138,4 +138,9 @@ test("S3: a weekend-only range says the same sentence in the red box and the amb
   assert.doesNotMatch(lf,/ทั้งหมด ไม่ต้องยื่นลา"/);
   const sp=read("components/leave/SpecialLeaveForm.tsx");
   assert.match(sp,/setError\(daysProblem \?\? "จำนวนวันต้องมากกว่า 0"\)/);
+  // and the database says it the same way when it refuses a weekend-only request
+  const sql=read("supabase/migrations/0031_leave_quota_guard.sql");
+  const weekend=[...sql.matchAll(/raise exception 'leave_quota: ([^']*เสาร์[^']*)'/g)].map((m)=>m[1]);
+  assert.equal(weekend.length,2);
+  for(const w of weekend) assert.equal(w,"ช่วงที่เลือกไม่มีวันทำการ (เสาร์และอาทิตย์ไม่ต้องยื่นลา)");
 });

@@ -83,8 +83,8 @@ select t.check('Fri-Mon is stored as 2 working days',
 select t.expect_ok('annual Tue-Fri fills the quota exactly (2 + 4 = 6)', t.ins(1, 'annual', '2027-01-12', '2027-01-15', 4));
 select t.expect_error('annual over the quota is refused', t.ins(1, 'annual', '2027-01-18', '2027-01-18', 1), 'คงเหลือไม่พอ เหลือ 0 วัน');
 select t.expect_error('half day is refused when nothing is left', t.ins(1, 'annual', '2027-01-19', '2027-01-19', 0.5, true), 'คงเหลือไม่พอ');
-select t.expect_error('weekend-only range is refused', t.ins(1, 'personal', '2027-01-02', '2027-01-03', 2), 'เสาร์และอาทิตย์ทั้งหมด');
-select t.expect_error('half day on a Saturday is refused', t.ins(1, 'personal', '2027-01-02', '2027-01-02', 0.5, true), 'เสาร์หรืออาทิตย์');
+select t.expect_error('weekend-only range is refused', t.ins(1, 'personal', '2027-01-02', '2027-01-03', 2), 'ช่วงที่เลือกไม่มีวันทำการ (เสาร์และอาทิตย์ไม่ต้องยื่นลา)');
+select t.expect_error('half day on a Saturday is refused', t.ins(1, 'personal', '2027-01-02', '2027-01-02', 0.5, true), 'ช่วงที่เลือกไม่มีวันทำการ (เสาร์และอาทิตย์ไม่ต้องยื่นลา)');
 select t.expect_error('end before start is refused', t.ins(1, 'sick', '2027-01-20', '2027-01-19', 1), 'วันสิ้นสุดต้องไม่ก่อน');
 select t.expect_error('half day over several days is refused', t.ins(1, 'sick', '2027-01-20', '2027-01-21', 0.5, true), 'ลาครึ่งวันเลือกได้วันเดียว');
 select t.expect_error('own request with 0 days is refused (owner seq 672)', t.ins(1, 'sick', '2027-01-26', '2027-01-26', 0), 'leave_quota: จำนวนวันต้องมากกว่า 0');
