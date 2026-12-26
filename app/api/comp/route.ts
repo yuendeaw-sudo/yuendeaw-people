@@ -1,6 +1,7 @@
 import { getAccessContext } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { todayBangkok } from "@/lib/utils";
 
 export const runtime = "nodejs";
 
@@ -23,7 +24,7 @@ export async function POST(req: Request) {
     comp_type: String(body.comp_type || "monthly_salary"),
     amount,
     currency: "THB",
-    effective_date: body.effective_date || new Date().toISOString().slice(0, 10),
+    effective_date: body.effective_date || todayBangkok(),
     note: body.note || null,
     created_by: ctx.userId,
   });

@@ -4,7 +4,7 @@ import { can } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { Card, StatCard, Badge, EmptyState, statusBadge } from "@/components/ui";
 import { Icon } from "@/components/Icon";
-import { formatThaiDate, hourBangkok } from "@/lib/utils";
+import { formatThaiDate, hourBangkok, todayBangkok } from "@/lib/utils";
 import { LeaveBalances } from "@/components/leave/LeaveBalances";
 import { LeavePolicyGuide } from "@/components/leave/LeavePolicyGuide";
 import { InternDailyLog } from "@/components/intern/InternDailyLog";
@@ -12,33 +12,33 @@ import { TeamTodayStatus } from "@/components/leave/TeamTodayStatus";
 import { PeopleTotalNote } from "@/components/PeopleTotalNote";
 import { countPeopleGroups, type PeopleGroupInput } from "@/lib/people-groups";
 import { stipendDays, stipendAmount, evalDueFromStart, DEFAULT_STIPEND } from "@/lib/intern";
+import { loadDecisionItems, loadPendingLeave } from "@/lib/pending-decisions";
+import { DecisionInbox } from "@/components/leave/DecisionInbox";
+import { loadLeaveSummary, type LeaveSummary } from "@/lib/leave";
 
 export default async function DashboardPage() {
   const ctx = (await getAccessContext())!;
   const supabase = await createClient();
   const isHR = can(ctx, "people", "view");
-  const isLeaveMgr = can(ctx, "time_leave", "view") || can(ctx, "time_leave", "approve");
 
   const hour = hourBangkok();
   const greet = hour < 12 ? "สวัสดีตอนเช้า" : hour < 17 ? "สวัสดีตอนบ่าย" : hour < 20 ? "สวัสดีตอนเย็น" : "สวัสดีตอนค่ำ";
 
   // The personal / HR / leave blocks are independent → run them concurrently.
-  const year = new Date().getFullYear();
 
   async function loadPersonal() {
     if (!ctx.employeeId)
-      return { myBalances: [] as any[], myRequests: [] as any[], empTypeKey: "full_time", empStart: null as string | null };
+      return { mySummary: null as LeaveSummary | null, leaveError: false, myRequests: [] as any[], empTypeKey: "full_time", empStart: null as string | null };
     const { data: emp } = await supabase
       .from("employees")
       .select("start_date, employment_types(key)")
       .eq("id", ctx.employeeId)
       .maybeSingle();
-    const [{ data: bal }, { data: req }] = await Promise.all([
-      supabase
-        .from("leave_balances")
-        .select("entitled_days, used_days, leave_types(name, color)")
-        .eq("employee_id", ctx.employeeId)
-        .eq("year", year),
+    const empTypeKey = (emp as any)?.employment_types?.key ?? "full_time";
+    const empStart = (emp as any)?.start_date ?? null;
+    // วันลาคงเหลือ: คำนวณจากนโยบาย + คำขอลา (ตัวเดียวกับหน้าลาและตัวกันลาเกิน) ไม่อ่าน leave_balances
+    const [leave, { data: req }] = await Promise.all([
+      loadLeaveSummary(supabase, ctx.employeeId, empStart, empTypeKey),
       supabase
         .from("leave_requests")
         .select("id, start_date, end_date, status, leave_types(name)")
@@ -47,10 +47,11 @@ export default async function DashboardPage() {
         .limit(5),
     ]);
     return {
-      myBalances: bal ?? [],
+      mySummary: leave.error ? null : leave.summary,
+      leaveError: leave.error,
       myRequests: req ?? [],
-      empTypeKey: (emp as any)?.employment_types?.key ?? "full_time",
-      empStart: (emp as any)?.start_date ?? null,
+      empTypeKey,
+      empStart,
     };
   }
 
@@ -65,24 +66,26 @@ export default async function DashboardPage() {
     return { counts: countPeopleGroups((people ?? []) as PeopleGroupInput[]), newApps: na.count ?? 0 };
   }
 
-  async function loadLeave() {
-    if (!isLeaveMgr) return 0;
-    const { count } = await supabase
-      .from("leave_requests")
-      .select("*", { count: "exact", head: true })
-      .eq("status", "pending");
-    return count ?? 0;
+  // B3: same pending list as /time-leave (A1 filter: never your own, managers only their reports)
+  async function loadDecisions() {
+    const pending = await loadPendingLeave(supabase, ctx);
+    return {
+      pendingLeave: pending.rows.length,
+      canApproveLeave: pending.canApprove,
+      decisionItems: await loadDecisionItems(supabase, ctx, pending),
+    };
   }
 
-  const [personal, hr, pendingLeave] = await Promise.all([loadPersonal(), loadHR(), loadLeave()]);
-  const { myBalances, myRequests, empTypeKey, empStart } = personal;
+  const [personal, hr, decisions] = await Promise.all([loadPersonal(), loadHR(), loadDecisions()]);
+  const { pendingLeave, canApproveLeave, decisionItems } = decisions;
+  const { mySummary, leaveError, myRequests, empTypeKey, empStart } = personal;
   const { counts, newApps } = hr;
 
   // เด็กฝึกงาน: หน้าหลัก = บันทึกเข้างาน + ความคืบหน้า (แทนการ์ดวันลา)
   const isIntern = empTypeKey === "intern" && !!ctx.employeeId;
   let internHome: any = null;
   if (isIntern) {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayBangkok();
     const monthStart = today.slice(0, 7) + "-01";
     const [{ data: logs }, { data: ev }, { data: emp }] = await Promise.all([
       supabase.from("intern_logs").select("log_date, content").eq("intern_id", ctx.employeeId).order("log_date", { ascending: false }),
@@ -124,6 +127,9 @@ export default async function DashboardPage() {
         <p className="text-muted text-sm mt-1">ภาพรวมของวันนี้</p>
       </div>
 
+      {/* B3: รอคุณตัดสินใจ — บนสุดใต้คำทักทาย (owner / HR / หัวหน้า) */}
+      <DecisionInbox items={decisionItems} />
+
       <Link href="/calendar" className="card flex items-center justify-between gap-3 p-4 hover:bg-brand-soft/30 transition">
         <span className="flex items-center gap-3"><Icon name="CalendarDays" className="size-5 text-gold" /><span><span className="block font-semibold">ปฏิทิน &amp; วันหยุด</span><span className="block text-xs text-muted mt-1">วันหยุดบริษัท ประวัติการลา และข้อมูลสำหรับวางแผนชีวิต</span></span></span>
         <Icon name="ChevronRight" className="size-4 shrink-0" />
@@ -144,20 +150,23 @@ export default async function DashboardPage() {
           </div>
           <PeopleTotalNote counts={counts} />
           <div className="grid sm:grid-cols-2 gap-3 mt-3">
-            <Link href="/time-leave">
-              <div className="card p-4 hover:shadow-pop transition flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="grid place-items-center size-10 rounded-xl bg-amber-soft text-[#9a6b06]">
-                    <Icon name="CalendarClock" className="size-5" />
+            {/* only for those who can decide: people:view alone (e.g. finance) would always read 0 */}
+            {canApproveLeave && (
+              <Link href="/time-leave" data-pending-leave-card>
+                <div className="card p-4 hover:shadow-pop transition flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="grid place-items-center size-10 rounded-xl bg-amber-soft text-[#9a6b06]">
+                      <Icon name="CalendarClock" className="size-5" />
+                    </div>
+                    <div>
+                      <div className="font-semibold">{pendingLeave} คำขอลา</div>
+                      <div className="text-xs text-muted">รออนุมัติ</div>
+                    </div>
                   </div>
-                  <div>
-                    <div className="font-semibold">{pendingLeave} คำขอลา</div>
-                    <div className="text-xs text-muted">รออนุมัติ</div>
-                  </div>
+                  <Icon name="ChevronRight" className="size-5 text-muted" />
                 </div>
-                <Icon name="ChevronRight" className="size-5 text-muted" />
-              </div>
-            </Link>
+              </Link>
+            )}
             {can(ctx, "applications", "view") && (
               <Link href="/applications">
                 <div className="card p-4 hover:shadow-pop transition flex items-center justify-between">
@@ -198,26 +207,41 @@ export default async function DashboardPage() {
               จัดการ →
             </Link>
           </div>
-          {myBalances.length ? (
+          {mySummary ? (
             <div className="space-y-3">
-              {myBalances.map((b, i) => {
-                const remain = Number(b.entitled_days) - Number(b.used_days);
-                const pct = b.entitled_days ? (Number(b.used_days) / Number(b.entitled_days)) * 100 : 0;
+              {[
+                { key: "annual", name: "พักร้อน", q: mySummary.annual, locked: mySummary.annual.locked },
+                { key: "personal", name: "ลากิจ", q: mySummary.personal, locked: false },
+              ].map(({ key, name, q, locked }) => {
+                const pct = q.entitled ? ((q.entitled - q.available) / q.entitled) * 100 : 0;
                 return (
-                  <div key={i}>
+                  <div key={key}>
                     <div className="flex justify-between text-sm mb-1">
-                      <span>{b.leave_types?.name}</span>
-                      <span className="text-muted">
-                        เหลือ <b className="text-ink">{remain}</b> / {b.entitled_days} วัน
-                      </span>
+                      <span>{name}</span>
+                      {locked ? (
+                        <span className="text-muted">ยังไม่มีสิทธิ์ · อีก {mySummary.annual.monthsToUnlock} เดือน</span>
+                      ) : (
+                        <span className="text-muted">
+                          เหลือ <b className="text-ink">{q.available}</b> / {q.entitled} วัน
+                        </span>
+                      )}
                     </div>
-                    <div className="h-2 rounded-full bg-sand overflow-hidden">
-                      <div className="h-full rounded-full bg-brand" style={{ width: `${Math.min(pct, 100)}%` }} />
-                    </div>
+                    {!locked && (
+                      <div className="h-2 rounded-full bg-sand overflow-hidden">
+                        <div className="h-full rounded-full bg-brand" style={{ width: `${Math.min(pct, 100)}%` }} />
+                      </div>
+                    )}
                   </div>
                 );
               })}
+              <div className="flex justify-between text-sm">
+                <span>ลาป่วย</span>
+                <span className="text-muted">ใช้ไป <b className="text-ink">{mySummary.sick.used}</b> วัน · ได้ค่าจ้างไม่เกิน {mySummary.sick.cap} วัน</span>
+              </div>
+              <p className="text-xs text-muted">คงเหลือหักรายการรออนุมัติและรอยืนยันแล้ว ตัวเลขเดียวกับหน้าการลา</p>
             </div>
+          ) : leaveError ? (
+            <p role="alert" className="text-sm text-rose">ไม่สามารถโหลดวันลาคงเหลือได้ กรุณาลองใหม่อีกครั้ง</p>
           ) : (
             <p className="text-sm text-muted">ยังไม่มีข้อมูลวันลาในปีนี้</p>
           )}

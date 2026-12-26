@@ -55,3 +55,6 @@ footer.company-footer{display:grid;grid-template-columns:76px 1fr auto;align-ite
 #crew.section{padding-top:20px;padding-bottom:0;margin-bottom:0}#crew .section-heading{margin-bottom:16px}#crew .crew-grid{margin-bottom:0}@media(max-width:800px){#crew.section{padding-top:16px;padding-bottom:0}#crew .section-heading{margin-bottom:12px}}
 
 .company-footer .map-link{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;margin-top:8px;border:1px solid currentColor;border-radius:50%;text-decoration:none}.map-link svg{display:block}.map-link:hover{background:#25499d18}.map-link:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+
+/* PPL-05 E3: tap targets at least 44px tall on phones (padding only, same font size); desktop unchanged */
+@media(max-width:800px){.hotspot,.hotspot.open{min-height:44px;display:inline-flex;align-items:center}.screen-links a{display:inline-flex;align-items:center;min-height:44px}.nav-apply{display:inline-flex;align-items:center;min-height:44px}}
