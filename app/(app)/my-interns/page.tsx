@@ -121,7 +121,7 @@ export default async function MyInternsPage() {
 
               <h4 className="text-sm font-semibold text-muted mt-5 mb-2">
                 บันทึกประจำวัน ({logTotal.toLocaleString("th-TH")})
-                {logTotal > logs.length && (
+                {logTotal > logs.length && !logsWarning && (
                   <span className="font-normal"> · แสดง {logs.length.toLocaleString("th-TH")} รายการล่าสุด</span>
                 )}
               </h4>
@@ -142,7 +142,7 @@ export default async function MyInternsPage() {
                     </p>
                   )}
                 </div>
-              ) : (
+              ) : logsWarning ? null /* RAINBOW I6: โหลดไม่สำเร็จ ≠ ยังไม่มีบันทึก (กล่องเตือนบอกแล้ว) */ : (
                 <p className="text-sm text-muted">ยังไม่มีบันทึกประจำวัน</p>
               )}
             </Card>

@@ -43,8 +43,21 @@ export function InternDailyLog({
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // บันทึกสำเร็จในหน้านี้แล้ว (ก่อน router.refresh จะส่ง todayLog ใหม่มา) → ครั้งต่อไปคือ "แก้ของเดิม"
+  const [wroteHere, setWroteHere] = useState(false);
   const passed = stipend.evalStatus === "passed";
   const todayUnknown = !!todayWarning; // ไม่รู้ว่าวันนี้เขียนไว้แล้วหรือยัง → ห้ามบันทึก (upsert จะทับ)
+
+  // SNOW/RAINBOW MF1 (PPL-50): router.refresh() ส่ง todayLog/todayWarning ใหม่มา แต่ useState ด้านบนรับค่าแค่ครั้งแรก
+  // → เมื่อสิ่งที่ฐานบอกเปลี่ยน (โหลดไม่ได้ → โหลดได้ หรือบันทึกวันนี้เปลี่ยน) ตั้งช่องเขียนใหม่ให้เท่ากับบันทึกในฐาน
+  // ไม่อย่างนั้นหลังกด "รีเฟรชหน้า" ปุ่ม "อัปเดตบันทึก" จะกดได้ทั้งที่ช่องเขียนว่าง/เป็นข้อความค้าง แล้วทับของเดิม
+  const loadedFrom = todayWarning ? "unknown" : `loaded:${todayLog}`;
+  const [shownFrom, setShownFrom] = useState(loadedFrom);
+  if (shownFrom !== loadedFrom) {
+    setShownFrom(loadedFrom);
+    setContent(todayLog);
+    setErr(null);
+  }
 
   async function save() {
     if (todayUnknown) return;
@@ -55,10 +68,12 @@ export function InternDailyLog({
       const r = await fetch("/api/intern/log", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content, log_date: todayDate }),
+        // SNOW PPL-48: บอก server ว่าหน้านี้เห็นบันทึกของวันนี้หรือไม่ ถ้าไม่เห็นแต่ในฐานมีแล้ว server ตอบ 409 ไม่ทับ
+        body: JSON.stringify({ content, log_date: todayDate, seen_existing: !!todayLog || wroteHere }),
       });
       if (!r.ok) setErr((await r.text()) || "บันทึกไม่สำเร็จ");
       else {
+        setWroteHere(true);
         setSaved(true);
         setTimeout(() => setSaved(false), 2000);
         router.refresh();
@@ -119,7 +134,8 @@ export function InternDailyLog({
         {todayWarning && (
           <LogWarning id={`${logId}-today`} testId="intern-today-warning" className="mb-2">
             {todayWarning}
-            <button type="button" onClick={() => router.refresh()} className="ml-2 font-semibold underline underline-offset-2 min-h-[44px] sm:min-h-0">
+            {/* RAINBOW I7: ปุ่มขึ้นบรรทัดของตัวเอง ระยะบรรทัดของข้อความเตือนจึงเท่ากัน (ยังสูง 44px บนมือถือ) */}
+            <button type="button" onClick={() => router.refresh()} className="mt-1 flex items-center font-semibold underline underline-offset-2 min-h-[44px] sm:min-h-0">
               รีเฟรชหน้า
             </button>
           </LogWarning>
@@ -130,6 +146,7 @@ export function InternDailyLog({
           placeholder="วันนี้ทำอะไรบ้าง เรียนรู้อะไร ติดปัญหาตรงไหน…"
           value={content}
           onChange={(e) => setContent(e.target.value)}
+          readOnly={todayUnknown}
           aria-describedby={todayWarning ? `${logId}-today` : undefined}
         />
         {err && <p className="text-sm text-rose mt-1">{err}</p>}

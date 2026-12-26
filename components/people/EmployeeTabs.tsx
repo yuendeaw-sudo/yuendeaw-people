@@ -408,7 +408,7 @@ export function EmployeeTabs({
                   <p className="text-xs text-muted px-1">แสดง {intern.logs.length.toLocaleString("th-TH")} รายการล่าสุด จากทั้งหมด {intern.logTotal.toLocaleString("th-TH")} รายการ</p>
                 )}
               </div>
-            ) : (
+            ) : intern.logsWarning ? null /* RAINBOW I6: โหลดไม่สำเร็จ ≠ ยังไม่มีบันทึก (กล่องเตือนบอกแล้ว) */ : (
               <p className="text-sm text-muted">ยังไม่มีบันทึกประจำวัน</p>
             )}
           </Block>

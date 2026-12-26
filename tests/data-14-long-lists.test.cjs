@@ -7,7 +7,7 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const ts = require("typescript");
 
-function load(file, deps = {}) {
+function load(file, deps = {}, globals = {}) {
   const js = ts.transpileModule(fs.readFileSync(file, "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
@@ -19,6 +19,7 @@ function load(file, deps = {}) {
       throw Error("Unexpected dependency: " + name);
     },
     Date, Math, Number, Array, Set, Map, Promise, Object, String, JSON,
+    ...globals,
   });
   return exports;
 }
@@ -333,7 +334,7 @@ test("intern-logs: รายการล่าสุด / ยอดรวม / �
   // RAINBOW I1: บันทึกวันนี้โหลดไม่ได้ → todayError แยกจาก listError
   const t = await internLogs.loadInternLogSummary(failOn("today"), "i1", { stipendStart: "2026-07-01", today: TODAY, recent: 10 });
   assert.equal(t.todayError, "boom-today");
-  assert.equal(t.todayWarning, "โหลดบันทึกของวันนี้ไม่สำเร็จ ถ้าวันนี้เขียนไว้แล้ว ให้รีเฟรชหน้าก่อน จะได้ไม่บันทึกทับ");
+  assert.equal(t.todayWarning, "โหลดบันทึกของวันนี้ไม่สำเร็จ จึงยังบันทึกไม่ได้ เพื่อไม่ให้ทับของเดิม กดรีเฟรชหน้าแล้วลองใหม่");
   assert.equal(t.todayLog, null, "ไม่มีบันทึกวันนี้ให้ใส่ช่องเขียน (เหตุที่ต้องกันบันทึกทับ)");
   assert.equal(t.listError, null, "รายการล่าสุดและยอดรวมยังโหลดได้");
   assert.equal(t.listWarning, null);
@@ -409,8 +410,177 @@ test("I1: โหลดปกติ → ไม่มีกล่องเหล�
 
 test("I1: หน้าที่มีช่องเขียน (dashboard, profile) ส่ง todayWarning ต่อให้ InternDailyLog", () => {
   for (const k of ["profile", "dashboard"]) assert.match(pages[k], /todayWarning: logSum\.todayWarning/, k);
-  // API ยังเป็น upsert เหมือนเดิม: การกันทับอยู่ที่หน้าเขียน
-  assert.match(read("app/api/intern/log/route.ts"), /\.upsert\(\{ intern_id: internId, log_date: logDate, content \}, \{ onConflict: "intern_id,log_date" \}\)/);
+});
+
+// ---- MF1 (PPL-50): mount InternDailyLog with hooks that keep state between renders, like React does ----
+function mountDailyLog(fetchReply = { ok: true, status: 200, text: async () => "" }) {
+  const js = ts.transpileModule(fs.readFileSync("components/intern/InternDailyLog.tsx", "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText;
+  const states = []; let hook = 0; let dirty = false; let seen = [];
+  const fetches = []; const refreshes = [];
+  const useState = (v) => {
+    const k = hook++;
+    if (!(k in states)) states[k] = v;
+    return [states[k], (nv) => { states[k] = typeof nv === "function" ? nv(states[k]) : nv; dirty = true; }];
+  };
+  const rec = (type, p) => { const t = typeof type === "function" ? type.name : type; seen.push({ type: t, props: p ?? {} }); return { type: t, props: p ?? {} }; };
+  const exports = {};
+  vm.runInNewContext(js, {
+    exports, Promise, JSON, String, Error,
+    fetch: async (...a) => { fetches.push(a); return fetchReply; },
+    setTimeout: () => 0,
+    require: (name) => ({
+      react: { useId: () => "L", useState },
+      "react/jsx-runtime": { jsx: rec, jsxs: rec, Fragment: "Fragment" },
+      "next/navigation": { useRouter: () => ({ refresh: () => refreshes.push(1) }) },
+      "@/components/Icon": { Icon: () => null },
+      "@/components/intern/LogWarning": { LogWarning: function LogWarning() { return null; } },
+      "@/lib/utils": { formatThaiDate: (d) => d, formatTHB: (n) => String(n) },
+    })[name] ?? (() => { throw Error("Unexpected dependency: " + name); })(),
+  });
+  const stipend = { evalStatus: null, stipendStart: null, rate: 200, monthDays: 0, monthEarned: 0, totalDays: 0, totalEarned: 0 };
+  const api = {
+    fetches, refreshes,
+    render(props) {
+      // a set-state during render re-renders straight away, the way React handles it
+      for (let n = 0; ; n++) {
+        if (n > 5) throw Error("render loop");
+        dirty = false; hook = 0; seen = [];
+        exports.InternDailyLog({ todayDate: TODAY, todayLog: "", recentLogs: [], stipend, ...props });
+        if (!dirty) return api;
+      }
+    },
+    area: () => seen.find((e) => e.type === "textarea").props,
+    save: () => seen.find((e) => e.type === "button" && e.props.className?.includes("btn-brand")).props,
+    refreshButton: () => seen.find((e) => e.type === "button" && e.props.children === "รีเฟรชหน้า"),
+    body: (i) => JSON.parse(fetches[i][1].body),
+  };
+  return api;
+}
+
+test("MF1: กด 'รีเฟรชหน้า' (router.refresh ไม่โหลดทั้งหน้า) แล้วโหลดได้ → ช่องเขียนเท่ากับบันทึกเดิม ไม่ใช่ข้อความค้าง", async () => {
+  const W = internLogs.TODAY_LOG_WARNING;
+  const m = mountDailyLog().render({ todayWarning: W, todayLog: "" });
+  assert.equal(m.area().readOnly, true, "textarea is locked while today's log is unknown");
+  assert.equal(m.save().disabled, true);
+  // text left in the box (typed before the lock, or by a script): must not survive the refresh
+  m.area().onChange({ target: { value: "ข้อความค้าง" } });
+  m.render({ todayWarning: W, todayLog: "" });
+  assert.equal(m.area().value, "ข้อความค้าง");
+  m.refreshButton().props.onClick();
+  assert.equal(m.refreshes.length, 1, "router.refresh, no full reload");
+  // the refreshed server props arrive in the same mounted component
+  m.render({ todayWarning: null, todayLog: "บันทึกเดิมเมื่อเช้า" });
+  assert.equal(m.area().value, "บันทึกเดิมเมื่อเช้า", "textarea now shows the saved log");
+  assert.equal(m.area().readOnly, false);
+  assert.equal(m.save().disabled, false);
+  assert.match(String(m.save().children.at(-1)), /อัปเดตบันทึก/);
+  await m.save().onClick();
+  assert.equal(m.fetches.length, 1);
+  assert.equal(m.body(0).content, "บันทึกเดิมเมื่อเช้า", "saving right away keeps the old log, it does not wipe it");
+  assert.equal(m.body(0).seen_existing, true);
+});
+
+test("MF1: ระหว่างพิมพ์ (ข้อมูลจากฐานไม่เปลี่ยน) ช่องเขียนไม่ถูกตั้งใหม่ · บันทึกครั้งแรกส่ง seen_existing=false ครั้งต่อไป true", async () => {
+  const m = mountDailyLog().render({ todayWarning: null, todayLog: "" });
+  assert.equal(m.area().readOnly, false);
+  m.area().onChange({ target: { value: "วันนี้เรียน SQL" } });
+  m.render({ todayWarning: null, todayLog: "" });
+  assert.equal(m.area().value, "วันนี้เรียน SQL", "typing is kept on a re-render with the same data");
+  await m.save().onClick();
+  assert.equal(m.body(0).seen_existing, false, "the page saw no log for today");
+  // a second save before router.refresh has brought the new todayLog is an edit of our own log
+  m.render({ todayWarning: null, todayLog: "" });
+  await m.save().onClick();
+  assert.equal(m.body(1).seen_existing, true);
+  m.render({ todayWarning: null, todayLog: "วันนี้เรียน SQL" });
+  assert.equal(m.area().value, "วันนี้เรียน SQL");
+});
+
+test("MF1/409: server ตอบ 409 → ข้อความไทยของ server ขึ้นใต้ช่องเขียน และข้อความที่พิมพ์ยังอยู่", async () => {
+  const m = mountDailyLog({ ok: false, status: 409, text: async () => internLogs.TODAY_LOG_EXISTS }).render({ todayLog: "" });
+  m.area().onChange({ target: { value: "ข้อความที่พิมพ์" } });
+  m.render({ todayLog: "" });
+  await m.save().onClick();
+  m.render({ todayLog: "" });
+  assert.equal(m.area().value, "ข้อความที่พิมพ์");
+  assert.equal(m.refreshes.length, 0);
+});
+
+// ---- SNOW PPL-48 (PPL-50): app/api/intern/log does not overwrite a log the page did not see ----
+function loadLogRoute(existing) {
+  const rows = new Map(existing.map((r) => [r.intern_id + "|" + r.log_date, { ...r }]));
+  const ops = [];
+  const admin = {
+    from(table) {
+      assert.equal(table, "intern_logs");
+      const run = (op, row, opts) => ({
+        select: () => ({
+          single: async () => {
+            ops.push({ op, opts });
+            const k = row.intern_id + "|" + row.log_date;
+            if (op === "insert" && rows.has(k)) return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint" } };
+            rows.set(k, { ...row });
+            return { data: { id: "x", ...row }, error: null };
+          },
+        }),
+      });
+      return { upsert: (row, opts) => run("upsert", row, opts), insert: (row) => run("insert", row) };
+    },
+  };
+  const route = load("app/api/intern/log/route.ts", {
+    "@/lib/auth": { getAccessContext: async () => ({ isOwner: false, employeeId: "i1" }) },
+    "@/lib/permissions": { can: () => false },
+    "@/lib/supabase/admin": { createAdminClient: () => admin },
+    "@/lib/utils": { todayBangkok: () => TODAY },
+    "@/lib/intern-logs": { TODAY_LOG_EXISTS: internLogs.TODAY_LOG_EXISTS },
+  }, { Response });
+  const post = async (body) => {
+    const res = await route.POST(new Request("http://x/api/intern/log", { method: "POST", body: JSON.stringify(body) }));
+    return { status: res.status, text: await res.text() };
+  };
+  return { post, rows, ops, row: () => rows.get("i1|" + TODAY) };
+}
+
+test("409: หน้าเว็บไม่เห็นบันทึก (seen_existing=false หรือไม่ส่งมา) แต่ฐานมีแล้ว → 409 ข้อความไทย บันทึกเดิมไม่เปลี่ยน", async () => {
+  for (const body of [{ content: "ทับ", log_date: TODAY, seen_existing: false }, { content: "ทับ", log_date: TODAY }, { content: "ทับ", log_date: TODAY, seen_existing: "true" }]) {
+    const r = loadLogRoute([{ intern_id: "i1", log_date: TODAY, content: "ของเดิม" }]);
+    const res = await r.post(body);
+    assert.equal(res.status, 409, JSON.stringify(body));
+    assert.equal(res.text, internLogs.TODAY_LOG_EXISTS);
+    assert.equal(r.row().content, "ของเดิม", "the saved log is untouched");
+    assert.deepEqual(r.ops.map((o) => o.op), ["insert"], "only an insert was tried, never an upsert");
+  }
+});
+
+test("409: กรณีปกติยังใช้ได้ · ยังไม่มีบันทึก → เพิ่มใหม่ 200 · เห็นบันทึกแล้ว (seen_existing=true) → แก้ของเดิม 200", async () => {
+  const a = loadLogRoute([]);
+  const r1 = await a.post({ content: "ใหม่", log_date: TODAY, seen_existing: false });
+  assert.equal(r1.status, 200);
+  assert.equal(a.row().content, "ใหม่");
+  const b = loadLogRoute([{ intern_id: "i1", log_date: TODAY, content: "ของเดิม" }]);
+  const r2 = await b.post({ content: "แก้แล้ว", log_date: TODAY, seen_existing: true });
+  assert.equal(r2.status, 200);
+  assert.equal(b.row().content, "แก้แล้ว");
+  assert.equal(JSON.stringify(b.ops), JSON.stringify([{ op: "upsert", opts: { onConflict: "intern_id,log_date" } }]));
+  assert.match(internLogs.TODAY_LOG_EXISTS, /ไม่บันทึกทับ/);
+});
+
+test("I6: รายการโหลดไม่สำเร็จ → ไม่ขึ้น 'ยังไม่มีบันทึกประจำวัน' ใต้กล่องเตือน (หน้าคน และ my-interns)", () => {
+  assert.match(read("components/people/EmployeeTabs.tsx"), /\) : intern\.logsWarning \? null \/\*[^*]*\*\/ : \(\s*<p className="text-sm text-muted">ยังไม่มีบันทึกประจำวัน<\/p>/);
+  assert.match(pages.myInterns, /\) : logsWarning \? null \/\*[^*]*\*\/ : \(\s*<p className="text-sm text-muted">ยังไม่มีบันทึกประจำวัน<\/p>/);
+  // and the heading does not say "แสดง 0 รายการล่าสุด" when the list did not load
+  assert.match(pages.myInterns, /\{logTotal > logs\.length && !logsWarning && \(\s*<span className="font-normal"> · แสดง/);
+});
+
+test("I7: ปุ่ม 'รีเฟรชหน้า' ขึ้นบรรทัดของตัวเอง (ไม่อยู่กลางข้อความ) และยังสูง 44px บนมือถือ", () => {
+  const m = mountDailyLog().render({ todayWarning: internLogs.TODAY_LOG_WARNING });
+  const cls = m.refreshButton().props.className;
+  assert.match(cls, /(^| )flex( |$)/);
+  assert.match(cls, /(^| )mt-1( |$)/);
+  assert.match(cls, /min-h-\[44px\] sm:min-h-0/);
+  assert.doesNotMatch(cls, /(^| )ml-2( |$)/);
 });
 
 test("I2/I3: กล่องเตือนบันทึกน้องฝึกเป็นแบบเดียวกันทุกจุด (AlertTriangle, role=status, ไม่มีอีโมจิ)", () => {
