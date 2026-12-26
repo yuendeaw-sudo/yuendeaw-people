@@ -1,12 +1,15 @@
 "use client";
 
-import { useId, useState, useTransition } from "react";
+import { useEffect, useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/Icon";
 import { LogWarning } from "@/components/intern/LogWarning";
 import { formatThaiDate, formatTHB } from "@/lib/utils";
 
 type Log = { log_date: string; content: string };
+
+/** PPL-75 (PPL-67 L1): how long "รีเฟรชแล้ว ข้อมูลเป็นล่าสุด" stays after a refresh has finished. */
+export const REFRESH_DONE_MS = 4000;
 type Stipend = {
   evalStatus: string | null; // null | pending | passed | failed
   stipendStart: string | null;
@@ -51,12 +54,21 @@ export function InternDailyLog({
   // comes from todayLog/wroteHere only, so the server answers 409 again instead of writing over another tab (MF1).
   const [refreshing, startRefresh] = useTransition();
   const [refreshAsked, setRefreshAsked] = useState(false);
+  // PPL-75 (PPL-67 L1): both "รีเฟรชหน้า" buttons (after a 409, and in the today-log warning) say when the refresh is done
+  const [refreshDone, setRefreshDone] = useState(false);
   if (refreshAsked && !refreshing) {
     setRefreshAsked(false);
     setConflict(false);
     setErr(null);
+    setRefreshDone(true);
   }
-  function refreshAfterConflict() {
+  useEffect(() => {
+    if (!refreshDone) return;
+    const t = setTimeout(() => setRefreshDone(false), REFRESH_DONE_MS);
+    return () => clearTimeout(t);
+  }, [refreshDone]);
+  function refreshPage() {
+    setRefreshDone(false);
     setRefreshAsked(true);
     startRefresh(() => router.refresh());
   }
@@ -167,8 +179,8 @@ export function InternDailyLog({
           <LogWarning id={`${logId}-today`} testId="intern-today-warning" className="mb-2">
             {todayWarning}
             {/* RAINBOW I7: ปุ่มขึ้นบรรทัดของตัวเอง ระยะบรรทัดของข้อความเตือนจึงเท่ากัน (ยังสูง 44px บนมือถือ) */}
-            <button type="button" onClick={() => router.refresh()} className="mt-1 flex items-center font-semibold underline underline-offset-2 min-h-[44px] sm:min-h-0">
-              รีเฟรชหน้า
+            <button type="button" onClick={refreshPage} disabled={refreshing} className="mt-1 flex items-center font-semibold underline underline-offset-2 min-h-[44px] sm:min-h-0">
+              {refreshing ? "กำลังรีเฟรช…" : "รีเฟรชหน้า"}
             </button>
           </LogWarning>
         )}
@@ -188,10 +200,14 @@ export function InternDailyLog({
           {err && <p className="text-sm text-rose mt-1">{err}</p>}
         </div>
         {conflict && (
-          <button type="button" onClick={refreshAfterConflict} disabled={refreshing} className="mt-1 flex items-center text-sm font-semibold text-rose underline underline-offset-2 min-h-[44px] sm:min-h-0 disabled:opacity-60">
+          <button type="button" onClick={refreshPage} disabled={refreshing} className="mt-1 flex items-center text-sm font-semibold text-rose underline underline-offset-2 min-h-[44px] sm:min-h-0 disabled:opacity-60">
             {refreshing ? "กำลังรีเฟรช…" : "รีเฟรชหน้า"}
           </button>
         )}
+        {/* PPL-75 (PPL-67 L1): the status wrapper stays in the page so the new line is read out */}
+        <div role="status" aria-atomic="true" data-testid="intern-refresh-done">
+          {refreshDone && <p className="text-xs text-muted mt-1">รีเฟรชแล้ว ข้อมูลเป็นล่าสุด</p>}
+        </div>
         <button
           onClick={save}
           disabled={busy || todayUnknown || conflict}

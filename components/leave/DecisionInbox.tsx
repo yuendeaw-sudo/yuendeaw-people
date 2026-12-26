@@ -14,7 +14,7 @@ export function DecisionInbox({ items }: { items: DecisionItem[] }) {
   return (
     <section aria-labelledby="decision-inbox-title" className="card border-amber-soft p-4" data-decision-inbox>
       <h2 id="decision-inbox-title" className="mb-2 flex items-center gap-2 text-base font-semibold">
-        <Icon name="Inbox" className="size-4 text-amber" aria-hidden="true" /> รอคุณตัดสินใจ
+        <Icon name="Inbox" className="size-4 text-amber-ink" aria-hidden="true" /> รอคุณตัดสินใจ
       </h2>
       <ul className="divide-y divide-sand/70">
         {items.map((item) => (

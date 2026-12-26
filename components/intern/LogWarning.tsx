@@ -22,7 +22,7 @@ export function LogWarning({
       role="status"
       id={id}
       data-testid={testId}
-      className={cn("flex items-start gap-2 rounded-lg bg-amber-soft px-3 py-2 text-xs text-[#7a5200]", className)}
+      className={cn("flex items-start gap-2 rounded-lg bg-amber-soft px-3 py-2 text-xs text-amber-ink", className)}
     >
       <Icon name="AlertTriangle" className="size-4 shrink-0" aria-hidden="true" />
       <span>{children}</span>

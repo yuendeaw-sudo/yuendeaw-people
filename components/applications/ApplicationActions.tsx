@@ -228,7 +228,7 @@ function InterviewModal({ app, employees, onClose, onDone }: { app: any; employe
             <p className="font-medium">นัดสัมภาษณ์เรียบร้อย</p>
             <a href={result.url} target="_blank" rel="noreferrer" className="btn-brand inline-flex"><Icon name="Video" className="size-4" /> เปิด Google Meet</a>
             {result.mock ? (
-              <p className="text-[11px] text-amber">* ลิงก์ทดสอบ (mock) — ตั้ง Google Service Account ใน Vercel เพื่อสร้าง Calendar/Meet จริง + ส่ง invite</p>
+              <p className="text-[11px] text-amber-ink">* ลิงก์ทดสอบ (mock) — ตั้ง Google Service Account ใน Vercel เพื่อสร้าง Calendar/Meet จริง + ส่ง invite</p>
             ) : (
               <p className="text-[11px] text-mint">✓ สร้าง Google Calendar + ส่ง invite ให้ผู้สมัครและผู้สัมภาษณ์แล้ว</p>
             )}

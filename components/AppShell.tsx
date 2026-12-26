@@ -136,7 +136,7 @@ function SidebarNav({ nav, pathname, onNavigate }: { nav: NavGroup[]; pathname: 
       <nav ref={ref} onScroll={measure} className="h-full overflow-y-auto scroll-pb-12 px-3 pb-4 space-y-5" data-sidebar-nav>
         {nav.map((group) => (
           <div key={group.section}>
-            <div className="px-3 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted/70">
+            <div className="px-3 mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
               {group.section}
             </div>
             <div className="space-y-0.5">

@@ -5,14 +5,19 @@ import { Icon } from "@/components/Icon";
 
 // B2: one green success bar for every form. Forms call announceSuccess("…") after the save worked;
 // the host (mounted once in AppShell) shows it at the top for 6 seconds or until closed.
+// PPL-75 (PPL-67 L3): a message that carries a warning (e.g. OT of a past month) stays 10 seconds so it can be read.
 // The live region is always in the page so screen readers read the new text.
 
 const EVENT = "ydp:status";
 const SHOW_MS = 6000;
+export const SHOW_MS_WITH_NOTE = 10000;
 
-export function announceSuccess(message: string) {
+type StatusDetail = { message: string; holdMs: number };
+
+export function announceSuccess(message: string, opts: { note?: boolean } = {}) {
   if (typeof window === "undefined") return;
-  window.dispatchEvent(new CustomEvent<string>(EVENT, { detail: message }));
+  const detail: StatusDetail = { message, holdMs: opts.note ? SHOW_MS_WITH_NOTE : SHOW_MS };
+  window.dispatchEvent(new CustomEvent<StatusDetail>(EVENT, { detail }));
 }
 
 export function StatusToastHost() {
@@ -21,11 +26,11 @@ export function StatusToastHost() {
 
   useEffect(() => {
     function onStatus(e: Event) {
-      const text = (e as CustomEvent<string>).detail;
-      if (!text) return;
-      setMessage(text);
+      const detail = (e as CustomEvent<StatusDetail | undefined>).detail;
+      if (!detail?.message) return;
+      setMessage(detail.message);
       if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => setMessage(null), SHOW_MS);
+      timer.current = setTimeout(() => setMessage(null), detail.holdMs || SHOW_MS);
     }
     window.addEventListener(EVENT, onStatus);
     return () => {

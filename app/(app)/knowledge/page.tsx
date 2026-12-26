@@ -47,7 +47,7 @@ export default async function KnowledgePage() {
           return (
             <div key={c.id}>
               <h2 className="text-sm font-semibold text-muted mb-2 flex items-center gap-2">
-                <Icon name="Folder" className="size-4 text-brand" /> {c.name}
+                <Icon name="Folder" className="size-4 text-gold" /> {c.name}
                 <span className="text-xs font-normal">({items.length})</span>
               </h2>
               {items.length ? (

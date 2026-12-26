@@ -194,7 +194,7 @@ export function LeaveRequestForm({
                 </select>
                 {/* C4 */}
                 {quotaUnknown ? (
-                  <div role="alert" data-testid="leave-limits-error" className="mt-1.5 rounded-xl bg-amber-soft text-[#7a5200] text-sm px-3 py-2 flex items-center gap-2">
+                  <div role="alert" data-testid="leave-limits-error" className="mt-1.5 rounded-xl bg-amber-soft text-amber-ink text-sm px-3 py-2 flex items-center gap-2">
                     <Icon name="AlertTriangle" className="size-4 shrink-0" />
                     โหลดสิทธิ์วันลาไม่สำเร็จ จึงแสดงวันคงเหลือไม่ได้ ยื่นได้ตามปกติ ระบบจะตรวจวันคงเหลือให้ตอนกดส่ง
                   </div>
@@ -241,7 +241,7 @@ export function LeaveRequestForm({
                 {/* L5 no working day = amber warning · otherwise the plain count */}
                 <div aria-live="polite" data-testid="leave-live-count">
                   {endBeforeStart ? null : dayCount === 0 ? (
-                    <div data-testid="leave-day-count" data-state="no-working-day" className={`rounded-xl bg-amber-soft text-[#7a5200] text-sm px-3 py-2 flex items-center gap-2${errorInAmber ? " ring-2 ring-[#7a5200]" : ""}`}>
+                    <div data-testid="leave-day-count" data-state="no-working-day" className={`rounded-xl bg-amber-soft text-amber-ink text-sm px-3 py-2 flex items-center gap-2${errorInAmber ? " ring-2 ring-amber-ink" : ""}`}>
                       <Icon name="AlertTriangle" className="size-4 shrink-0" />
                       {noWorkingDay}
                     </div>

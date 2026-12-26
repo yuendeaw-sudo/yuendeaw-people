@@ -362,7 +362,7 @@ function renderDailyLog(props) {
     fetch: async (...a) => { fetches.push(a); return { ok: true, text: async () => "" }; },
     setTimeout: () => 0,
     require: (name) => ({
-      react: { useId: () => "L", useState: (v) => [v, () => {}], useTransition: () => [false, (f) => f()] },
+      react: { useId: () => "L", useState: (v) => [v, () => {}], useTransition: () => [false, (f) => f()], useEffect: () => {} },
       "react/jsx-runtime": { jsx: rec, jsxs: rec, Fragment: "Fragment" },
       "next/navigation": { useRouter: () => ({ refresh: () => refreshes.push(1) }) },
       "@/components/Icon": { Icon: () => null },
@@ -431,7 +431,7 @@ function mountDailyLog(fetchReply = { ok: true, status: 200, text: async () => "
     fetch: async (...a) => { fetches.push(a); return fetchReply; },
     setTimeout: () => 0,
     require: (name) => ({
-      react: { useId: () => "L", useState, useTransition: () => [false, (f) => f()] },
+      react: { useId: () => "L", useState, useTransition: () => [false, (f) => f()], useEffect: () => {} },
       "react/jsx-runtime": { jsx: rec, jsxs: rec, Fragment: "Fragment" },
       "next/navigation": { useRouter: () => ({ refresh: () => refreshes.push(1) }) },
       "@/components/Icon": { Icon: () => null },
@@ -673,7 +673,7 @@ test("I2/I3: กล่องเตือนบันทึกน้องฝึ�
   const w = read("components/intern/LogWarning.tsx");
   assert.match(w, /role="status"/);
   assert.match(w, /<Icon name="AlertTriangle" className="size-4 shrink-0" aria-hidden="true" \/>/);
-  assert.match(w, /bg-amber-soft px-3 py-2 text-xs text-\[#7a5200\]/);
+  assert.match(w, /bg-amber-soft px-3 py-2 text-xs text-amber-ink"/);
   const files = { daily: read("components/intern/InternDailyLog.tsx"), tabs: read("components/people/EmployeeTabs.tsx"), my: pages.myInterns };
   for (const [k, s] of Object.entries(files)) {
     assert.doesNotMatch(s, /role="alert"[^>]*>⚠️/, k + ": no emoji alert boxes left");
