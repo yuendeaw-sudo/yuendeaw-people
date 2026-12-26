@@ -26,10 +26,14 @@ export type InternLogSummary = {
   error: string | null;
   /** ข้อความเตือนสำหรับแสดงข้างตัวเลขเบี้ยฝึก เมื่อดึงไม่สำเร็จหรือไม่ครบ (null = ไม่ต้องเตือน) */
   warning: string | null;
-  /** ข้อความผิดพลาดตอนดึงรายการล่าสุด / ยอดรวม / บันทึกวันนี้ (null = ดึงได้) · SNOW (ต่ำ) PPL-37 */
+  /** ข้อความผิดพลาดตอนดึงรายการล่าสุด / ยอดรวม (null = ดึงได้) · SNOW (ต่ำ) PPL-37 */
   listError: string | null;
   /** ข้อความเตือนสำหรับแสดงเหนือรายการบันทึก (null = ไม่ต้องเตือน) */
   listWarning: string | null;
+  /** ข้อความผิดพลาดตอนดึงบันทึกของวันนี้ (null = ดึงได้) · RAINBOW I1 PPL-42 */
+  todayError: string | null;
+  /** ข้อความเตือนเหนือช่องเขียน: โหลดบันทึกวันนี้ไม่ได้ → อาจบันทึกทับของเดิม (null = ไม่ต้องเตือน) */
+  todayWarning: string | null;
 };
 
 /** ข้อความเตือนเมื่อวันที่สำหรับคำนวณเบี้ยฝึกโหลดไม่สำเร็จหรือไม่ครบ */
@@ -39,9 +43,18 @@ export function logSummaryWarning(s: { error: string | null; truncated: boolean 
   return null;
 }
 
-/** ข้อความเตือนเมื่อรายการบันทึกล่าสุด ยอดรวม หรือบันทึกวันนี้โหลดไม่สำเร็จ */
+/** ข้อความเตือนเมื่อรายการบันทึกล่าสุดหรือยอดรวมโหลดไม่สำเร็จ (RAINBOW I4: ไม่พูดว่า "ด้านล่าง" เพราะรายการอาจไม่มีให้ดูเลย) */
 export function logListWarning(listError: string | null): string | null {
-  return listError ? "โหลดรายการบันทึกล่าสุดหรือจำนวนทั้งหมดไม่สำเร็จ รายการและตัวเลขด้านล่างอาจไม่ครบ ลองรีเฟรชหน้า" : null;
+  return listError ? "โหลดรายการบันทึกล่าสุดหรือจำนวนทั้งหมดไม่สำเร็จ รายการและตัวเลขอาจไม่ครบ ลองรีเฟรชหน้า" : null;
+}
+
+/**
+ * RAINBOW I1: ถ้าโหลดบันทึกของวันนี้ไม่ได้ ช่องเขียนจะว่าง และการบันทึก (upsert ที่ app/api/intern/log/route.ts)
+ * จะทับของเดิมที่เขียนไว้แล้ว → เตือนเหนือช่องเขียน และหน้าเขียนต้องปิดปุ่มบันทึกจนกว่าจะโหลดได้
+ */
+export const TODAY_LOG_WARNING = "โหลดบันทึกของวันนี้ไม่สำเร็จ ถ้าวันนี้เขียนไว้แล้ว ให้รีเฟรชหน้าก่อน จะได้ไม่บันทึกทับ";
+export function logTodayWarning(todayError: string | null): string | null {
+  return todayError ? TODAY_LOG_WARNING : null;
 }
 
 /** วันแรกที่ต้องมี log จึงนับเบี้ย = วันที่ช้ากว่าระหว่างวันเริ่มเบี้ยกับ LOG_REQUIRED_FROM; ยังไม่มีเบี้ย → null */
@@ -88,8 +101,9 @@ export async function loadInternLogSummary(
   const recent: InternLog[] = (recentRes?.data ?? []) as InternLog[];
   // เดิมเงียบ: ดึงรายการ/ยอดรวมไม่สำเร็จ → รายการว่างและยอด 0 เหมือน "ยังไม่มีบันทึก"
   const listError: string | null =
-    recentRes?.error?.message ?? countRes?.error?.message ?? todayRes?.error?.message ??
-    (recentRes?.error || countRes?.error || todayRes?.error ? "error" : null);
+    recentRes?.error?.message ?? countRes?.error?.message ?? (recentRes?.error || countRes?.error ? "error" : null);
+  // แยกจาก listError (RAINBOW I1): บันทึกวันนี้หายแปลว่าเสี่ยงบันทึกทับ ไม่ใช่แค่รายการไม่ครบ
+  const todayError: string | null = todayRes?.error ? todayRes.error.message || "error" : null;
   return {
     recent,
     total: typeof countRes?.count === "number" ? countRes.count : recent.length,
@@ -100,5 +114,7 @@ export async function loadInternLogSummary(
     warning: logSummaryWarning(dates),
     listError,
     listWarning: logListWarning(listError),
+    todayError,
+    todayWarning: logTodayWarning(todayError),
   };
 }

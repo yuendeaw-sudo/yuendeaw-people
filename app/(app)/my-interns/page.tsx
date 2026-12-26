@@ -3,6 +3,7 @@ import { getAccessContext } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { PageHeader, Card, EmptyState, Avatar, Badge } from "@/components/ui";
+import { LogWarning } from "@/components/intern/LogWarning";
 import { formatThaiDate, formatTHB, todayBangkok } from "@/lib/utils";
 import { stipendDays, evalDueFromStart, internEvalState, DEFAULT_STIPEND } from "@/lib/intern";
 import { InternEvaluation } from "@/components/intern/InternEvaluation";
@@ -97,7 +98,7 @@ export default async function MyInternsPage() {
                     {state.stage === "passed" ? (
                       <span className="text-mint">
                         เบี้ยเดือนนี้ {monthDays} วัน · {formatTHB(monthDays * rate)} (รวม {totalDays} วัน)
-                        {logWarning && <span role="alert" className="block mt-1 text-amber-700">⚠️ {logWarning}</span>}
+                        {logWarning && <LogWarning className="mt-1">{logWarning}</LogWarning>}
                       </span>
                     ) : state.stage === "mentor_passed" ? (
                       <span className="text-amber-700">พี่เลี้ยงประเมินผ่านแล้ว · รอเจ้าของอนุมัติเพื่อเริ่มเบี้ย</span>
@@ -125,7 +126,7 @@ export default async function MyInternsPage() {
                 )}
               </h4>
               {logsWarning && (
-                <p role="alert" data-testid="intern-logs-warning" className="mb-2 text-xs rounded-lg bg-amber-soft px-2 py-1 text-ink/80">⚠️ {logsWarning}</p>
+                <LogWarning testId="intern-logs-warning" className="mb-2">{logsWarning}</LogWarning>
               )}
               {logs.length ? (
                 <div className="space-y-2 max-h-96 overflow-auto pr-1">

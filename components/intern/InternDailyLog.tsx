@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/Icon";
+import { LogWarning } from "@/components/intern/LogWarning";
 import { formatThaiDate, formatTHB } from "@/lib/utils";
 
 type Log = { log_date: string; content: string };
@@ -25,6 +26,7 @@ export function InternDailyLog({
   recentLogs,
   stipend,
   logsWarning = null,
+  todayWarning = null,
 }: {
   todayDate: string;
   todayLog: string;
@@ -32,6 +34,8 @@ export function InternDailyLog({
   stipend: Stipend;
   /** DATA-14: รายการ/ยอดรวม/บันทึกวันนี้โหลดไม่สำเร็จ */
   logsWarning?: string | null;
+  /** RAINBOW I1: บันทึกของวันนี้โหลดไม่สำเร็จ → เตือนเหนือช่องเขียน และปิดปุ่มบันทึก กันทับของเดิม */
+  todayWarning?: string | null;
 }) {
   const router = useRouter();
   const [content, setContent] = useState(todayLog);
@@ -40,8 +44,10 @@ export function InternDailyLog({
   const [saved, setSaved] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const passed = stipend.evalStatus === "passed";
+  const todayUnknown = !!todayWarning; // ไม่รู้ว่าวันนี้เขียนไว้แล้วหรือยัง → ห้ามบันทึก (upsert จะทับ)
 
   async function save() {
+    if (todayUnknown) return;
     if (!content.trim()) return setErr("เขียนบันทึกก่อนนะ");
     setBusy(true);
     setErr(null);
@@ -86,7 +92,7 @@ export function InternDailyLog({
               <span className="text-muted">รวมทั้งหมด: {stipend.totalDays} วัน · {formatTHB(stipend.totalEarned)}</span>
             </div>
             {stipend.warning && (
-              <p role="alert" className="mt-2 text-xs rounded-lg bg-amber-soft px-3 py-2 text-ink/80">⚠️ {stipend.warning}</p>
+              <LogWarning className="mt-2">{stipend.warning}</LogWarning>
             )}
           </>
         ) : (
@@ -110,15 +116,29 @@ export function InternDailyLog({
           <label htmlFor={logId} className="font-semibold text-sm">บันทึกวันนี้ · {formatThaiDate(todayDate)}</label>
           {todayLog && <span className="chip bg-mint-soft text-mint text-[11px]">✓ เขียนแล้ว</span>}
         </div>
+        {todayWarning && (
+          <LogWarning id={`${logId}-today`} testId="intern-today-warning" className="mb-2">
+            {todayWarning}
+            <button type="button" onClick={() => router.refresh()} className="ml-2 font-semibold underline underline-offset-2 min-h-[44px] sm:min-h-0">
+              รีเฟรชหน้า
+            </button>
+          </LogWarning>
+        )}
         <textarea
           id={logId}
           className="input min-h-28"
           placeholder="วันนี้ทำอะไรบ้าง เรียนรู้อะไร ติดปัญหาตรงไหน…"
           value={content}
           onChange={(e) => setContent(e.target.value)}
+          aria-describedby={todayWarning ? `${logId}-today` : undefined}
         />
         {err && <p className="text-sm text-rose mt-1">{err}</p>}
-        <button onClick={save} disabled={busy} className="btn-brand mt-2 min-h-[44px]">
+        <button
+          onClick={save}
+          disabled={busy || todayUnknown}
+          aria-describedby={todayWarning ? `${logId}-today` : undefined}
+          className="btn-brand mt-2 min-h-[44px] disabled:opacity-50 disabled:cursor-not-allowed"
+        >
           <Icon name={saved ? "Check" : "Save"} className="size-4" />
           {busy ? "กำลังบันทึก…" : saved ? "บันทึกแล้ว" : todayLog ? "อัปเดตบันทึก" : "บันทึกเข้างานวันนี้"}
         </button>
@@ -129,7 +149,7 @@ export function InternDailyLog({
 
       {/* ประวัติบันทึก */}
       {logsWarning && (
-        <p role="alert" data-testid="intern-logs-warning" className="text-xs rounded-lg bg-amber-soft px-3 py-2 text-ink/80">⚠️ {logsWarning}</p>
+        <LogWarning testId="intern-logs-warning">{logsWarning}</LogWarning>
       )}
       {recentLogs.length > 0 && (
         <div>

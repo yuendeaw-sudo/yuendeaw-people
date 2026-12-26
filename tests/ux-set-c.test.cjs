@@ -169,5 +169,5 @@ test("C5: intern log textarea has a label and the save button is ≥44px", () =>
   const src = read("components/intern/InternDailyLog.tsx");
   assert.match(src, /<label htmlFor=\{logId\}/);
   assert.match(src, /<textarea\s+id=\{logId\}/);
-  assert.match(src, /className="btn-brand mt-2 min-h-\[44px\]"/);
+  assert.match(src, /className="btn-brand mt-2 min-h-\[44px\]( [^"]*)?"/); // PPL-42 adds disabled: styles
 });

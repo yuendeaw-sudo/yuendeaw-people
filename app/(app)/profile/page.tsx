@@ -91,6 +91,7 @@ export default async function ProfilePage() {
       todayLog: logSum.todayLog?.content ?? "",
       recentLogs: logSum.recent,
       logsWarning: logSum.listWarning,
+      todayWarning: logSum.todayWarning,
       stipend: {
         evalStatus: ev?.status ?? null,
         stipendStart,

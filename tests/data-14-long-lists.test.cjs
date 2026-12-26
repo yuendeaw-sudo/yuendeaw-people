@@ -321,15 +321,111 @@ test("intern-logs: รายการล่าสุด / ยอดรวม / �
       return b;
     },
   });
-  for (const which of ["recent", "count", "today"]) {
+  for (const which of ["recent", "count"]) {
     const s = await internLogs.loadInternLogSummary(failOn(which), "i1", { stipendStart: "2026-07-01", today: TODAY, recent: 10 });
     assert.equal(s.listError, "boom-" + which, which);
     assert.match(s.listWarning, /โหลดรายการบันทึกล่าสุดหรือจำนวนทั้งหมดไม่สำเร็จ/, which);
+    assert.doesNotMatch(s.listWarning, /ด้านล่าง/, which + ": I4 no 'ด้านล่าง'");
+    assert.equal(s.todayError, null, which + ": บันทึกวันนี้ยังโหลดได้ ไม่ปิดปุ่มบันทึก");
+    assert.equal(s.todayWarning, null, which);
     assert.equal(s.error, null, which + ": ช่วงคำนวณเบี้ยยังโหลดได้ ไม่เตือนเรื่องเบี้ย");
   }
+  // RAINBOW I1: บันทึกวันนี้โหลดไม่ได้ → todayError แยกจาก listError
+  const t = await internLogs.loadInternLogSummary(failOn("today"), "i1", { stipendStart: "2026-07-01", today: TODAY, recent: 10 });
+  assert.equal(t.todayError, "boom-today");
+  assert.equal(t.todayWarning, "โหลดบันทึกของวันนี้ไม่สำเร็จ ถ้าวันนี้เขียนไว้แล้ว ให้รีเฟรชหน้าก่อน จะได้ไม่บันทึกทับ");
+  assert.equal(t.todayLog, null, "ไม่มีบันทึกวันนี้ให้ใส่ช่องเขียน (เหตุที่ต้องกันบันทึกทับ)");
+  assert.equal(t.listError, null, "รายการล่าสุดและยอดรวมยังโหลดได้");
+  assert.equal(t.listWarning, null);
+  assert.equal(t.recent.length, 10);
   const ok = await internLogs.loadInternLogSummary(base, "i1", { stipendStart: "2026-07-01", today: TODAY, recent: 10 });
   assert.equal(ok.listError, null);
   assert.equal(ok.listWarning, null);
+  assert.equal(ok.todayError, null);
+  assert.equal(ok.todayWarning, null);
+  assert.equal(ok.todayLog?.log_date, TODAY, "ปกติโหลดบันทึกวันนี้ได้");
+});
+
+// ---- RAINBOW I1: render InternDailyLog with React stubbed, check the warning order and the save button ----
+function renderDailyLog(props) {
+  const js = ts.transpileModule(fs.readFileSync("components/intern/InternDailyLog.tsx", "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText;
+  const seen = []; const fetches = []; const refreshes = [];
+  // components arrive as functions (jsx does not call them): record them by name
+  const rec = (type, p) => { const t = typeof type === "function" ? type.name : type; seen.push({ type: t, props: p ?? {} }); return { type: t, props: p ?? {} }; };
+  const LogWarning = function LogWarning() { return null; };
+  const exports = {};
+  vm.runInNewContext(js, {
+    exports, Promise, JSON, String,
+    fetch: async (...a) => { fetches.push(a); return { ok: true, text: async () => "" }; },
+    setTimeout: () => 0,
+    require: (name) => ({
+      react: { useId: () => "L", useState: (v) => [v, () => {}] },
+      "react/jsx-runtime": { jsx: rec, jsxs: rec, Fragment: "Fragment" },
+      "next/navigation": { useRouter: () => ({ refresh: () => refreshes.push(1) }) },
+      "@/components/Icon": { Icon: () => null },
+      "@/components/intern/LogWarning": { LogWarning },
+      "@/lib/utils": { formatThaiDate: (d) => d, formatTHB: (n) => String(n) },
+    })[name] ?? (() => { throw Error("Unexpected dependency: " + name); })(),
+  });
+  const stipend = { evalStatus: null, stipendStart: null, rate: 200, monthDays: 0, monthEarned: 0, totalDays: 0, totalEarned: 0 };
+  exports.InternDailyLog({ todayDate: TODAY, todayLog: "", recentLogs: [], stipend, ...props });
+  const idx = (pred) => seen.findIndex(pred);
+  return { seen, fetches, refreshes, idx };
+}
+
+test("I1: บันทึกวันนี้โหลดไม่ได้ → กล่องเหลืองเหนือช่องเขียน ปุ่มบันทึกถูกปิด กดแล้วไม่ส่งอะไร", async () => {
+  const W = internLogs.TODAY_LOG_WARNING;
+  const r = renderDailyLog({ todayWarning: W, todayLog: "" });
+  const warn = r.idx((e) => e.type === "LogWarning" && e.props.testId === "intern-today-warning");
+  const area = r.idx((e) => e.type === "textarea");
+  const btn = r.seen.find((e) => e.type === "button" && e.props.onClick && e.props.className?.includes("btn-brand"));
+  assert.ok(warn >= 0, "warning shown");
+  assert.ok(warn < area, "warning sits above the textarea");
+  assert.equal(r.seen[warn].props.children[0], W, "exact Thai sentence");
+  assert.equal(r.seen[warn].props.id, "L-today");
+  assert.equal(r.seen[area].props["aria-describedby"], "L-today");
+  assert.equal(btn.props.disabled, true, "save is disabled until today's log loads");
+  assert.equal(btn.props["aria-describedby"], "L-today");
+  await btn.props.onClick();
+  assert.equal(r.fetches.length, 0, "nothing is posted even if the click gets through");
+  const refresh = r.seen.find((e) => e.type === "button" && e.props.type === "button" && e.props.children === "รีเฟรชหน้า");
+  assert.ok(refresh, "a refresh button inside the warning");
+  refresh.props.onClick();
+  assert.equal(r.refreshes.length, 1);
+});
+
+test("I1: โหลดปกติ → ไม่มีกล่องเหลือง ปุ่มบันทึกใช้ได้ และส่งบันทึกได้ตามเดิม", async () => {
+  const r = renderDailyLog({ todayWarning: null, todayLog: "เขียนแล้ว" });
+  assert.equal(r.idx((e) => e.props.testId === "intern-today-warning"), -1);
+  const btn = r.seen.find((e) => e.type === "button" && e.props.onClick && e.props.className?.includes("btn-brand"));
+  assert.equal(btn.props.disabled, false);
+  assert.equal(r.seen.find((e) => e.type === "textarea").props["aria-describedby"], undefined);
+  await btn.props.onClick();
+  assert.equal(r.fetches.length, 1);
+  assert.equal(JSON.parse(r.fetches[0][1].body).content, "เขียนแล้ว");
+});
+
+test("I1: หน้าที่มีช่องเขียน (dashboard, profile) ส่ง todayWarning ต่อให้ InternDailyLog", () => {
+  for (const k of ["profile", "dashboard"]) assert.match(pages[k], /todayWarning: logSum\.todayWarning/, k);
+  // API ยังเป็น upsert เหมือนเดิม: การกันทับอยู่ที่หน้าเขียน
+  assert.match(read("app/api/intern/log/route.ts"), /\.upsert\(\{ intern_id: internId, log_date: logDate, content \}, \{ onConflict: "intern_id,log_date" \}\)/);
+});
+
+test("I2/I3: กล่องเตือนบันทึกน้องฝึกเป็นแบบเดียวกันทุกจุด (AlertTriangle, role=status, ไม่มีอีโมจิ)", () => {
+  const w = read("components/intern/LogWarning.tsx");
+  assert.match(w, /role="status"/);
+  assert.match(w, /<Icon name="AlertTriangle" className="size-4 shrink-0" aria-hidden="true" \/>/);
+  assert.match(w, /bg-amber-soft px-3 py-2 text-xs text-\[#7a5200\]/);
+  const files = { daily: read("components/intern/InternDailyLog.tsx"), tabs: read("components/people/EmployeeTabs.tsx"), my: pages.myInterns };
+  for (const [k, s] of Object.entries(files)) {
+    assert.doesNotMatch(s, /role="alert"[^>]*>⚠️/, k + ": no emoji alert boxes left");
+    assert.match(s, /<LogWarning testId="intern-logs-warning"/, k + ": list warning uses LogWarning");
+  }
+  assert.match(files.daily, /<LogWarning className="mt-2">\{stipend\.warning\}<\/LogWarning>/);
+  assert.match(files.tabs, /<LogWarning className="mt-1">\{intern\.stipend\.warning\}<\/LogWarning>/);
+  assert.match(files.my, /<LogWarning className="mt-1">\{logWarning\}<\/LogWarning>/);
 });
 
 test("intern-logs: ข้อความเตือนรายการแสดงทุกหน้าที่มีรายการบันทึก", () => {
