@@ -82,7 +82,7 @@ git push -u origin main
 
 **Storage** — bucket `leave-evidence` (private) สร้างไว้แล้ว ✅
 
-**Database** — migrations 0001–0006 + ALTER 0005 รันแล้ว ✅
+**Database** — migration ไฟล์ไหนรันที่ฐานไหนแล้ว ดู [docs/migrations.md](docs/migrations.md) (ในฐานดูได้ที่ `supabase_migrations.schema_migrations`)
 
 ---
 
