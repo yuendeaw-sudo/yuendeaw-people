@@ -33,7 +33,7 @@ body {
     @apply btn border border-sand bg-surface text-ink hover:bg-sand/40;
   }
   .input {
-    @apply w-full rounded-xl border border-sand bg-surface px-3.5 py-2.5 text-sm outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20 placeholder:text-muted/60;
+    @apply w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm outline-none transition focus:border-gold focus:ring-2 focus:ring-brand/45 placeholder:text-muted;
   }
   .label {
     @apply block text-sm font-medium text-ink mb-1.5;

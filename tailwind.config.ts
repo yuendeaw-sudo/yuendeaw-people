@@ -17,6 +17,7 @@ const config: Config = {
         paper: "#FAF7F2", // app background (warm off-white)
         surface: "#FFFFFF", // cards
         sand: "#F1ECE2", // subtle fills / borders
+        line: "#8F877C", // PPL-68: form field borders — ≥3:1 on white 3.54 · paper 3.32 · sand 3.01
         // text
         ink: "#1C1A17", // primary text
         muted: "#7A736A", // secondary text
@@ -30,7 +31,7 @@ const config: Config = {
         "mint-soft": "#DDF3EA",
         amber: "#E8A317", // warning / pending
         "amber-soft": "#FBF0D6",
-        rose: "#E5484D", // danger / incident
+        rose: "#B92B30", // danger / incident — PPL-68: AA text on white 6.09 · paper 5.69 · sand 5.17 · rose-soft 4.99 (was #E5484D, 3.91)
         "rose-soft": "#FBE3E4",
       },
       borderRadius: {
