@@ -171,8 +171,10 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
                         {r.wht ? <span className="text-rose">−{formatTHB(r.wht)}</span> : "—"}
                       </td>
                       <td className="px-2 py-3 text-right font-semibold whitespace-nowrap">
-                        {/* RAINBOW P2: ฿0 for someone paid another way reads as "pay nothing" */}
-                        {r.net === 0 && r.otherComp.length ? <span data-payroll-separate className="font-normal text-muted">แยกคิด</span> : formatTHB(r.net)}
+                        {/* RAINBOW P2: ฿0 for someone paid another way reads as "pay nothing" · T3: same for someone with no compensation at all (CSV keeps 0) */}
+                        {r.net === 0 && r.otherComp.length ? <span data-payroll-separate className="font-normal text-muted">แยกคิด</span>
+                          : r.net === 0 && r.noComp ? <span data-payroll-unset className="font-normal text-muted">ยังไม่ตั้งค่า</span>
+                          : formatTHB(r.net)}
                       </td>
                     </tr>
                   );

@@ -95,6 +95,7 @@ export type PayrollRow = {
   sso: number; // หักประกันสังคม
   wht: number; // หัก ณ ที่จ่าย
   net: number; // ยอดสุทธิ (หลังหัก)
+  noComp: boolean; // T3: ไม่ใช่เด็กฝึก และไม่มีค่าตอบแทนในแฟ้มเลยสักแถว (ทุกประเภท ทุกช่วงวันที่) = ยังไม่ตั้งค่า
   bankName: string | null; // สำหรับโอนเงิน
   bankAccount: string | null;
   startDate: string | null; // ใช้เรียงตามอายุงาน
@@ -128,6 +129,8 @@ export async function computePayroll(supabase: any, year: number, month: number,
 
   // ใช้เฉพาะค่าตอบแทนที่มีผลในเดือนนี้ (ไม่เริ่มหลังสิ้นเดือน ไม่สิ้นสุดก่อนต้นเดือน) และแยกรายเดือนออกจากแบบอื่น (DATA-10)
   const { monthly: monthlyComp, other: otherComp } = pickCompForMonth(comp ?? [], start, end);
+  // T3: คนที่มีค่าตอบแทนในแฟ้มอย่างน้อยหนึ่งแถว (ไม่ว่ามีผลเดือนไหน) ถือว่าตั้งค่าแล้ว
+  const hasAnyComp = new Set<string>((comp ?? []).map((c: CompRow) => c.employee_id));
   const logsByIntern: Record<string, string[]> = {};
   for (const l of internLogs ?? []) (logsByIntern[l.intern_id] ??= []).push(l.log_date);
 
@@ -179,6 +182,7 @@ export async function computePayroll(supabase: any, year: number, month: number,
       sso,
       wht,
       net: pay + otV + bonusV + welfareV - sso - wht,
+      noComp: !isIntern && !hasAnyComp.has(e.id),
       bankName: e.bank_name ?? null,
       bankAccount: e.bank_account ?? null,
       startDate: e.start_date ?? null,

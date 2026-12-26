@@ -317,3 +317,44 @@ test("DATA-10 T2: no '—' above the other-compensation badge; '—' stays for n
   assert.equal(payCells.length, 3);
   assert.deepEqual(payCells.map((p) => p.children[0]), [null, "—", "20000"]);
 });
+
+// ---- PPL-58: RAINBOW T3 (owner chose "ยังไม่ตั้งค่า"): net of someone with no compensation at all is not ฿0 on the page; CSV keeps 0 ----
+test("DATA-10 T3: noComp is true only for a non-intern with no compensation row at all", async () => {
+  const { rows } = await run(
+    [EMP("none"), EMP("paid"), EMP("other", { social_security: "none" }), EMP("ended"), EMP("future"), EMP("zero"), EMP("i", { employment_types: { name: "ฝึกงาน", key: "intern" } })],
+    [COMP("paid", "monthly_salary", 20000, "2026-01-01"), COMP("other", "per_show", 3000, "2026-01-01"), COMP("ended", "monthly_salary", 18000, "2025-01-01", "2026-06-30"), COMP("future", "monthly_salary", 18000, "2027-01-01"), COMP("zero", "monthly_salary", 0, "2026-01-01")]
+  );
+  const r = byId(rows);
+  assert.equal(r.none.noComp, true, "nothing in the file → not set up");
+  assert.equal(r.none.net, 0, "the number itself is unchanged (formula untouched)");
+  for (const id of ["paid", "other", "ended", "future", "zero", "i"]) assert.equal(r[id].noComp, false, `${id}: has a row (or is an intern on stipend) → set up`);
+  assert.equal(r.ended.net, 0, "comp that ended earlier still reads ฿0, not ยังไม่ตั้งค่า");
+});
+
+test("DATA-10 T3: page shows a muted ยังไม่ตั้งค่า instead of ฿0; แยกคิด, real ฿0 and amounts stay; CSV keeps 0", async () => {
+  const base = { code: "A", name: "QA a", type: "ประจำ", status: "active", pay: 0, otherComp: [], ot: 0, bonus: 0, welfare: 0, sso: 0, wht: 0, net: 0, bankName: null, bankAccount: null };
+  const unset = { ...base, employeeId: "u", noComp: true };
+  const zero = { ...base, employeeId: "z", noComp: false };
+  const other = { ...base, employeeId: "o", noComp: false, otherComp: [{ compType: "per_show", label: "ต่อโชว์", unit: "โชว์", rate: 3000 }] };
+  const bonusOnly = { ...base, employeeId: "b", noComp: true, bonus: 500, net: 500 };
+  const paid = { ...base, employeeId: "p", noComp: false, pay: 20000, sso: 875, net: 19125 };
+  const h = harness({ rows: [unset, zero, other, bonusOnly, paid], total: 19625 });
+  await load("app/(app)/payroll/page.tsx", h.mocks).default({ searchParams: Promise.resolve({ year: "2026", month: "12" }) });
+  const unsetCells = h.seen.props.filter((p) => p["data-payroll-unset"] !== undefined);
+  assert.equal(unsetCells.length, 1, "only the person with no compensation at all");
+  assert.equal(unsetCells[0].children, "ยังไม่ตั้งค่า");
+  assert.equal(unsetCells[0].className, "font-normal text-muted", "muted, not bold like an amount");
+  assert.equal(h.seen.props.filter((p) => p["data-payroll-separate"] !== undefined).length, 1, "แยกคิด still for other-comp");
+  const netCells = h.seen.props.filter((p) => /font-semibold whitespace-nowrap/.test(p.className ?? "") && /text-right/.test(p.className ?? ""));
+  assert.equal(netCells.length, 5, "5 net cells");
+  assert.deepEqual(netCells.map((p) => (typeof p.children === "string" ? p.children : "span")), ["span", "0", "span", "500", "19125"], "real ฿0 (comp set) and amounts unchanged; noComp with a bonus shows the number");
+  assert.ok(h.seen.props.some((p) => p.children === "19625"), "footer total unchanged");
+
+  const csv = await (await load("app/api/payroll/export/route.ts", h.mocks).GET(new Request("http://localhost/api/payroll/export?year=2026&month=12"))).text();
+  const lines = csv.split("\r\n");
+  assert.equal(lines.length, 7, "header + 5 rows + total");
+  const netCol = lines[0].replace(/^\uFEFF/, "").split(",").indexOf("สุทธิ");
+  assert.equal(netCol, 10);
+  assert.deepEqual(lines.slice(1, 6).map((l) => l.split(",")[netCol]), ["0", "0", "0", "500", "19125"], "CSV keeps the number 0 (finance file format unchanged)");
+  assert.doesNotMatch(csv, /ยังไม่ตั้งค่า/, "the word is page-only");
+});
