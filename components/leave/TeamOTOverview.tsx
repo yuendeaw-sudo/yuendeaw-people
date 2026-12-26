@@ -14,7 +14,8 @@ import { visiblePendingOT, type OTDecider } from "@/lib/ot-approval";
 //  - ล่าสุด: 10 ใบที่ตัดสินแล้ว (แสดงอย่างเดียว ไม่ใช้คำนวณ)
 export async function TeamOTOverview({ viewer }: { viewer: OTDecider }) {
   const admin = createAdminClient();
-  const range = monthRange(bangkokToday());
+  const today = bangkokToday();
+  const range = monthRange(today);
   const cols =
     "id, employee_id, work_date, ot_type, amount, hours, reason, status, created_at, employees!ot_requests_employee_id_fkey(first_name, nickname)";
   const [pendingRes, monthRes, historyRes] = await Promise.all([
@@ -62,7 +63,7 @@ export async function TeamOTOverview({ viewer }: { viewer: OTDecider }) {
             <Icon name="Inbox" className="size-3.5" /> รออนุมัติ ({pending.length})
           </p>
           <div className="space-y-2">
-            {pending.map((r: any) => <OTApprovalRow key={r.id} req={r} />)}
+            {pending.map((r: any) => <OTApprovalRow key={r.id} req={r} today={today} />)}
           </div>
         </div>
       )}

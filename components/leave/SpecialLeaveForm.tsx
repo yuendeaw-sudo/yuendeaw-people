@@ -9,7 +9,7 @@ import { notifyEmployee } from "@/lib/notify";
 import { Modal, ModalTitle } from "@/components/Modal";
 import { friendlyError } from "@/lib/friendly-error";
 import { announceSuccess } from "@/components/StatusToast";
-import { countLeaveDays } from "@/lib/leave";
+import { countLeaveDays, singleWeekendDay } from "@/lib/leave";
 
 type Emp = { id: string; name: string };
 type LType = { id: string; name: string; key?: string };
@@ -29,6 +29,7 @@ export function SpecialLeaveForm({ employees, leaveTypes }: { employees: Emp[]; 
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [nudge, setNudge] = useState(0); // RAINBOW P2 (PPL-64): each blocked submit is read out again
 
   function set<K extends keyof typeof f>(k: K, v: string) {
     setF((s) => ({ ...s, [k]: v }));
@@ -41,11 +42,17 @@ export function SpecialLeaveForm({ employees, leaveTypes }: { employees: Emp[]; 
   // SNOW seq 609 / RAINBOW L2: 0 or negative days would not use leave (or would give it back)
   const total = f.days ? Number(f.days) : autoDays;
   // RAINBOW S1: a typed 0 or negative number is always flagged, whatever the dates say
+  // RAINBOW P1 (PPL-64): one date is not a "ช่วง" (range)
+  const weekendDay = singleWeekendDay(f.start, f.end || f.start);
   const daysProblem = f.days && !(Number(f.days) > 0)
     ? "จำนวนวันต้องมากกว่า 0"
     : !f.days && f.start && !endBeforeStart && autoDays <= 0
-      ? "ช่วงที่เลือกเป็นเสาร์อาทิตย์ทั้งหมด (0 วันทำการ) ถ้าต้องบันทึกจริงให้กรอกจำนวนวัน"
+      ? weekendDay
+        ? `วันที่เลือกเป็น${weekendDay} (0 วันทำการ) ถ้าต้องบันทึกจริงให้กรอกจำนวนวัน`
+        : "ช่วงที่เลือกเป็นเสาร์อาทิตย์ทั้งหมด (0 วันทำการ) ถ้าต้องบันทึกจริงให้กรอกจำนวนวัน"
       : null;
+  // RAINBOW P2 (PPL-64): the submit error is the amber sentence → drawn once (amber), read out from the alert
+  const errorInAmber = !!error && error === daysProblem;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -59,6 +66,7 @@ export function SpecialLeaveForm({ employees, leaveTypes }: { employees: Emp[]; 
     }
     if (!(total > 0)) {
       setError(daysProblem ?? "จำนวนวันต้องมากกว่า 0"); // RAINBOW S3: same sentence as the amber box
+      setNudge((n) => n + 1);
       return;
     }
     setBusy(true);
@@ -160,7 +168,7 @@ export function SpecialLeaveForm({ employees, leaveTypes }: { employees: Emp[]; 
                 <input id={`${uid}-days`} type="number" step="0.5" min="0.5" className="input" placeholder={String(autoDays || "")} value={f.days} onChange={(e) => set("days", e.target.value)} aria-invalid={daysProblem ? true : undefined} />
                 <div aria-live="polite" data-testid="special-live-days">
                   {daysProblem && (
-                    <div data-testid="special-leave-days" className="mt-2 rounded-xl bg-amber-soft text-[#7a5200] text-sm px-3 py-2 flex items-center gap-2">
+                    <div data-testid="special-leave-days" className={`mt-2 rounded-xl bg-amber-soft text-[#7a5200] text-sm px-3 py-2 flex items-center gap-2${errorInAmber ? " ring-2 ring-[#7a5200]" : ""}`}>
                       <Icon name="AlertTriangle" className="size-4 shrink-0" />
                       {daysProblem}
                     </div>
@@ -175,10 +183,17 @@ export function SpecialLeaveForm({ employees, leaveTypes }: { employees: Emp[]; 
                 <label htmlFor={`${uid}-note`} className="label">บันทึกข้อตกลง (HR)</label>
                 <textarea id={`${uid}-note`} className="input" rows={2} placeholder="เช่น ตกลงลาไม่รับเงินเดือน 1 พ.ค.–31 ก.ค. กลับมาทำงานต่อ" value={f.note} onChange={(e) => set("note", e.target.value)} />
               </div>
-              {error && <p role="alert" className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{error}</p>}
-              <button type="submit" disabled={busy} className="btn-brand w-full">
-                {busy ? "กำลังบันทึก…" : "บันทึก & ส่งให้พนักงานยืนยัน"}
-              </button>
+              {/* RAINBOW P2 (PPL-64): same as the staff form · the amber sentence is not drawn twice */}
+              <div>
+                <div role="alert" aria-atomic="true" data-testid="special-error">
+                  {error && (errorInAmber
+                    ? <p key={nudge} data-testid="special-error-sr" className="sr-only">{error}</p>
+                    : <p className="mb-4 text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{error}</p>)}
+                </div>
+                <button type="submit" disabled={busy} className="btn-brand w-full">
+                  {busy ? "กำลังบันทึก…" : "บันทึก & ส่งให้พนักงานยืนยัน"}
+                </button>
+              </div>
             </div>
           </form>
         </Modal>

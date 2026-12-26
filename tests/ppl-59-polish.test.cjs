@@ -21,7 +21,7 @@ function mount(file, deps, name) {
   const exports = {};
   const fn = (n) => ({ [n]: function () { return null; } })[n];
   const mods = {
-    react: { useId: () => "U", useState, useRef: () => ({ current: null }) },
+    react: { useId: () => "U", useState, useRef: () => ({ current: null }), useTransition: () => [false, (f) => f()] },
     "react/jsx-runtime": { jsx: rec, jsxs: rec, Fragment: "Fragment" },
     "next/navigation": { useRouter: () => ({ refresh: () => refreshes.push(1) }) },
     "@/components/Icon": { Icon: fn("Icon") },
@@ -223,7 +223,8 @@ function staffForm() {
     set: (id, v) => { const p = m.byId(id).props; p.onChange({ target: p.type === "checkbox" ? { checked: v } : { value: v } }); m.render(); },
     half: (v) => { m.find((e) => e.type === "input" && e.props.type === "checkbox").props.onChange({ target: { checked: v } }); m.render(); },
     submit: async () => { await m.find((e) => e.type === "form").props.onSubmit({ preventDefault() {} }); m.render(); },
-    error: () => { const a = m.find((e) => e.props.role === "alert"); return a && [a.props.children].flat()[0]?.props.children; },
+    // PPL-64: the alert wrapper is always there; its child is the red box, or an sr-only line for the amber sentence
+    error: () => { const c = [m.byTest("leave-error").props.children].flat()[0]; return c ? (c.type === "p" ? c.props.children : [c.props.children].flat()[0]?.props.children) : undefined; },
   });
 }
 function specialForm() {
@@ -233,7 +234,7 @@ function specialForm() {
   return Object.assign(m, {
     set: (id, v) => { m.byId(id).props.onChange({ target: { value: v } }); m.render(); },
     submit: async () => { await m.find((e) => e.type === "form").props.onSubmit({ preventDefault() {} }); m.render(); },
-    error: () => m.find((e) => e.props.role === "alert")?.props.children,
+    error: () => { const c = m.byTest("special-error").props.children; return c ? c.props.children : undefined; },
   });
 }
 // a live region must be in the accessibility tree before its message: no display:none, no hidden, no aria-hidden
@@ -291,7 +292,7 @@ test("#52 L2: ฟอร์มขอลาตรวจ 0 วันจากวั
   m = staffForm();
   m.set("U-start", "2027-01-09"); m.half(true); // half day on a Saturday
   await m.submit();
-  assert.equal(m.error(), NO);
+  assert.equal(m.error(), "วันที่เลือกเป็นวันเสาร์ ไม่ใช่วันทำการ (ไม่ต้องยื่นลา)", "PPL-64 P1: one day, not a range");
   assert.equal(m.inserts.length, 0);
   m = staffForm();
   m.set("U-start", "2027-01-08"); m.set("U-end", "2027-01-11"); // Fri–Mon: 4 calendar days, 2 working days
