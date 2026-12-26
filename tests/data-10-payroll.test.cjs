@@ -272,3 +272,38 @@ test("DATA-10 P1–P4: badge on one line, ฿0 other-comp reads แยกคิ�
   assert.match(src, />ดู<\/button>/);
   assert.doesNotMatch(src, /ดูเดือนนี้/);
 });
+
+// ---- PPL-42: RAINBOW T1 (one-line headers + pinned name column) and T2 (no "—" above badges) ----
+test("DATA-10 T1: every header and short cell stays on one line, full Thai words, name column pinned left", async () => {
+  const src = fs.readFileSync("app/(app)/payroll/page.tsx", "utf8");
+  const ths = [...src.matchAll(/<th\b[^>]*>([^<]*)<\/th>/g)];
+  assert.equal(ths.length, 9, "9 header cells");
+  for (const [tag, label] of ths) {
+    assert.ok(/whitespace-nowrap/.test(tag) || /className=\{STICKY\}/.test(tag), `header "${label}" is nowrap`);
+  }
+  assert.deepEqual(ths.map((m) => m[1]), ["พนักงาน", "ประเภท", "เงินเดือน/เบี้ย", "OT", "โบนัส", "สวัสดิการ", "ประกันสังคม", "หัก ณ ที่จ่าย", "สุทธิ"], "full words kept");
+  assert.doesNotMatch(src, />[^<{]*(WHT|ภาษีหัก)[^<]*</, "no abbreviated header text");
+  const sticky = src.match(/const STICKY_BASE = "([^"]+)"/)[1];
+  for (const c of ["sticky", "left-0", "z-10", "bg-white", "max-w-[9rem]", "lg:max-w-none"]) assert.ok(sticky.split(" ").includes(c), `name column has ${c}`);
+  assert.match(src, /const STICKY = `\$\{STICKY_BASE\} py-2 font-medium whitespace-nowrap`/);
+  assert.match(src, /<th data-payroll-sticky className=\{STICKY\}>พนักงาน<\/th>/);
+  assert.match(src, /<td data-payroll-sticky className=\{`\$\{STICKY_TD\} py-3`\}>/);
+  assert.match(src, /font-medium truncate max-w-\[8rem\] lg:max-w-none" title=\{r\.name\}/, "long names truncate, full name on hover");
+  assert.match(src, /<Badge tone=\{sb\.tone\} className="whitespace-nowrap shrink-0">/, "status badge does not split");
+  assert.match(src, /<td className="px-2 py-3 text-muted whitespace-nowrap">\{r\.type \?\? "—"\}<\/td>/, "type cell (ฟรีแลนซ์) does not split");
+  const tds = [...src.matchAll(/<td className="px-2 py-3 text-right[^"]*"/g)].map((m) => m[0]);
+  assert.equal(tds.length, 8, "8 number cells");
+  for (const t of tds) assert.match(t, /whitespace-nowrap/, t);
+});
+
+test("DATA-10 T2: no '—' above the other-compensation badge; '—' stays for nobody-paid, amount for paid", async () => {
+  const other = { employeeId: "a", code: "A", name: "QA a", type: "ฟรีแลนซ์", status: "freelance", pay: 0, otherComp: [{ compType: "per_show", label: "ต่อโชว์", unit: "โชว์", rate: 3000 }], ot: 0, bonus: 0, welfare: 0, sso: 0, wht: 0, net: 0, bankName: null, bankAccount: null };
+  const empty = { ...other, employeeId: "c", otherComp: [] };
+  const paid = { ...other, employeeId: "b", otherComp: [], pay: 20000, net: 19000 };
+  const h = harness({ rows: [other, empty, paid], total: 19000 });
+  await load("app/(app)/payroll/page.tsx", h.mocks).default({ searchParams: Promise.resolve({ year: "2026", month: "3" }) });
+  // the pay cell is the one whose children are [amount-or-dash, otherComp.map(...)]
+  const payCells = h.seen.props.filter((p) => Array.isArray(p.children) && Array.isArray(p.children[1]) && /text-right/.test(p.className ?? ""));
+  assert.equal(payCells.length, 3);
+  assert.deepEqual(payCells.map((p) => p.children[0]), [null, "—", "20000"]);
+});

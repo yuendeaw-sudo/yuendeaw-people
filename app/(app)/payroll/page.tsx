@@ -13,6 +13,12 @@ import { parsePayrollPeriod, PAYROLL_MIN_YEAR } from "@/lib/payroll-period";
 const TH_MONTHS = ["ม.ค.","ก.พ.","มี.ค.","เม.ย.","พ.ค.","มิ.ย.","ก.ค.","ส.ค.","ก.ย.","ต.ค.","พ.ย.","ธ.ค."];
 
 type SP = { year?: string | string[]; month?: string | string[] };
+// RAINBOW T1: the name column is pinned left at narrow widths, on white like the card,
+// capped at ~9rem below lg (names truncate, full name in the tooltip) so 1440 stays as it was,
+// with a thin right edge (a shadow, because collapsed table borders do not move with sticky cells)
+const STICKY_BASE = "sticky left-0 z-10 bg-white px-2 max-w-[9rem] lg:max-w-none shadow-[1px_0_0_#F1ECE2]";
+const STICKY = `${STICKY_BASE} py-2 font-medium whitespace-nowrap`;
+const STICKY_TD = STICKY_BASE;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
 export default async function PayrollPage({ searchParams }: { searchParams: Promise<SP> }) {
@@ -117,16 +123,17 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
           <div className="overflow-x-auto -mx-2">
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-left text-muted">
-                  <th className="px-2 py-2 font-medium">พนักงาน</th>
-                  <th className="px-2 py-2 font-medium">ประเภท</th>
-                  <th className="px-2 py-2 font-medium text-right">เงินเดือน/เบี้ย</th>
-                  <th className="px-2 py-2 font-medium text-right">OT</th>
-                  <th className="px-2 py-2 font-medium text-right">โบนัส</th>
-                  <th className="px-2 py-2 font-medium text-right">สวัสดิการ</th>
-                  <th className="px-2 py-2 font-medium text-right">ประกันสังคม</th>
-                  <th className="px-2 py-2 font-medium text-right">หัก ณ ที่จ่าย</th>
-                  <th className="px-2 py-2 font-medium text-right">สุทธิ</th>
+                {/* RAINBOW T1: headers stay on one line (full words, no WHT); the name column stays in view when scrolled */}
+                <tr className="text-left text-muted whitespace-nowrap">
+                  <th data-payroll-sticky className={STICKY}>พนักงาน</th>
+                  <th className="px-2 py-2 font-medium whitespace-nowrap">ประเภท</th>
+                  <th className="px-2 py-2 font-medium text-right whitespace-nowrap">เงินเดือน/เบี้ย</th>
+                  <th className="px-2 py-2 font-medium text-right whitespace-nowrap">OT</th>
+                  <th className="px-2 py-2 font-medium text-right whitespace-nowrap">โบนัส</th>
+                  <th className="px-2 py-2 font-medium text-right whitespace-nowrap">สวัสดิการ</th>
+                  <th className="px-2 py-2 font-medium text-right whitespace-nowrap">ประกันสังคม</th>
+                  <th className="px-2 py-2 font-medium text-right whitespace-nowrap">หัก ณ ที่จ่าย</th>
+                  <th className="px-2 py-2 font-medium text-right whitespace-nowrap">สุทธิ</th>
                 </tr>
               </thead>
               <tbody>
@@ -134,16 +141,17 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
                   const sb = statusBadge(r.status);
                   return (
                     <tr key={r.employeeId} className="border-t border-sand/70">
-                      <td className="px-2 py-3">
-                        <div className="font-medium">{r.name}</div>
-                        <div className="flex items-center gap-1.5 mt-0.5">
-                          {r.code && <span className="text-xs text-muted">{r.code}</span>}
-                          <Badge tone={sb.tone}>{sb.label}</Badge>
+                      <td data-payroll-sticky className={`${STICKY_TD} py-3`}>
+                        <div className="font-medium truncate max-w-[8rem] lg:max-w-none" title={r.name}>{r.name}</div>
+                        <div className="flex items-center gap-1.5 mt-0.5 whitespace-nowrap max-w-[8rem] lg:max-w-none">
+                          {r.code && <span className="text-xs text-muted truncate">{r.code}</span>}
+                          <Badge tone={sb.tone} className="whitespace-nowrap shrink-0">{sb.label}</Badge>
                         </div>
                       </td>
-                      <td className="px-2 py-3 text-muted">{r.type ?? "—"}</td>
-                      <td className="px-2 py-3 text-right">
-                        {r.pay ? formatTHB(r.pay) : "—"}
+                      <td className="px-2 py-3 text-muted whitespace-nowrap">{r.type ?? "—"}</td>
+                      <td className="px-2 py-3 text-right whitespace-nowrap">
+                        {/* RAINBOW T2: no "—" above the other-compensation badges */}
+                        {r.pay ? formatTHB(r.pay) : r.otherComp.length ? null : "—"}
                         {r.otherComp.map((o) => (
                           <div key={o.compType} className="mt-1">
                             {/* RAINBOW P1: one line at 390px, the note on its own small line */}
@@ -152,16 +160,16 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
                           </div>
                         ))}
                       </td>
-                      <td className="px-2 py-3 text-right">{r.ot ? <span className="text-mint">+{formatTHB(r.ot)}</span> : "—"}</td>
-                      <td className="px-2 py-3 text-right">{r.bonus ? formatTHB(r.bonus) : "—"}</td>
-                      <td className="px-2 py-3 text-right">{r.welfare ? formatTHB(r.welfare) : "—"}</td>
-                      <td className="px-2 py-3 text-right">
+                      <td className="px-2 py-3 text-right whitespace-nowrap">{r.ot ? <span className="text-mint">+{formatTHB(r.ot)}</span> : "—"}</td>
+                      <td className="px-2 py-3 text-right whitespace-nowrap">{r.bonus ? formatTHB(r.bonus) : "—"}</td>
+                      <td className="px-2 py-3 text-right whitespace-nowrap">{r.welfare ? formatTHB(r.welfare) : "—"}</td>
+                      <td className="px-2 py-3 text-right whitespace-nowrap">
                         {r.sso ? <span className="text-rose">−{formatTHB(r.sso)}</span> : "—"}
                       </td>
-                      <td className="px-2 py-3 text-right">
+                      <td className="px-2 py-3 text-right whitespace-nowrap">
                         {r.wht ? <span className="text-rose">−{formatTHB(r.wht)}</span> : "—"}
                       </td>
-                      <td className="px-2 py-3 text-right font-semibold">
+                      <td className="px-2 py-3 text-right font-semibold whitespace-nowrap">
                         {/* RAINBOW P2: ฿0 for someone paid another way reads as "pay nothing" */}
                         {r.net === 0 && r.otherComp.length ? <span data-payroll-separate className="font-normal text-muted">แยกคิด</span> : formatTHB(r.net)}
                       </td>
@@ -171,8 +179,8 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-sand">
-                  <td colSpan={8} className="px-2 py-3 font-semibold text-right">รวมจ่ายสุทธิ</td>
-                  <td className="px-2 py-3 text-right font-extrabold text-base">{formatTHB(total)}</td>
+                  <td colSpan={8} className="px-2 py-3 font-semibold text-right whitespace-nowrap">รวมจ่ายสุทธิ</td>
+                  <td className="px-2 py-3 text-right font-extrabold text-base whitespace-nowrap">{formatTHB(total)}</td>
                 </tr>
               </tfoot>
             </table>
