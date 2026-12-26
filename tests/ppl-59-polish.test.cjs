@@ -128,8 +128,8 @@ test("L1: ช่องปกติ · คำในช่องว่าง ≥4.
   const c = colours(m.area().className, rgb(theme.surface));
   assert.ok(ratio(c.placeholder, c.bg) >= 4.5, `placeholder ${ratio(c.placeholder, c.bg).toFixed(2)}:1`);
   assert.ok(!c.cls.includes("border-dashed"), "the open box keeps its normal edge");
-  // the check itself catches the old class
-  const old = colours("input min-h-28", rgb(theme.surface));
+  // the check itself catches the old class (written out: PPL-68 moved .input itself to placeholder:text-muted)
+  const old = colours("input min-h-28 placeholder:text-muted/60", rgb(theme.surface));
   assert.ok(ratio(old.placeholder, old.bg) < 4.5);
 });
 

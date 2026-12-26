@@ -33,7 +33,7 @@ export function StageSelect({ id, stage }: { id: string; stage: string }) {
       value={value}
       disabled={busy}
       onChange={(e) => change(e.target.value)}
-      className="text-xs rounded-lg border border-sand bg-surface px-2 py-1 font-medium outline-none focus:border-brand"
+      className="text-xs rounded-lg border border-line bg-surface px-2 py-1 font-medium outline-none focus:border-gold focus:ring-2 focus:ring-brand/45"
     >
       {STAGES.map((s) => (
         <option key={s.key} value={s.key}>
