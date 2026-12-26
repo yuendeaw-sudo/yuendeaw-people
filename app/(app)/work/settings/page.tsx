@@ -1,11 +1,11 @@
-// Owner-only Work settings (spec B1). Same QA gate as /work; production is always notFound().
+// Owner-only Work settings (spec B1). Same gate as /work (workEnabled): QA preview, or production only when workLiveEnabled (PEOPLE_WORK_LIVE=1 + production DB + Vercel production); otherwise notFound().
 import { notFound } from "next/navigation";
-import { workPreviewEnabled } from "@/lib/work-preview-gate";
+import { workEnabled } from "@/lib/work-preview-gate";
 import { WorkOwnerRoles, WorkOwnerEnrollment, WorkOwnerProjectCreate, WorkOwnerSchedule } from "@/components/work/WorkOwnerRoles";
 import { loadSessionWorkDirectory, loadSessionScheduleRoster, loadSessionOwnerSchedule, saveSessionOwnerSchedule, loadSessionWorkOwner, createSessionWorkProject, loadSessionEnrollmentRoster, enrollSessionEmployee, loadSessionOwnerRoster, changeSessionProjectRole } from "@/lib/work-project-read-server";
 import { selectedMonday, weekKey } from "@/lib/traffic-week";
 export const dynamic = "force-dynamic";
-function enabled(){return workPreviewEnabled(process.env);}
+function enabled(){return workEnabled(process.env);}
 export default async function Page({searchParams}:{searchParams:Promise<{project?:string;week?:string}>}){
   if(!enabled())notFound();
   const params=await searchParams;

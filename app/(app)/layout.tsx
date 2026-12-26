@@ -3,7 +3,7 @@ import { getAccessContext } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { visibleNav } from "@/lib/permissions";
 import { AppShell } from "@/components/AppShell";
-import { workPreviewEnabled } from "@/lib/work-preview-gate";
+import { workEnabled } from "@/lib/work-preview-gate";
 import { withWorkShellLink } from "@/lib/work-navigation";
 import { loadSessionWorkDirectory } from "@/lib/work-project-read-server";
 
@@ -47,7 +47,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   const nav = await withWorkShellLink(
     visibleNav(ctx, { isMentor, isIntern }),
-    workPreviewEnabled(process.env),
+    workEnabled(process.env),
     ctx.employeeId,
     loadSessionWorkDirectory,
   );
