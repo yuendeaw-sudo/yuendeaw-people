@@ -362,7 +362,7 @@ function renderDailyLog(props) {
     fetch: async (...a) => { fetches.push(a); return { ok: true, text: async () => "" }; },
     setTimeout: () => 0,
     require: (name) => ({
-      react: { useId: () => "L", useState: (v) => [v, () => {}] },
+      react: { useId: () => "L", useState: (v) => [v, () => {}], useTransition: () => [false, (f) => f()] },
       "react/jsx-runtime": { jsx: rec, jsxs: rec, Fragment: "Fragment" },
       "next/navigation": { useRouter: () => ({ refresh: () => refreshes.push(1) }) },
       "@/components/Icon": { Icon: () => null },
@@ -431,7 +431,7 @@ function mountDailyLog(fetchReply = { ok: true, status: 200, text: async () => "
     fetch: async (...a) => { fetches.push(a); return fetchReply; },
     setTimeout: () => 0,
     require: (name) => ({
-      react: { useId: () => "L", useState },
+      react: { useId: () => "L", useState, useTransition: () => [false, (f) => f()] },
       "react/jsx-runtime": { jsx: rec, jsxs: rec, Fragment: "Fragment" },
       "next/navigation": { useRouter: () => ({ refresh: () => refreshes.push(1) }) },
       "@/components/Icon": { Icon: () => null },

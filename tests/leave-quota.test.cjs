@@ -92,13 +92,13 @@ test("leave form: end before start in red (L1), next step on quota errors (L4), 
   assert.match(form,/min=\{start \|\| undefined\}/);
   assert.match(form,/id=\{`\$\{uid\}-range`\} data-testid="leave-day-count" data-state="end-before-start" className="mt-2 text-sm text-rose">วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา/);
   assert.match(form,/\/คงเหลือไม่พอ\/\.test\(error\)[^\n]*ลดจำนวนวัน หรือเลือกลาประเภทอื่น/);
-  assert.match(form,/data-state="no-working-day" className="rounded-xl bg-amber-soft/);
+  assert.match(form,/data-state="no-working-day" className=\{`rounded-xl bg-amber-soft/);
   assert.match(form,/data-testid="leave-quota-year"/);
   assert.match(form,/limits && !quotaYear &&/); // this year's balance is not used for another year
 });
 test("special leave: days must be more than 0, end not before start (SNOW seq 609 / L2)",()=>{
   const src=read("components/leave/SpecialLeaveForm.tsx");
-  assert.match(src,/if \(!\(total > 0\)\) \{\s+setError\(daysProblem \?\? "จำนวนวันต้องมากกว่า 0"\);[^\n]*\s+return;/);
+  assert.match(src,/if \(!\(total > 0\)\) \{\s+setError\(daysProblem \?\? "จำนวนวันต้องมากกว่า 0"\);[^\n]*\s+setNudge\(\(n\) => n \+ 1\);\s+return;/);
   assert.match(src,/if \(endBeforeStart\) \{\s+setError\("วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา"\);/);
   assert.match(src,/step="0\.5" min="0\.5"/);
   assert.match(src,/0 วันทำการ\) ถ้าต้องบันทึกจริงให้กรอกจำนวนวัน/);
@@ -131,11 +131,12 @@ test("S2: the end date is marked invalid with a red border, its message right un
   // the red line comes before the half-day checkbox, not after it
   assert.ok(lf.indexOf('data-state="end-before-start"')<lf.indexOf("ลาครึ่งวัน (นับ 0.5 วัน)"));
 });
-test("S3: a weekend-only range says the same sentence in the red box and the amber box",()=>{
+// PPL-64 RAINBOW P2: the sentence is now drawn once (amber) and read out from the alert; behaviour in ppl-64-polish
+test("S3: a weekend-only range uses one sentence for the submit check and the amber box",()=>{
   const lf=read("components/leave/LeaveRequestForm.tsx");
   assert.match(lf,/const NO_WORKING_DAY = "ช่วงที่เลือกไม่มีวันทำการ \(เสาร์และอาทิตย์ไม่ต้องยื่นลา\)";/);
-  assert.match(lf,/if \(workingDays === 0\) \{\s+setError\(NO_WORKING_DAY\);/);
-  assert.match(lf,/data-state="no-working-day"[\s\S]{0,250}\{NO_WORKING_DAY\}/);
+  assert.match(lf,/if \(workingDays === 0\) \{\s+setError\(noWorkingDay\);/);
+  assert.match(lf,/data-state="no-working-day"[\s\S]{0,350}\{noWorkingDay\}/);
   assert.doesNotMatch(lf,/ทั้งหมด ไม่ต้องยื่นลา"/);
   const sp=read("components/leave/SpecialLeaveForm.tsx");
   assert.match(sp,/setError\(daysProblem \?\? "จำนวนวันต้องมากกว่า 0"\)/);
