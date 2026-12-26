@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/Icon";
 import { LogWarning } from "@/components/intern/LogWarning";
@@ -45,6 +45,21 @@ export function InternDailyLog({
   const [err, setErr] = useState<string | null>(null);
   // RAINBOW U4 (PPL-55): server ตอบ 409 (มีบันทึกจากที่อื่นแล้ว) → แสดงปุ่ม "รีเฟรชหน้า" ใต้ข้อความ
   const [conflict, setConflict] = useState(false);
+  // SNOW seq 859 (PPL-64): "รีเฟรชหน้า" after a 409 runs router.refresh in a transition. When it has finished the
+  // page holds what the database says now, so the button comes back even if the data did not change (before, only a
+  // changed todayLog cleared the conflict and the button stayed off). Overwrites are still blocked: seen_existing
+  // comes from todayLog/wroteHere only, so the server answers 409 again instead of writing over another tab (MF1).
+  const [refreshing, startRefresh] = useTransition();
+  const [refreshAsked, setRefreshAsked] = useState(false);
+  if (refreshAsked && !refreshing) {
+    setRefreshAsked(false);
+    setConflict(false);
+    setErr(null);
+  }
+  function refreshAfterConflict() {
+    setRefreshAsked(true);
+    startRefresh(() => router.refresh());
+  }
   // บันทึกสำเร็จในหน้านี้แล้ว (ก่อน router.refresh จะส่ง todayLog ใหม่มา) → ครั้งต่อไปคือ "แก้ของเดิม"
   const [wroteHere, setWroteHere] = useState(false);
   const passed = stipend.evalStatus === "passed";
@@ -173,8 +188,8 @@ export function InternDailyLog({
           {err && <p className="text-sm text-rose mt-1">{err}</p>}
         </div>
         {conflict && (
-          <button type="button" onClick={() => router.refresh()} className="mt-1 flex items-center text-sm font-semibold text-rose underline underline-offset-2 min-h-[44px] sm:min-h-0">
-            รีเฟรชหน้า
+          <button type="button" onClick={refreshAfterConflict} disabled={refreshing} className="mt-1 flex items-center text-sm font-semibold text-rose underline underline-offset-2 min-h-[44px] sm:min-h-0 disabled:opacity-60">
+            {refreshing ? "กำลังรีเฟรช…" : "รีเฟรชหน้า"}
           </button>
         )}
         <button

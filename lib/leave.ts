@@ -42,6 +42,18 @@ export function countLeaveDays(start: string, end?: string | null, halfDay = fal
   return halfDay ? (days ? 0.5 : 0) : days;
 }
 
+/**
+ * RAINBOW P1 (PPL-64): a single day (one date, or a half day) that is a Saturday or Sunday gets its own
+ * wording instead of "ช่วงที่เลือก…" (a range). Returns "วันเสาร์" / "วันอาทิตย์", or null for a range or a weekday.
+ */
+export function singleWeekendDay(start: string, end?: string | null, halfDay = false): "วันเสาร์" | "วันอาทิตย์" | null {
+  const last = halfDay ? start : (end || start);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(start ?? "");
+  if (!m || last !== start) return null;
+  const dow = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay();
+  return dow === 6 ? "วันเสาร์" : dow === 0 ? "วันอาทิตย์" : null;
+}
+
 /** The database's sentence for "not enough days" (0031), used by the form's own check too (RAINBOW L3). */
 export function leaveQuotaMessage(key: "annual" | "personal", left: number, asked: number): string {
   const name = key === "annual" ? "ลาพักร้อน" : "ลากิจ";

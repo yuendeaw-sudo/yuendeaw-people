@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Icon } from "@/components/Icon";
 import { compressImage } from "@/lib/image";
-import { bangkokToday, countLeaveDays, leaveQuotaMessage, type LeaveLimits } from "@/lib/leave";
+import { bangkokToday, countLeaveDays, leaveQuotaMessage, singleWeekendDay, type LeaveLimits } from "@/lib/leave";
 import { leaveBalanceLine } from "@/lib/leave-hint";
 import { Modal, ModalTitle } from "@/components/Modal";
 import { friendlyError, responseFailure } from "@/lib/friendly-error";
@@ -45,6 +45,8 @@ export function LeaveRequestForm({
   const [dragOver, setDragOver] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // RAINBOW P2 (PPL-64): each blocked submit re-reads the amber sentence to screen readers
+  const [nudge, setNudge] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const selected = leaveTypes.find((t) => t.id === typeId);
@@ -63,6 +65,11 @@ export function LeaveRequestForm({
   const hasQuota = selKey === "annual" || selKey === "personal";
   // RAINBOW S3: the red box on submit and the amber box say the same sentence
   const NO_WORKING_DAY = "ช่วงที่เลือกไม่มีวันทำการ (เสาร์และอาทิตย์ไม่ต้องยื่นลา)";
+  // RAINBOW P1 (PPL-64): one date or a half day is not a "ช่วง" (range)
+  const weekendDay = singleWeekendDay(start, endDate, halfDay);
+  const noWorkingDay = weekendDay ? `วันที่เลือกเป็น${weekendDay} ไม่ใช่วันทำการ (ไม่ต้องยื่นลา)` : NO_WORKING_DAY;
+  // RAINBOW P2 (PPL-64): the submit error is the amber sentence → it shows once (amber), read out from the alert
+  const errorInAmber = !!error && error === noWorkingDay && dayCount === 0;
   // RAINBOW S1: an old error must not stay after a field is changed
   function edit<T>(setter: (v: T) => void) {
     return (v: T) => { setError(null); setter(v); };
@@ -90,7 +97,8 @@ export function LeaveRequestForm({
     // number as the count shown above and the total_days sent, never the calendar span of the dates
     const workingDays = countLeaveDays(start, endDate, halfDay);
     if (workingDays === 0) {
-      setError(NO_WORKING_DAY);
+      setError(noWorkingDay);
+      setNudge((n) => n + 1);
       return;
     }
     // L3: same sentences as the database (0031), so the message does not change with who refused
@@ -233,9 +241,9 @@ export function LeaveRequestForm({
                 {/* L5 no working day = amber warning · otherwise the plain count */}
                 <div aria-live="polite" data-testid="leave-live-count">
                   {endBeforeStart ? null : dayCount === 0 ? (
-                    <div data-testid="leave-day-count" data-state="no-working-day" className="rounded-xl bg-amber-soft text-[#7a5200] text-sm px-3 py-2 flex items-center gap-2">
+                    <div data-testid="leave-day-count" data-state="no-working-day" className={`rounded-xl bg-amber-soft text-[#7a5200] text-sm px-3 py-2 flex items-center gap-2${errorInAmber ? " ring-2 ring-[#7a5200]/50" : ""}`}>
                       <Icon name="AlertTriangle" className="size-4 shrink-0" />
-                      {NO_WORKING_DAY}
+                      {noWorkingDay}
                     </div>
                   ) : dayCount !== null ? (
                     <p data-testid="leave-day-count" className="text-sm text-muted">นับ {dayCount} วันทำการ (ไม่นับเสาร์และอาทิตย์)</p>
@@ -287,16 +295,24 @@ export function LeaveRequestForm({
                 </div>
               )}
 
-              {error && (
-                <div role="alert" className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">
-                  <p>{error}</p>
-                  {/* L4: a way forward, for the form's check and the database's alike */}
-                  {/คงเหลือไม่พอ/.test(error) && <p data-testid="leave-quota-next" className="mt-0.5 text-ink">ลดจำนวนวัน หรือเลือกลาประเภทอื่น</p>}
+              {/* RAINBOW P2 (PPL-64): the alert wrapper stays in the page. When the error is the amber sentence above
+                  it is not drawn a second time: only screen readers get it here (sr-only), and the amber box is outlined */}
+              <div>
+                <div role="alert" aria-atomic="true" data-testid="leave-error">
+                  {error && (errorInAmber ? (
+                    <p key={nudge} data-testid="leave-error-sr" className="sr-only">{error}</p>
+                  ) : (
+                    <div className="mb-4 text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">
+                      <p>{error}</p>
+                      {/* L4: a way forward, for the form's check and the database's alike */}
+                      {/คงเหลือไม่พอ/.test(error) && <p data-testid="leave-quota-next" className="mt-0.5 text-ink">ลดจำนวนวัน หรือเลือกลาประเภทอื่น</p>}
+                    </div>
+                  ))}
                 </div>
-              )}
-              <button type="submit" disabled={loading || annualBlocked} className="btn-brand w-full">
-                {loading ? "กำลังส่ง…" : annualBlocked ? "ยังลาพักร้อนไม่ได้" : "ส่งคำขอ"}
-              </button>
+                <button type="submit" disabled={loading || annualBlocked} className="btn-brand w-full">
+                  {loading ? "กำลังส่ง…" : annualBlocked ? "ยังลาพักร้อนไม่ได้" : "ส่งคำขอ"}
+                </button>
+              </div>
             </div>
           </form>
         </Modal>
