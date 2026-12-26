@@ -455,6 +455,7 @@ function mountDailyLog(fetchReply = { ok: true, status: 200, text: async () => "
     save: () => seen.find((e) => e.type === "button" && e.props.className?.includes("btn-brand")).props,
     refreshButton: () => seen.find((e) => e.type === "button" && e.props.children === "รีเฟรชหน้า"),
     body: (i) => JSON.parse(fetches[i][1].body),
+    seen: () => seen,
   };
   return api;
 }
@@ -506,6 +507,91 @@ test("MF1/409: server ตอบ 409 → ข้อความไทยของ 
   m.render({ todayLog: "" });
   assert.equal(m.area().value, "ข้อความที่พิมพ์");
   assert.equal(m.refreshes.length, 0);
+});
+
+// ---- RAINBOW U1-U4 (PPL-55) ----
+test("U1: บันทึกแล้วพิมพ์ต่อระหว่าง router.refresh → คำที่เพิ่มยังอยู่ · แต่ถ้าฐานต่างจากที่บันทึก หรือโหลดไม่ได้ ยังตั้งช่องใหม่ (MF1)", async () => {
+  const m = mountDailyLog().render({ todayWarning: null, todayLog: "" });
+  m.area().onChange({ target: { value: "  เช้าเรียน SQL  " } });
+  m.render({ todayLog: "" });
+  await m.save().onClick();
+  assert.equal(m.body(0).content, "  เช้าเรียน SQL  ");
+  assert.equal(m.refreshes.length, 1, "router.refresh after the save");
+  // keeps typing while the refresh is still on its way
+  m.render({ todayLog: "" });
+  m.area().onChange({ target: { value: "  เช้าเรียน SQL  บ่ายเขียนเทสต์" } });
+  m.render({ todayLog: "" });
+  // the refresh brings back what was saved (the server trims it)
+  m.render({ todayWarning: null, todayLog: "เช้าเรียน SQL" });
+  assert.equal(m.area().value, "  เช้าเรียน SQL  บ่ายเขียนเทสต์", "words typed during the refresh are kept");
+  assert.equal(m.area().readOnly, false);
+  assert.equal(m.save().disabled, false);
+  // MF1 still holds: the database now says something else (another tab) → the box follows the database
+  m.render({ todayWarning: null, todayLog: "บันทึกจากอีกแท็บ" });
+  assert.equal(m.area().value, "บันทึกจากอีกแท็บ");
+  // and when today's log cannot be loaded, the box is emptied and locked
+  m.render({ todayWarning: internLogs.TODAY_LOG_WARNING, todayLog: "" });
+  assert.equal(m.area().value, "");
+  assert.equal(m.area().readOnly, true);
+});
+
+test("U1: บันทึกแล้วรีเฟรชกลับมาไม่ได้ (โหลดไม่ได้) → ช่องว่างและล็อก ไม่ค้างข้อความที่ไม่รู้ว่าตรงฐานไหม", async () => {
+  const m = mountDailyLog().render({ todayLog: "" });
+  m.area().onChange({ target: { value: "ข้อความ" } });
+  m.render({ todayLog: "" });
+  await m.save().onClick();
+  m.render({ todayWarning: internLogs.TODAY_LOG_WARNING, todayLog: "" });
+  assert.equal(m.area().value, "");
+  assert.equal(m.area().readOnly, true);
+  assert.equal(m.save().disabled, true);
+});
+
+test("U2/U3: ช่องที่ล็อกพื้นสีทราย + 'รอโหลดบันทึกของวันนี้…' · ปุ่มที่ปิดเขียน 'ยังบันทึกไม่ได้' · ช่องปกติไม่เปลี่ยน", () => {
+  const locked = mountDailyLog().render({ todayWarning: internLogs.TODAY_LOG_WARNING, todayLog: "" });
+  assert.match(locked.area().className, /(^| )bg-sand\/40( |$)/);
+  assert.match(locked.area().className, /cursor-not-allowed/);
+  assert.equal(locked.area().placeholder, "รอโหลดบันทึกของวันนี้…");
+  assert.equal(locked.save().children.at(-1), "ยังบันทึกไม่ได้");
+  assert.doesNotMatch(String(locked.save().children.at(-1)), /บันทึกเข้างาน/);
+  const open = mountDailyLog().render({ todayWarning: null, todayLog: "" });
+  assert.equal(open.area().className, "input min-h-28");
+  assert.match(open.area().placeholder, /วันนี้ทำอะไรบ้าง/);
+  assert.equal(open.save().children.at(-1), "บันทึกเข้างานวันนี้");
+});
+
+test("U4: ตัวห่อข้อความผิดพลาด role=alert อยู่ในหน้าตลอด · 409 มีปุ่ม 'รีเฟรชหน้า' · กดแล้วได้บันทึกล่าสุด กล่องหาย", async () => {
+  const m = mountDailyLog({ ok: false, status: 409, text: async () => internLogs.TODAY_LOG_EXISTS }).render({ todayLog: "" });
+  const live = () => m.seen().find((e) => e.props["data-testid"] === "intern-log-error");
+  assert.equal(live().type, "div");
+  assert.equal(live().props.role, "alert", "the wrapper is there before any error");
+  assert.ok(!live().props.children, "and empty");
+  assert.equal(m.seen().filter((e) => e.props.children === "รีเฟรชหน้า").length, 0, "no refresh button before a 409");
+  m.area().onChange({ target: { value: "ที่พิมพ์ไว้" } });
+  m.render({ todayLog: "" });
+  await m.save().onClick();
+  m.render({ todayLog: "" });
+  assert.equal(live().props.children.props.children, internLogs.TODAY_LOG_EXISTS, "409 text is inside the live wrapper");
+  assert.equal(m.seen().filter((e) => e.props.role === "alert" || e.props["aria-live"]).length, 1, "one live region, not nested");
+  const btn = m.refreshButton();
+  assert.ok(btn, "refresh button under the 409 message");
+  assert.match(btn.props.className, /min-h-\[44px\] sm:min-h-0/);
+  assert.equal(m.area().value, "ที่พิมพ์ไว้", "typed text still there to copy");
+  btn.props.onClick();
+  assert.equal(m.refreshes.length, 1, "router.refresh");
+  m.render({ todayLog: "บันทึกจากอีกแท็บ" });
+  assert.equal(m.area().value, "บันทึกจากอีกแท็บ");
+  assert.ok(!live().props.children, "message cleared");
+  assert.equal(m.refreshButton(), undefined, "button gone");
+});
+
+test("U4: ข้อผิดพลาดอื่น (500) ขึ้นในตัวห่อเดียวกัน แต่ไม่มีปุ่มรีเฟรช", async () => {
+  const m = mountDailyLog({ ok: false, status: 500, text: async () => "boom" }).render({ todayLog: "" });
+  m.area().onChange({ target: { value: "x" } });
+  m.render({ todayLog: "" });
+  await m.save().onClick();
+  m.render({ todayLog: "" });
+  assert.equal(m.seen().find((e) => e.props["data-testid"] === "intern-log-error").props.children.props.children, "boom");
+  assert.equal(m.refreshButton(), undefined);
 });
 
 // ---- SNOW PPL-48 (PPL-50): app/api/intern/log does not overwrite a log the page did not see ----
