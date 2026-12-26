@@ -123,7 +123,8 @@ test("S2: the end date is marked invalid with a red border, its message right un
   for(const [file,msgId] of [["components/leave/LeaveRequestForm.tsx","`${uid}-range`"],["components/leave/SpecialLeaveForm.tsx","`${uid}-range`"]]){
     const src=read(file);
     assert.match(src,/aria-invalid=\{endBeforeStart \? true : undefined\} aria-describedby=\{endBeforeStart \? `\$\{uid\}-range` : undefined\}/,file);
-    assert.match(src,/\{`input\$\{endBeforeStart \? " border-rose ring-1 ring-rose" : ""\}`\}/,file);
+    // red also while the field has focus (.input:focus would turn it yellow otherwise)
+    assert.match(src,/\{`input\$\{endBeforeStart \? " border-rose ring-1 ring-rose focus:border-rose focus:ring-rose\/30" : ""\}`\}/,file);
     assert.ok(src.includes(`id={${msgId}}`),file);
   }
   const lf=read("components/leave/LeaveRequestForm.tsx");

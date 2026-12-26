@@ -141,7 +141,7 @@ export function SpecialLeaveForm({ employees, leaveTypes }: { employees: Emp[]; 
                 </div>
                 <div>
                   <label htmlFor={`${uid}-end`} className="label">ถึงวันที่</label>
-                  <input id={`${uid}-end`} type="date" className={`input${endBeforeStart ? " border-rose ring-1 ring-rose" : ""}`} min={f.start || undefined} value={f.end} onChange={(e) => set("end", e.target.value)} aria-invalid={endBeforeStart ? true : undefined} aria-describedby={endBeforeStart ? `${uid}-range` : undefined} />
+                  <input id={`${uid}-end`} type="date" className={`input${endBeforeStart ? " border-rose ring-1 ring-rose focus:border-rose focus:ring-rose/30" : ""}`} min={f.start || undefined} value={f.end} onChange={(e) => set("end", e.target.value)} aria-invalid={endBeforeStart ? true : undefined} aria-describedby={endBeforeStart ? `${uid}-range` : undefined} />
                 </div>
               </div>
               {endBeforeStart && <p id={`${uid}-range`} data-testid="special-leave-range" aria-live="polite" className="-mt-2 text-sm text-rose">วันสิ้นสุดต้องไม่ก่อนวันเริ่มลา</p>}

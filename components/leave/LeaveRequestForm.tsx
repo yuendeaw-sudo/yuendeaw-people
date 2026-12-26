@@ -206,7 +206,7 @@ export function LeaveRequestForm({
                 </div>
                 <div>
                   <label htmlFor={ids.end} className="label">ถึงวันที่</label>
-                  <input id={ids.end} type="date" className={`input${endBeforeStart ? " border-rose ring-1 ring-rose" : ""}`} min={start || undefined} value={end} onChange={(e) => edit(setEnd)(e.target.value)} disabled={halfDay} aria-invalid={endBeforeStart ? true : undefined} aria-describedby={endBeforeStart ? `${uid}-range` : undefined} />
+                  <input id={ids.end} type="date" className={`input${endBeforeStart ? " border-rose ring-1 ring-rose focus:border-rose focus:ring-rose/30" : ""}`} min={start || undefined} value={end} onChange={(e) => edit(setEnd)(e.target.value)} disabled={halfDay} aria-invalid={endBeforeStart ? true : undefined} aria-describedby={endBeforeStart ? `${uid}-range` : undefined} />
                 </div>
               </div>
               {/* L1 / RAINBOW S2: end before start shows right under the date row */}
