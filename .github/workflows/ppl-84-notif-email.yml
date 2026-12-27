@@ -15,6 +15,7 @@ on:
       - 'middleware.ts'
       - 'tests/ppl-84-notif-email.test.cjs'
       - 'tests/data-04-reminders.test.cjs'
+      - '.github/workflows/ppl-84-notif-email.yml'
 permissions:
   contents: read
 jobs:
