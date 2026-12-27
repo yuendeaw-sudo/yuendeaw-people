@@ -243,7 +243,10 @@ test("อีเมลสรุป: ชื่อเล่นและชื่อ
   await R.runDailyReminders({ admin, today: day("2027-01-01"), send: m.send });
   assert.equal(m.sent.length, 1);
   const html = m.sent[0].html;
-  assert.ok(!html.includes("<img"), html);
+  // PPL-84: อีเมลใหม่มีโลโก้ <img> ของเราเอง 1 รูป แต่ <img> จากชื่อเล่นต้องไม่หลุด
+  assert.equal((html.match(/<img/g) || []).length, 1, html);
+  assert.ok(!html.includes("<img src=x"), html);
+  assert.ok(!/onerror="/.test(html), html);
   assert.ok(!html.includes("<script>"), html);
   assert.ok(html.includes("&lt;img src=x onerror=&quot;a()&quot;&gt;"));
   assert.ok(html.includes("A&amp;B &lt;script&gt;"));

@@ -16,11 +16,21 @@ import { loadInternLogSummary } from "@/lib/intern-logs";
 import { platformOf } from "@/lib/social";
 import { EmployeeLeaveSummary } from "@/components/leave/EmployeeLeaveSummary";
 import { tenureLabel, todayBangkok } from "@/lib/utils";
+import { parseReminderFocus, reminderFocusBanner, reminderFocusTab, FOCUS_TARGET } from "@/lib/reminder-focus";
+import { ReminderFocusBanner } from "@/components/people/ReminderFocusBanner";
 
 const tenure = tenureLabel; // อายุงานตามวันที่ไทย (DATA-09)
 
-export default async function EmployeeDetail({ params }: { params: Promise<{ id: string }> }) {
+export default async function EmployeeDetail({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { id } = await params;
+  // PPL-84: เปิดจากอีเมลสรุปเช้า / กระดิ่ง (?eval= / ?probation= [&from=email])
+  const focus = parseReminderFocus(await searchParams);
   const ctx = (await getAccessContext())!;
   if (!can(ctx, "people", "view")) redirect("/dashboard");
   const supabase = await createClient();
@@ -145,6 +155,14 @@ export default async function EmployeeDetail({ params }: { params: Promise<{ id:
     };
   }
 
+  // PPL-84: แถบแจ้งด้านบน + แท็บที่เปิดให้เอง + จุดที่ใส่กรอบเหลือง
+  const canManageStatus = !!editHref && ctx.isOwner;
+  const banner = reminderFocusBanner(focus, { todayYmd: todayBangkok(), employee: emp, intern, canManageStatus });
+  const initialTab = banner ? banner.tab : reminderFocusTab(focus, !!intern);
+  const highlight =
+    banner?.tone === "todo" && banner.targetId === FOCUS_TARGET.eval ? "eval" : banner?.tone === "todo" && banner.targetId === FOCUS_TARGET.employment ? "employment" : null;
+  const highlightStatus = banner?.tone === "todo" && banner.targetId === FOCUS_TARGET.probation;
+
   // Job Description: owner / people:edit / หัวหน้างานของคนนี้ แก้ได้ · owner ส่งต่อได้
   const canEditJD = ctx.isOwner || can(ctx, "people", "edit") || (emp as any).manager_id === ctx.employeeId;
   let jdTargets: { id: string; name: string }[] = [];
@@ -195,17 +213,21 @@ export default async function EmployeeDetail({ params }: { params: Promise<{ id:
                 invitedAt={emp.invited_at ?? null}
               />
               {ctx.isOwner && (
-                <EmployeeStatusActions
-                  employeeId={emp.id}
-                  isIntern={et?.key === "intern"}
-                  status={emp.status}
-                  name={emp.nickname || emp.first_name}
-                />
+                <div id={FOCUS_TARGET.probation} className={highlightStatus ? "reminder-target reminder-glow" : undefined}>
+                  <EmployeeStatusActions
+                    employeeId={emp.id}
+                    isIntern={et?.key === "intern"}
+                    status={emp.status}
+                    name={emp.nickname || emp.first_name}
+                  />
+                </div>
               )}
             </div>
           )}
         </div>
       </div>
+
+      {banner && <ReminderFocusBanner banner={banner} />}
 
       <EmployeeLeaveSummary employeeId={id} startDate={emp.start_date} employmentTypeKey={et?.key} />
 
@@ -241,7 +263,7 @@ export default async function EmployeeDetail({ params }: { params: Promise<{ id:
         </div>
       )}
 
-      <EmployeeTabs e={emp} comp={comp} documents={docs ?? []} canSensitive={canSensitive} editHref={editHref} auditLogs={auditLogs} intern={intern} isOwner={ctx.isOwner} compDays={compDays} />
+      <EmployeeTabs e={emp} comp={comp} documents={docs ?? []} canSensitive={canSensitive} editHref={editHref} auditLogs={auditLogs} intern={intern} isOwner={ctx.isOwner} compDays={compDays} initialTab={initialTab} highlight={highlight} />
     </div>
   );
 }

@@ -52,7 +52,8 @@ export async function middleware(request: NextRequest) {
 
   if (!user && !isPublic) {
     const url = new URL("/login", request.url);
-    url.searchParams.set("next", path);
+    // PPL-84: เก็บ query ด้วย (เช่น ?eval=…&from=email จากอีเมลสรุปเช้า) — localReturnPath ฝั่ง login รองรับ query อยู่แล้ว
+    url.searchParams.set("next", path + request.nextUrl.search);
     return NextResponse.redirect(url);
   }
 
