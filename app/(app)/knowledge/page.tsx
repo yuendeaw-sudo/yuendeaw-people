@@ -41,7 +41,8 @@ export default async function KnowledgePage() {
         />
       )}
 
-      <div className="space-y-6">
+      {/* PPL-89 (PPL-77 L6): leave room under the empty box so the first category heading does not stick to it */}
+      <div className={documents.length === 0 ? "mt-6 space-y-6" : "space-y-6"}>
         {categories.map((c) => {
           const items = byCat(c.id);
           return (

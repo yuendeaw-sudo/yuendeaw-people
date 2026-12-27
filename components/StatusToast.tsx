@@ -7,6 +7,8 @@ import { Icon } from "@/components/Icon";
 // the host (mounted once in AppShell) shows it at the top for 6 seconds or until closed.
 // PPL-75 (PPL-67 L3): a message that carries a warning (e.g. OT of a past month) stays 10 seconds so it can be read.
 // The live region is always in the page so screen readers read the new text.
+// PPL-89 (PPL-77 L3): the countdown pauses while the pointer is over the toast or focus is inside it,
+// and continues with the time that was left when both are gone.
 
 const EVENT = "ydp:status";
 const SHOW_MS = 6000;
@@ -23,24 +25,54 @@ export function announceSuccess(message: string, opts: { note?: boolean } = {}) 
 export function StatusToastHost() {
   const [message, setMessage] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const left = useRef(0); // ms still to show
+  const endsAt = useRef(0); // when the running countdown ends (0 = paused)
+  const hold = useRef({ hover: false, focus: false });
+
+  function stop() {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  }
+  function run() {
+    stop();
+    endsAt.current = Date.now() + left.current;
+    timer.current = setTimeout(() => setMessage(null), left.current);
+  }
+  function pause(why: "hover" | "focus") {
+    hold.current[why] = true;
+    if (!timer.current) return;
+    left.current = Math.max(0, endsAt.current - Date.now());
+    endsAt.current = 0;
+    stop();
+  }
+  function resume(why: "hover" | "focus") {
+    hold.current[why] = false;
+    if (!hold.current.hover && !hold.current.focus && !timer.current) run();
+  }
 
   useEffect(() => {
     function onStatus(e: Event) {
       const detail = (e as CustomEvent<StatusDetail | undefined>).detail;
       if (!detail?.message) return;
       setMessage(detail.message);
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => setMessage(null), detail.holdMs || SHOW_MS);
+      left.current = detail.holdMs || SHOW_MS;
+      if (hold.current.hover || hold.current.focus) {
+        stop();
+        endsAt.current = 0;
+      } else run();
     }
     window.addEventListener(EVENT, onStatus);
     return () => {
       window.removeEventListener(EVENT, onStatus);
       if (timer.current) clearTimeout(timer.current);
     };
+    // run/stop only touch refs and setMessage, so the listener is set up once
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function close() {
-    if (timer.current) clearTimeout(timer.current);
+    stop();
+    hold.current = { hover: false, focus: false };
     setMessage(null);
   }
 
@@ -50,6 +82,12 @@ export function StatusToastHost() {
         {message && (
           <div
             data-status-toast
+            onMouseEnter={() => pause("hover")}
+            onMouseLeave={() => resume("hover")}
+            onFocus={() => pause("focus")}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) resume("focus");
+            }}
             className="pointer-events-auto flex items-start gap-2 rounded-xl border border-mint/40 bg-mint-soft px-4 py-3 text-sm font-semibold text-[#0E5C3E] shadow-pop"
           >
             <Icon name="CircleCheck" className="mt-0.5 size-4 shrink-0 text-mint" aria-hidden="true" />

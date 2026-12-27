@@ -11,6 +11,7 @@ on:
       - 'tests/ppl-59-polish.test.cjs'
       - 'tests/data-14-long-lists.test.cjs'
       - 'tests/ux-set-b.test.cjs'
+      - 'tests/ppl-89-toast-knowledge.test.cjs'
       - '.github/workflows/ppl-75-status-colors.yml'
 permissions:
   contents: read
@@ -27,7 +28,7 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci --ignore-scripts --no-fund
-      - run: node --test tests/ppl-75-status-colors.test.cjs tests/ppl-68-contrast.test.cjs tests/ppl-64-polish.test.cjs tests/ppl-59-polish.test.cjs tests/data-14-long-lists.test.cjs tests/ux-set-b.test.cjs
-      - run: npx eslint tailwind.config.ts components/StatusToast.tsx components/intern/InternDailyLog.tsx components/leave/OTApprovalRow.tsx components/ui.tsx
+      - run: node --test tests/ppl-75-status-colors.test.cjs tests/ppl-68-contrast.test.cjs tests/ppl-64-polish.test.cjs tests/ppl-59-polish.test.cjs tests/data-14-long-lists.test.cjs tests/ux-set-b.test.cjs tests/ppl-89-toast-knowledge.test.cjs
+      - run: npx eslint tailwind.config.ts components/StatusToast.tsx components/intern/InternDailyLog.tsx components/leave/OTApprovalRow.tsx components/ui.tsx "app/(app)/knowledge/page.tsx"
       - run: npx tsc --noEmit
       - run: git diff --check
