@@ -73,7 +73,7 @@ test("RAINBOW #2 Outlook: แถบปุ่มในการ์ดมีลิ
   }
   assert.equal(depth, 0);
   // แถบปุ่มมี bgcolor ให้ Outlook ที่ไม่อ่าน background ใน style
-  assert.match(html, /<td bgcolor="#FFF1C2" style="background:#FFF1C2;border-radius:12px"><a href=/);
+  assert.match(html, /<td bgcolor="#FFF1C2" style="background:#FFF1C2;border-radius:12px(;mso-padding-alt:11px 14px)?"><a href=/); // PPL-101 เพิ่ม mso-padding-alt
 });
 
 test("SNOW PPL-85: ค่า site จาก env เหลือแค่ origin และถูก escape ทุกจุดใน HTML", () => {
@@ -118,6 +118,6 @@ test("RAINBOW #6 แท็บโปรไฟล์: role=tablist/tab/tabpanel + 
   assert.match(t, /role="tab"\s+aria-selected=\{tab === t\.key\}\s+aria-controls="employee-tabpanel"\s+tabIndex=\{tab === t\.key \? 0 : -1\}/);
   assert.match(t, /id=\{`employee-tab-\$\{t\.key\}`\}/);
   assert.match(t, /id="employee-tabpanel" role="tabpanel" aria-labelledby=\{`employee-tab-\$\{tab\}`\}/);
-  for (const k of ["ArrowRight", "ArrowLeft", "Home", "End"]) assert.ok(t.includes(`ev.key === "${k}"`), k);
-  assert.match(t, /document\.getElementById\(`employee-tab-\$\{TABS\[next\]\.key\}`\)\?\.focus\(\)/);
+  // PPL-101: ปุ่มลูกศรย้ายไป lib/employee-tabs.ts · เทสต์พฤติกรรมอยู่ใน tests/ppl-101-tabs-outlook.test.cjs
+  assert.match(t, /handleTabKey\(ev, TABS\.map\(\(t\) => t\.key\), tab, setTab, \(id\) => document\.getElementById\(id\)\?\.focus\(\)\)/);
 });

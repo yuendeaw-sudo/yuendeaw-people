@@ -208,7 +208,7 @@ function card(i: DigestItem, site: string): string {
 <div style="font-size:18px;font-weight:800;color:${C.ink};line-height:1.35">${name}</div>
 <div style="font-size:13px;color:${C.muted};line-height:1.5">${sub}</div></td>
 <td valign="top" align="right" style="padding:14px 14px 0 0">${dueBadge(i.meta)}</td></tr></table></a></td></tr>
-<tr><td style="padding:0 14px 14px 14px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td bgcolor="${C.brandSoft}" style="background:${C.brandSoft};border-radius:12px"><a href="${href}" style="display:block;padding:11px 14px;font-size:14px;font-weight:700;color:${C.ink};text-decoration:none">${st.action} <span style="color:${C.gold}">→</span></a></td></tr></table></td></tr>
+<tr><td style="padding:0 14px 14px 14px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td bgcolor="${C.brandSoft}" style="background:${C.brandSoft};border-radius:12px;mso-padding-alt:11px 14px"><a href="${href}" style="display:block;padding:11px 14px;font-size:14px;font-weight:700;color:${C.ink};text-decoration:none">${st.action} <span style="color:${C.gold}">→</span></a></td></tr></table></td></tr>
 </table>`;
 }
 function section(title: string, hint: string, items: DigestItem[], site: string): string {

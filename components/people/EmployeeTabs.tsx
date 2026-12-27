@@ -16,6 +16,7 @@ import { InternEvaluation } from "@/components/intern/InternEvaluation";
 import { LogWarning } from "@/components/intern/LogWarning";
 import { FOCUS_EVENT } from "@/components/people/ReminderFocusBanner";
 import { FOCUS_TARGET } from "@/lib/reminder-focus";
+import { handleTabKey } from "@/lib/employee-tabs";
 
 type Tab = { key: string; label: string; icon: string };
 
@@ -139,18 +140,9 @@ export function EmployeeTabs({
     { key: "history", label: "ประวัติ", icon: "History" },
   ];
 
+  // PPL-101: คำนวณปุ่มลูกศรใน lib/employee-tabs.ts (ฟังก์ชันบริสุทธิ์ มีเทสต์พฤติกรรม)
   const onTabKey = (ev: KeyboardEvent<HTMLDivElement>) => {
-    const i = TABS.findIndex((t) => t.key === tab);
-    const next =
-      ev.key === "ArrowRight" ? (i + 1) % TABS.length
-      : ev.key === "ArrowLeft" ? (i - 1 + TABS.length) % TABS.length
-      : ev.key === "Home" ? 0
-      : ev.key === "End" ? TABS.length - 1
-      : -1;
-    if (next < 0) return;
-    ev.preventDefault();
-    setTab(TABS[next].key);
-    document.getElementById(`employee-tab-${TABS[next].key}`)?.focus();
+    handleTabKey(ev, TABS.map((t) => t.key), tab, setTab, (id) => document.getElementById(id)?.focus());
   };
 
   const sens = (v: any) => (canSensitive ? v : <span className="text-muted italic text-xs">เฉพาะผู้มีสิทธิ์</span>);
@@ -171,7 +163,7 @@ export function EmployeeTabs({
             aria-controls="employee-tabpanel"
             tabIndex={tab === t.key ? 0 : -1}
             onClick={() => setTab(t.key)}
-            className={`flex items-center gap-1.5 px-3.5 py-2.5 text-sm font-medium rounded-t-xl whitespace-nowrap transition ${
+            className={`flex items-center gap-1.5 px-3.5 py-2.5 text-sm font-medium rounded-t-xl whitespace-nowrap transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-gold ${
               tab === t.key ? "bg-brand-soft text-gold" : "text-muted hover:text-ink hover:bg-sand/40"
             }`}
           >
