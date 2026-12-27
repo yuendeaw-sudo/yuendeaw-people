@@ -267,3 +267,4 @@ export default async function EmployeeDetail({
     </div>
   );
 }
+// PPL-96 temporary line: proves the workflow path filter matches app/(app)/people/[id]/ (removed in the next commit)
