@@ -344,8 +344,11 @@ function summaryOf(info) {
   assert.ok(lines[0].startsWith(SUMMARY), lines[0]);
   assert.ok(!lines[0].includes("\n"));
   const obj = JSON.parse(lines[0].slice(SUMMARY.length));
-  assert.deepEqual(Object.keys(obj), ["created", "scanned", "digests", "ms"], "มีเฉพาะ key ที่กำหนด");
-  for (const [k, v] of Object.entries(obj)) assert.ok(Number.isInteger(v) && v >= 0, `${k} ต้องเป็นตัวเลข: ${v}`);
+  // PPL-91: เพิ่ม ok (true/false) · ตัวเลขที่ไม่รู้ (รอบ throw ก่อนได้ผล) เป็น null · ms เป็นตัวเลขเสมอ
+  assert.deepEqual(Object.keys(obj), ["ok", "created", "scanned", "digests", "ms"], "มีเฉพาะ key ที่กำหนด");
+  assert.equal(typeof obj.ok, "boolean");
+  assert.ok(Number.isInteger(obj.ms) && obj.ms >= 0, `ms ต้องเป็นตัวเลข: ${obj.ms}`);
+  for (const k of ["created", "scanned", "digests"]) assert.ok(obj[k] === null || (Number.isInteger(obj[k]) && obj[k] >= 0), `${k} ต้องเป็นตัวเลขหรือ null: ${obj[k]}`);
   return { line: lines[0], obj };
 }
 const PII = ["qa-owner@example.com", "u-owner", "ppl81-nick", "ทดสอบ ppl81", "PPL81-Service", "s81", "/people/", "@"];
@@ -368,6 +371,7 @@ test("PPL-81: รอบปกติ → 200 และ log 1 บรรทัด �
   assert.equal(obj.digests, body.digests);
   assert.equal(obj.created, 2);
   assert.equal(obj.digests, 1);
+  assert.equal(obj.ok, true, "PPL-91: รอบปกติ ok:true");
   assert.equal(db.notifications.length, 2);
   for (const s of PII) assert.ok(!line.includes(s), `log ต้องไม่มี ${s}: ${line}`);
   for (const n of db.notifications) for (const v of [n.title, n.body, n.link, n.user_id]) assert.ok(!line.includes(v));
@@ -388,6 +392,7 @@ test("PPL-81: ผลมี field อื่นหรือค่าไม่ใ�
   assert.equal(obj.created, 3);
   assert.equal(obj.scanned, 0);
   assert.equal(obj.digests, 0);
+  assert.equal(obj.ok, false, "PPL-91: ผลมี error → ok:false");
   for (const s of ["qa-x", "u-x", "secret title", "boom", "error", "email", "items"]) assert.ok(!line.includes(s), line);
 });
 
@@ -402,6 +407,7 @@ test("PPL-81: รอบที่อ่านเจ้าของไม่ได
   assert.ok(logged.some((l) => l.startsWith("[reminders] read failed") && l.includes("boom-owner")), "log error เดิมยังอยู่");
   const { line, obj } = summaryOf(info);
   assert.deepEqual(obj.created + obj.scanned + obj.digests, 0);
+  assert.equal(obj.ok, false, "PPL-91: อ่านเจ้าของไม่ได้ → ok:false");
   assert.ok(!line.includes("boom-owner"), "ข้อความ error ไม่ลงบรรทัดสรุป");
   assert.equal(db.notifications.length, 0);
 });
@@ -413,4 +419,67 @@ test("PPL-81: ไม่มีสิทธิ์ → 403 เหมือนเด
   assert.equal(res.status, 403);
   assert.equal(ran, 0);
   assert.equal(info.length, 0);
+});
+
+// ---- PPL-91: บรรทัดสรุปพิมพ์ทุกรอบ แม้ runDailyReminders throw กลางทาง ----
+// error เดิมยังหลุดออกจาก GET (Next/Vercel บันทึกและตอบ 500 เหมือนเดิม) · บรรทัดสรุปไม่มีข้อความ error ชื่อ อีเมล หรือ id
+const BOOM = "boom ppl91 qa-x@example.com u-ppl91 ทดสอบ ppl91";
+test("PPL-91: runDailyReminders throw → ยัง throw error ตัวเดิมออกจาก GET + มีบรรทัดสรุป ok:false ตัวเลขเป็น null ms เป็นตัวเลข", async () => {
+  const err = new Error(BOOM);
+  const { GET, info, errors } = loadRoute({ admin: {}, reminders: { runDailyReminders: async () => { throw err; } } });
+  await assert.rejects(GET(cronReq()), (e) => e === err, "error ตัวเดิมหลุดออกไปเหมือนเดิม (ไม่ถูกกลืน ไม่ถูกแปลงเป็น 200)");
+  const { line, obj } = summaryOf(info);
+  assert.deepEqual({ ...obj, ms: 0 }, { ok: false, created: null, scanned: null, digests: null, ms: 0 });
+  for (const s of ["boom", "ppl91", "qa-x", "@", "u-ppl91", "ทดสอบ", "error", "Error"]) assert.ok(!line.includes(s), `บรรทัดสรุปต้องไม่มี ${s}: ${line}`);
+  assert.equal(errors.length, 0, "route ไม่ log error เพิ่มเอง (Vercel บันทึกจาก error ที่หลุดออกไป)");
+  console.log("example log line (throw):", line);
+});
+
+test("PPL-91: throw หลังใช้เวลาไป · ms นับจริง (ไม่ใช่ null)", async () => {
+  const realNow = Date.now;
+  let t = 1_000_000;
+  const { GET, info } = loadRoute({ admin: {}, reminders: { runDailyReminders: async () => { t += 1234; throw new Error("x"); } } });
+  Date.now = () => t;
+  try { await assert.rejects(GET(cronReq())); } finally { Date.now = realNow; }
+  assert.equal(summaryOf(info).obj.ms, 1234);
+});
+
+test("PPL-91: createAdminClient throw (เช่นไม่มีค่า env) → ยัง throw เหมือนเดิม + มีบรรทัดสรุป ok:false", async () => {
+  const err = new Error("missing env ppl91");
+  const js = { runDailyReminders: async () => ({ created: 0, scanned: 0, digests: 0 }) };
+  // โหลด route ด้วย createAdminClient ที่ throw
+  const src = ts.transpileModule(fs.readFileSync("app/api/cron/notifications/route.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const info = [], exports = {};
+  vm.runInNewContext(src, {
+    exports, Date, Math, Number, Object, String, JSON, Error, URL, Response, fetch: noFetch,
+    console: { info: (...a) => info.push(a.join(" ")), error: () => {} }, process: { env: { CRON_SECRET: FAKE_SECRET } },
+    require: (n) => ({ "@/lib/auth": { getAccessContext: async () => null }, "@/lib/supabase/admin": { createAdminClient: () => { throw err; } }, "@/lib/reminders": js })[n],
+  });
+  await assert.rejects(exports.GET(cronReq()), (e) => e === err);
+  const { line, obj } = summaryOf(info);
+  assert.equal(obj.ok, false);
+  assert.equal(obj.created, null);
+  assert.ok(!line.includes("missing env"));
+});
+
+test("PPL-91: บรรทัดสรุปของรอบปกติ/รอบมี error/รอบ throw เป็นรูปเดียวกัน (5 key) · 403 ยังไม่มีบรรทัดสรุป", async () => {
+  const run = async (fn) => { const { GET, info } = loadRoute({ admin: {}, reminders: { runDailyReminders: fn } }); try { await GET(cronReq()); } catch { /* the throw case */ } return summaryOf(info).obj; };
+  const ok = await run(async () => ({ created: 1, scanned: 2, digests: 1 }));
+  const bad = await run(async () => ({ created: 0, scanned: 0, digests: 0, error: "x" }));
+  const thrown = await run(async () => { throw new Error("x"); });
+  assert.deepEqual([ok.ok, bad.ok, thrown.ok], [true, false, false]);
+  assert.deepEqual([ok.created, bad.created, thrown.created], [1, 0, null]);
+  console.log("example log line (ok):", SUMMARY + JSON.stringify({ ...ok, ms: 0 }), "· ms set to 0 for the example");
+  const { GET, info } = loadRoute({ admin: {}, reminders: { runDailyReminders: async () => { throw new Error("never"); } } });
+  assert.equal((await GET(cronReq("wrong"))).status, 403);
+  assert.equal(info.length, 0);
+});
+
+test("PPL-91 static: try/finally รอบ runDailyReminders · ไม่มี catch ที่กลืน error · สถานะ 500/200 เดิม", () => {
+  const src = fs.readFileSync("app/api/cron/notifications/route.ts", "utf8");
+  assert.match(src, /try \{\s*result = await runDailyReminders\(/);
+  assert.match(src, /\} finally \{[\s\S]*console\.info\("\[reminders\] summary"/);
+  assert.doesNotMatch(src, /\bcatch \(/, "ไม่มี catch (e) ใน route: error หลุดออกไปเหมือนเดิม");
+  assert.match(src, /if \("error" in result && result\.error\) return Response\.json\(result, \{ status: 500 \}\);/);
+  assert.match(src, /return new Response\("forbidden", \{ status: 403 \}\);/);
 });

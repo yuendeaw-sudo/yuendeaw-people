@@ -33,9 +33,12 @@ async function sendEmail(to: string, subject: string, html: string) {
 }
 
 // PPL-81: เลือกเฉพาะ key ตัวเลขที่กำหนด ค่าที่ไม่ใช่ตัวเลขกลายเป็น 0 กัน field อื่นหลุดลง log
-function countSummary(r: { created?: unknown; scanned?: unknown; digests?: unknown }, ms: number) {
+// PPL-91: มี ok (รอบนี้จบโดยไม่มี error) และถ้ารอบล้มก่อนได้ผล ตัวเลขที่ไม่รู้เป็น null
+type Counts = { created?: unknown; scanned?: unknown; digests?: unknown };
+function countSummary(r: Counts | null, ms: number, ok: boolean) {
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
-  return { created: num(r.created), scanned: num(r.scanned), digests: num(r.digests), ms: Math.max(0, Math.round(num(ms))) };
+  const count = (v: unknown) => (r ? num(v) : null);
+  return { ok, created: count(r?.created), scanned: count(r?.scanned), digests: count(r?.digests), ms: Math.max(0, Math.round(num(ms))) };
 }
 
 export async function GET(req: Request) {
@@ -43,9 +46,15 @@ export async function GET(req: Request) {
 
   // DATA-04: ตรรกะทั้งหมดอยู่ใน lib/reminders.ts (กันซ้ำรายรายการ + รอบครบกำหนด, ทดลองงานเลยกำหนดเตือนซ้ำ)
   const startedAt = Date.now();
-  const result = await runDailyReminders({ admin: createAdminClient(), today: new Date(), send: sendEmail });
-  // PPL-81: log 1 บรรทัดต่อรอบ มีแค่ตัวเลข ไม่มีชื่อ อีเมล id หรือข้อความแจ้งเตือน (error ยัง log ใน lib/reminders.ts เหมือนเดิม)
-  console.info("[reminders] summary", JSON.stringify(countSummary(result, Date.now() - startedAt)));
+  let result: Awaited<ReturnType<typeof runDailyReminders>> | null = null;
+  try {
+    result = await runDailyReminders({ admin: createAdminClient(), today: new Date(), send: sendEmail });
+  } finally {
+    // PPL-81: log 1 บรรทัดต่อรอบ มีแค่ตัวเลข ไม่มีชื่อ อีเมล id หรือข้อความแจ้งเตือน (error ยัง log ใน lib/reminders.ts เหมือนเดิม)
+    // PPL-91: อยู่ใน finally จึงพิมพ์ทุกรอบ แม้รอบนี้ throw · ไม่ catch error จึงหลุดออกไปให้ Vercel บันทึกและตอบ 500 เหมือนเดิม
+    const ok = result !== null && !("error" in result && result.error);
+    console.info("[reminders] summary", JSON.stringify(countSummary(result, Date.now() - startedAt, ok)));
+  }
   if ("error" in result && result.error) return Response.json(result, { status: 500 });
   return Response.json(result);
 }
