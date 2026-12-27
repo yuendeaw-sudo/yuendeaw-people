@@ -5,7 +5,9 @@ on:
       - 'lib/reminders.ts'
       - 'lib/reminder-focus.ts'
       - 'lib/office-policy.ts'
-      - 'app/(app)/people/[[]id]/**'
+      # PPL-96: GitHub path filters reject '[[]' (brackets only take a-z, A-Z, 0-9), which made the whole
+      # workflow invalid. '*id*' matches the literal [id] folder without brackets.
+      - 'app/(app)/people/*id*/**'
       - 'app/globals.css'
       - 'components/people/EmployeeTabs.tsx'
       - 'components/people/ReminderFocusBanner.tsx'
