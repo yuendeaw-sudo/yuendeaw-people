@@ -1,6 +1,7 @@
 // PPL-89 · RAINBOW PPL-77 recheck L3 and L6.
 // L3: the success toast pauses while the pointer is over it or focus is inside it, and continues with the time left.
 // L6: the knowledge page leaves room (mt-6) under the "ยังไม่มีเอกสาร" box; the categories still show.
+// PPL-94: hover pause listens to pointer events and only a mouse pauses; a finger tap does not. Unmount clears the timer.
 // Runs StatusToast in a vm with tiny React stubs, a recorded setTimeout and a test clock. Synthetic data only, no network.
 const { test } = require("node:test"), assert = require("node:assert/strict"), fs = require("node:fs"), vm = require("node:vm"), ts = require("typescript");
 const read = (p) => fs.readFileSync(p, "utf8");
@@ -53,6 +54,11 @@ function toastHost() {
       live[0].live = false; live[0].f(); return m.render();
     },
     on(name, e = {}) { m.shown().props[name]({ currentTarget: { contains: () => false }, relatedTarget: null, ...e }); return m.render(); },
+    mouseIn: () => m.on("onPointerEnter", { pointerType: "mouse" }),
+    mouseOut: () => m.on("onPointerLeave", { pointerType: "mouse" }),
+    // the host leaves the page (AppShell unmounts): run every effect cleanup once
+    unmount() { for (const k in cleanups) { if (cleanups[k]) cleanups[k](); cleanups[k] = null; } return m; },
+    listening: () => Object.keys(listeners),
   };
   return m.render();
 }
@@ -60,11 +66,11 @@ function toastHost() {
 test("L3: hover pauses the 6 s countdown · leaving continues with the time left (6000 − 2000 = 4000 ms)", () => {
   const m = toastHost().say("บันทึกแล้ว");
   assert.deepEqual(m.alive().map((t) => t.ms), [6000], "starts with SHOW_MS 6000");
-  m.wait(2000).on("onMouseEnter");
+  m.wait(2000).mouseIn();
   assert.equal(m.alive().length, 0, "no countdown while the pointer is over the toast");
   m.wait(30_000).render();
   assert.ok(m.shown(), "still shown after a long hover");
-  m.on("onMouseLeave");
+  m.mouseOut();
   assert.deepEqual(m.alive().map((t) => t.ms), [4000], "continues with what was left, not a fresh 6 s");
   m.wait(4000).expire();
   assert.equal(m.shown(), undefined, "gone when the time left runs out");
@@ -84,8 +90,8 @@ test("L3: focus inside the toast (e.g. the close button) pauses · blur out cont
 
 test("L3: hover and focus together · the countdown continues only after both are gone", () => {
   const m = toastHost().say("บันทึกแล้ว");
-  m.wait(1000).on("onMouseEnter").on("onFocus");
-  m.wait(5000).on("onMouseLeave");
+  m.wait(1000).mouseIn().on("onFocus");
+  m.wait(5000).mouseOut();
   assert.equal(m.alive().length, 0, "focus still inside");
   m.on("onBlur");
   assert.equal(m.alive().length, 1);
@@ -98,7 +104,7 @@ test("L3: the 10 s OT note toast pauses and continues the same way · SHOW_MS_WI
   const m = toastHost().say("อนุมัติแล้ว · มีคำเตือน", { note: true });
   assert.equal(m.exports.SHOW_MS_WITH_NOTE, 10000);
   assert.deepEqual(m.alive().map((t) => t.ms), [10000]);
-  m.wait(7000).on("onMouseEnter").wait(60_000).on("onMouseLeave");
+  m.wait(7000).mouseIn().wait(60_000).mouseOut();
   assert.deepEqual(m.alive().map((t) => t.ms), [3000]);
   m.wait(3000).expire();
   assert.equal(m.shown(), undefined);
@@ -106,16 +112,16 @@ test("L3: the 10 s OT note toast pauses and continues the same way · SHOW_MS_WI
 
 test("L3: a new message while the pointer is over the toast stays paused · leaving starts its full time", () => {
   const m = toastHost().say("บันทึกแล้ว");
-  m.wait(2000).on("onMouseEnter");
+  m.wait(2000).mouseIn();
   m.say("บันทึกอีกรายการแล้ว");
   assert.equal(m.alive().length, 0, "no countdown under the pointer");
-  m.wait(20_000).on("onMouseLeave");
+  m.wait(20_000).mouseOut();
   assert.deepEqual(m.alive().map((t) => t.ms), [6000], "the new message gets its own 6 s");
 });
 
 test("L3: closing clears the countdown and the pause · the next toast counts normally", () => {
   const m = toastHost().say("บันทึกแล้ว");
-  m.on("onMouseEnter").on("onFocus");
+  m.mouseIn().on("onFocus");
   const close = (function find(el) { if (!el || typeof el !== "object") return null; if (el.props?.["aria-label"] === "ปิดข้อความ") return el; for (const c of [].concat(el.props?.children ?? [])) { const r = find(c); if (r) return r; } return null; })(m.shown());
   close.props.onClick(); m.render();
   assert.equal(m.shown(), undefined, "closed");
@@ -132,12 +138,62 @@ test("L3: without hover or focus the toast still hides after 6 s (unchanged)", (
 
 test("L3 static: pointer and focus handlers on the toast · times, colours and wording unchanged", () => {
   const s = read("components/StatusToast.tsx");
-  for (const re of [/onMouseEnter=\{\(\) => pause\("hover"\)\}/, /onMouseLeave=\{\(\) => resume\("hover"\)\}/, /onFocus=\{\(\) => pause\("focus"\)\}/, /onBlur=\{\(e\) => \{/]) assert.match(s, re);
+  for (const re of [/onPointerEnter=\{\(e\) => \{\s*if \(e\.pointerType === "mouse"\) pause\("hover"\);/, /onPointerLeave=\{\(e\) => \{\s*if \(e\.pointerType === "mouse"\) resume\("hover"\);/, /onFocus=\{\(\) => pause\("focus"\)\}/, /onBlur=\{\(e\) => \{/]) assert.match(s, re);
+  assert.doesNotMatch(s, /onMouseEnter|onMouseLeave/, "no mouse-only hover events (a phone tap fires them too)");
   assert.match(s, /const SHOW_MS = 6000;/);
   assert.match(s, /export const SHOW_MS_WITH_NOTE = 10000;/);
   assert.match(s, /className="pointer-events-auto flex items-start gap-2 rounded-xl border border-mint\/40 bg-mint-soft px-4 py-3 text-sm font-semibold text-\[#0E5C3E\] shadow-pop"/);
   assert.match(s, /aria-label="ปิดข้อความ"/);
   assert.match(s, /<div role="status" aria-live="polite" aria-atomic="true"/);
+});
+
+test("PPL-94: a finger tap (pointerType touch) does not pause · the toast still hides after 6 s", () => {
+  const m = toastHost().say("บันทึกแล้ว");
+  m.wait(1000).on("onPointerEnter", { pointerType: "touch" });
+  assert.deepEqual(m.alive().map((t) => t.ms), [6000], "the countdown keeps running after a tap");
+  m.wait(5000).expire();
+  assert.equal(m.shown(), undefined, "gone on time, not stuck until the next tap elsewhere");
+});
+
+test("PPL-94: pen and touch leave do not restart or pause the countdown · only a mouse pauses", () => {
+  const m = toastHost().say("บันทึกแล้ว");
+  m.wait(1000).on("onPointerEnter", { pointerType: "pen" });
+  assert.equal(m.alive().length, 1, "pen does not pause");
+  m.wait(1000).on("onPointerLeave", { pointerType: "touch" });
+  assert.deepEqual(m.alive().map((t) => t.ms), [6000], "same timer, not a fresh one");
+  m.wait(1000).mouseIn();
+  assert.equal(m.alive().length, 0, "a mouse pauses");
+  m.on("onPointerLeave", { pointerType: "touch" });
+  assert.equal(m.alive().length, 0, "a touch leave does not end a mouse hover");
+  m.mouseOut();
+  assert.deepEqual(m.alive().map((t) => t.ms), [3000], "mouse leave continues with 6000 − 3000 ms");
+});
+
+test("PPL-94: a tap while focus is inside keeps the focus pause · keyboard focus still pauses", () => {
+  const m = toastHost().say("อนุมัติแล้ว · มีคำเตือน", { note: true });
+  m.wait(4000).on("onFocus");
+  m.on("onPointerEnter", { pointerType: "touch" }).on("onPointerLeave", { pointerType: "touch" });
+  assert.equal(m.alive().length, 0, "focus pause is not undone by a touch");
+  m.wait(30_000).on("onBlur");
+  assert.deepEqual(m.alive().map((t) => t.ms), [6000], "10000 − 4000 ms");
+});
+
+test("PPL-94: unmounting the host clears the running countdown and stops listening", () => {
+  const m = toastHost().say("บันทึกแล้ว");
+  assert.equal(m.alive().length, 1);
+  assert.deepEqual(m.listening(), ["ydp:status"]);
+  m.wait(1000).unmount();
+  assert.equal(m.alive().length, 0, "no timer left to call setMessage after unmount");
+  assert.deepEqual(m.listening(), [], "event listener removed");
+  m.exports.announceSuccess("หลัง unmount");
+  assert.equal(m.alive().length, 0, "a late message starts no timer");
+});
+
+test("PPL-94: unmounting while paused leaves no timer behind", () => {
+  const m = toastHost().say("บันทึกแล้ว");
+  m.wait(500).mouseIn().unmount();
+  assert.equal(m.alive().length, 0);
+  assert.equal(m.timers.length, 1, "pausing did not start a second timer");
 });
 
 test("L6: knowledge page · mt-6 under the 'ยังไม่มีเอกสาร' box only when there are no documents · categories are not hidden", () => {

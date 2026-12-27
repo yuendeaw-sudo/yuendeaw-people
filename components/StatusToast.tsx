@@ -9,6 +9,8 @@ import { Icon } from "@/components/Icon";
 // The live region is always in the page so screen readers read the new text.
 // PPL-89 (PPL-77 L3): the countdown pauses while the pointer is over the toast or focus is inside it,
 // and continues with the time that was left when both are gone.
+// PPL-94 (SNOW PPL-90 L1): only a real mouse pauses on hover. A finger tap on a phone also sends hover
+// events, which used to keep the toast paused until the user tapped somewhere else; keyboard focus still pauses.
 
 const EVENT = "ydp:status";
 const SHOW_MS = 6000;
@@ -82,8 +84,12 @@ export function StatusToastHost() {
         {message && (
           <div
             data-status-toast
-            onMouseEnter={() => pause("hover")}
-            onMouseLeave={() => resume("hover")}
+            onPointerEnter={(e) => {
+              if (e.pointerType === "mouse") pause("hover");
+            }}
+            onPointerLeave={(e) => {
+              if (e.pointerType === "mouse") resume("hover");
+            }}
             onFocus={() => pause("focus")}
             onBlur={(e) => {
               if (!e.currentTarget.contains(e.relatedTarget as Node | null)) resume("focus");

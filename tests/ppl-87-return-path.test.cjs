@@ -47,8 +47,13 @@ test("ทุกผลลัพธ์ (รวมเคสแปลก) พาไ�
 });
 
 test("เคสเดิมที่ถูกปฏิเสธอยู่แล้วยังถูกปฏิเสธ", () => {
-  for (const p of [null, "", "office", "https://evil.example", "//evil.example", "/\\evil.example", " /office", "/\noffice", "/off ice"])
+  // PPL-94: ใช้ fallback ที่ไม่ใช่ค่าตั้งต้นและไม่ใช่ path ที่อยู่ในค่าทดสอบ ถ้าโค้ดไปตัดช่องว่างหรือปล่อยค่าผ่าน
+  // (เช่น " /office" กลายเป็น "/office") เทสต์จะเห็นทันที แทนที่จะบังเอิญได้ "/office" ตรงกับค่าตั้งต้น
+  const FALLBACK = "/ppl94-fallback";
+  for (const p of [null, "", "office", "https://evil.example", "//evil.example", "/\\evil.example", " /office", "/\noffice", "/off ice"]) {
+    assert.equal(localReturnPath(p, FALLBACK), FALLBACK, String(p));
     assert.equal(localReturnPath(p), "/office", String(p));
+  }
 });
 
 test("path ปกติยังผ่านครบ ทั้ง query และ hash", () => {
