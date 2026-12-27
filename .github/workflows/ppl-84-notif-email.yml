@@ -15,6 +15,7 @@ on:
       - 'middleware.ts'
       - 'tests/ppl-84-notif-email.test.cjs'
       - 'tests/data-04-reminders.test.cjs'
+      - 'tests/ppl-97-email-followups.test.cjs'
       - '.github/workflows/ppl-84-notif-email.yml'
 permissions:
   contents: read
@@ -32,7 +33,7 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts --no-fund
       # no secrets and no RESEND_* env: mock sender, fetch blocked, fake data only
-      - run: node --test tests/ppl-84-notif-email.test.cjs tests/data-04-reminders.test.cjs
+      - run: node --test tests/ppl-84-notif-email.test.cjs tests/data-04-reminders.test.cjs tests/ppl-97-email-followups.test.cjs
       - run: npx eslint lib/reminders.ts lib/reminder-focus.ts components/people/ReminderFocusBanner.tsx components/people/EmployeeTabs.tsx "app/(app)/people/[id]/page.tsx" middleware.ts components/NotificationBell.tsx
       - run: npx tsc --noEmit
       - run: git diff --check

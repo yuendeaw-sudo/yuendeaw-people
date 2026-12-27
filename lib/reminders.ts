@@ -147,11 +147,18 @@ export function escapeHtml(s: string): string {
 // table + inline style ล้วน ไม่มี JS · ทุกข้อความจากฐานผ่าน escapeHtml · ทุกการ์ดเป็นลิงก์เต็มไปยังจุดที่ต้องทำ
 
 const DEFAULT_SITE = "https://people.yuendeaw.com";
-/** โดเมนของลิงก์ในอีเมล — ใช้ NEXT_PUBLIC_SITE_URL แบบเดียวกับ lib/email.ts ถ้าไม่ใช่ http(s) ใช้โดเมนจริง */
+/** โดเมนของลิงก์ในอีเมล — ใช้ NEXT_PUBLIC_SITE_URL แบบเดียวกับ lib/email.ts ถ้าไม่ใช่ http(s) ใช้โดเมนจริง
+ *  PPL-97: เก็บแค่ origin (โปรโตคอล + โดเมน + พอร์ต) ตัด path/query/ตัวอักษรแปลกออก แล้ว HTML ยัง escape อีกชั้น */
 export function digestSite(): string {
   const raw = typeof process !== "undefined" ? process.env?.NEXT_PUBLIC_SITE_URL : undefined;
-  const s = String(raw ?? "").trim().replace(/\/+$/, "");
-  return /^https?:\/\/[^\s/]+/.test(s) ? s : DEFAULT_SITE;
+  const s = String(raw ?? "").trim();
+  if (!/^https?:\/\/[^\s/]+/i.test(s)) return DEFAULT_SITE;
+  try {
+    const origin = new URL(s).origin;
+    return /^https?:\/\/[a-z0-9.\-]+(:\d+)?$/.test(origin) ? origin : DEFAULT_SITE;
+  } catch {
+    return DEFAULT_SITE;
+  }
 }
 /** ลิงก์ในแจ้งเตือน (/people/x?eval=...) → ลิงก์เต็ม + from=email ให้หน้าปลายทางรู้ว่ามาจากอีเมล */
 export function emailLink(link: string, site = digestSite()): string {
@@ -191,15 +198,18 @@ function card(i: DigestItem, site: string): string {
   const name = escapeHtml(i.meta ? i.meta.name || "—" : i.reminder.title);
   const sub = i.meta ? `${st.dateLabel} ${escapeHtml(formatThaiDate(i.meta.due))}` : escapeHtml(i.reminder.body);
   const edge = isOverdue(i) ? C.rose : C.brand;
-  return `<a href="${escapeHtml(emailLink(i.reminder.link, site))}" style="display:block;text-decoration:none;color:${C.ink};margin:0 0 10px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FFFFFF;border:1px solid ${C.line};border-left:5px solid ${edge};border-radius:16px;border-collapse:separate">
-<tr><td width="52" valign="top" style="padding:14px 0 14px 14px"><div style="width:44px;height:44px;line-height:44px;border-radius:14px;background:${st.bg};text-align:center;font-size:22px">${st.icon}</div></td>
+  const href = escapeHtml(emailLink(i.reminder.link, site));
+  // PPL-97: การ์ดเป็นลิงก์ 2 ช่วงไปที่เดียวกัน (ส่วนบน + แถบปุ่ม) แทนการห่อทั้งตาราง
+  // Gmail/Apple Mail ยังแตะได้ทั้งการ์ด ส่วน Outlook บน Windows ที่ไม่รับลิงก์ห่อบล็อก ยังกดแถบปุ่มได้ · ไม่ซ้อน <a> ใน <a>
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FFFFFF;border:1px solid ${C.line};border-left:5px solid ${edge};border-radius:16px;border-collapse:separate;margin:0 0 10px">
+<tr><td style="padding:0"><a href="${href}" style="display:block;text-decoration:none;color:${C.ink}"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+<td width="52" valign="top" style="padding:14px 0 14px 14px"><div style="width:44px;height:44px;line-height:44px;border-radius:14px;background:${st.bg};text-align:center;font-size:22px">${st.icon}</div></td>
 <td valign="top" style="padding:12px 10px 12px 12px"><div style="font-size:12px;font-weight:700;color:${st.fg};letter-spacing:.2px">${st.label}</div>
 <div style="font-size:18px;font-weight:800;color:${C.ink};line-height:1.35">${name}</div>
 <div style="font-size:13px;color:${C.muted};line-height:1.5">${sub}</div></td>
-<td valign="top" align="right" style="padding:14px 14px 0 0">${dueBadge(i.meta)}</td></tr>
-<tr><td colspan="3" style="padding:0 14px 14px 14px"><div style="background:${C.brandSoft};border-radius:12px;padding:11px 14px;font-size:14px;font-weight:700;color:${C.ink}">${st.action} <span style="color:${C.gold}">→</span></div></td></tr>
-</table></a>`;
+<td valign="top" align="right" style="padding:14px 14px 0 0">${dueBadge(i.meta)}</td></tr></table></a></td></tr>
+<tr><td style="padding:0 14px 14px 14px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td bgcolor="${C.brandSoft}" style="background:${C.brandSoft};border-radius:12px"><a href="${href}" style="display:block;padding:11px 14px;font-size:14px;font-weight:700;color:${C.ink};text-decoration:none">${st.action} <span style="color:${C.gold}">→</span></a></td></tr></table></td></tr>
+</table>`;
 }
 function section(title: string, hint: string, items: DigestItem[], site: string): string {
   if (!items.length) return "";
@@ -239,8 +249,8 @@ export function renderDigest(mine: Reminder[], metaByKey: Map<string, ReminderMe
   const preheader = `${late.length ? `🔥 เลยกำหนด ${late.length} เรื่อง` : `⏰ ใกล้ถึง ${soon.length} เรื่อง`} · เรื่องแรก: ${firstText}`;
 
   const chips = [
-    late.length ? `<td style="background:${C.ink};color:#FFFFFF;font-size:13px;font-weight:700;padding:7px 12px;border-radius:999px;white-space:nowrap">🔥 เลยกำหนด ${late.length}</td>` : "",
-    soon.length ? `<td style="background:#FFFFFF;color:${C.ink};font-size:13px;font-weight:700;padding:7px 12px;border-radius:999px;white-space:nowrap">⏰ ใกล้ถึง ${soon.length}</td>` : "",
+    late.length ? `<td style="background:${C.rose};color:#FFFFFF;font-size:13px;font-weight:700;padding:7px 12px;border-radius:999px;white-space:nowrap">🔥 เลยกำหนด ${late.length}</td>` : "",
+    soon.length ? `<td style="background:transparent;border:1px solid ${C.brand};color:${C.brand};font-size:13px;font-weight:700;padding:7px 12px;border-radius:999px;white-space:nowrap">⏰ ใกล้ถึง ${soon.length}</td>` : "",
   ].filter(Boolean).join('<td width="8"></td>');
 
   const more = hidden > 0
@@ -253,20 +263,20 @@ export function renderDigest(mine: Reminder[], metaByKey: Map<string, ReminderMe
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${C.paper}"><tr><td align="center" style="padding:16px 12px 28px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;font-family:${FONT}">
 <tr><td style="padding:4px 4px 14px"><table role="presentation" cellpadding="0" cellspacing="0"><tr>
-<td><img src="${site}/brand/logo.png" width="36" height="36" alt="YuenDeaw" style="border-radius:10px;display:block"></td>
+<td><img src="${escapeHtml(site)}/brand/logo.png" width="36" height="36" alt="YuenDeaw" style="border-radius:10px;display:block"></td>
 <td style="padding-left:10px;font-size:13px;font-weight:700;color:${C.gold}">YuenDeaw People · สรุปเช้า 08:00</td></tr></table></td></tr>
-<tr><td style="background:${C.brand};border-radius:22px;padding:22px 20px 18px">
-<div style="font-size:15px;font-weight:700;color:${C.ink}">อรุณสวัสดิ์ครับพี่ ☀️</div>
-<div style="font-size:28px;font-weight:800;color:${C.ink};line-height:1.3;margin:2px 0 12px">เช้านี้มี ${total} เรื่องรอพี่อยู่</div>
+<tr><td bgcolor="${C.ink}" style="background:${C.ink};border-radius:22px;padding:22px 20px 18px">
+<div style="font-size:15px;font-weight:700;color:${C.brand}">อรุณสวัสดิ์ครับพี่ ☀️</div>
+<div style="font-size:28px;font-weight:800;color:#FFFFFF;line-height:1.3;margin:2px 0 12px">เช้านี้มี ${total} เรื่องรอพี่อยู่</div>
 <table role="presentation" cellpadding="0" cellspacing="0" style="margin-bottom:14px"><tr>${chips}</tr></table>
 ${loadBar(late.length, total)}
-<div style="font-size:13px;color:${C.ink};margin-top:10px">แตะการ์ดไหนก็ได้ ระบบจะพาไปหน้าที่ต้องทำทันที</div>
+<div style="font-size:13px;color:${C.line};margin-top:10px">แตะการ์ดไหนก็ได้ ระบบจะพาไปหน้าที่ต้องทำทันที</div>
 </td></tr>
 ${section(`🔥 เลยกำหนดแล้ว · ${late.length} เรื่อง`, "เรียงจากเลยนานสุด เคลียร์อันบนก่อนนะ", lateShown, site)}
 ${section(`⏰ ใกล้ถึงใน ${DAYS_AHEAD} วัน · ${soon.length} เรื่อง`, "ยังทัน ทำล่วงหน้าได้เลย", soonShown, site)}
 ${more}
 <tr><td align="center" style="padding:18px 0 6px"><a href="${escapeHtml(emailLink("/dashboard", site))}" style="display:inline-block;background:${C.ink};color:#FFFFFF;font-size:15px;font-weight:700;padding:13px 22px;border-radius:14px;text-decoration:none">เปิด People OS ดูทั้งหมด</a></td></tr>
-<tr><td align="center" style="padding:14px 10px 0;font-size:12px;color:${C.muted};line-height:1.7">ส่งอัตโนมัติทุกเช้า 08:00 น. เฉพาะเรื่องใหม่ ส่วนเรื่องที่เลยกำหนดจะเตือนซ้ำทุก ${OVERDUE_REPEAT_DAYS} วันจนกว่าจะบันทึกผล<br>บริษัท ยืนเดี่ยว จำกัด · <a href="${site}" style="color:${C.gold};text-decoration:none">${escapeHtml(site.replace(/^https?:\/\//, ""))}</a></td></tr>
+<tr><td align="center" style="padding:14px 10px 0;font-size:12px;color:${C.muted};line-height:1.7">ส่งอัตโนมัติทุกเช้า 08:00 น. เฉพาะเรื่องใหม่ ส่วนเรื่องที่เลยกำหนดจะเตือนซ้ำทุก ${OVERDUE_REPEAT_DAYS} วันจนกว่าจะบันทึกผล<br>บริษัท ยืนเดี่ยว จำกัด · <a href="${escapeHtml(site)}" style="color:${C.gold};text-decoration:none">${escapeHtml(site.replace(/^https?:\/\//, ""))}</a></td></tr>
 </table></td></tr></table></body></html>`;
   return { subject, html };
 }
