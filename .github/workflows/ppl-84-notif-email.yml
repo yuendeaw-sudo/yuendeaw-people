@@ -1,0 +1,36 @@
+name: PPL-84 morning email redesign
+on:
+  pull_request:
+    paths:
+      - 'lib/reminders.ts'
+      - 'lib/reminder-focus.ts'
+      - 'lib/office-policy.ts'
+      - 'app/(app)/people/[[]id]/**'
+      - 'app/globals.css'
+      - 'components/people/EmployeeTabs.tsx'
+      - 'components/people/ReminderFocusBanner.tsx'
+      - 'components/NotificationBell.tsx'
+      - 'middleware.ts'
+      - 'tests/ppl-84-notif-email.test.cjs'
+      - 'tests/data-04-reminders.test.cjs'
+      - '.github/workflows/ppl-84-notif-email.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-fund
+      # no secrets and no RESEND_* env: mock sender, fetch blocked, fake data only
+      - run: node --test tests/ppl-84-notif-email.test.cjs tests/data-04-reminders.test.cjs
+      - run: npx eslint lib/reminders.ts lib/reminder-focus.ts components/people/ReminderFocusBanner.tsx components/people/EmployeeTabs.tsx "app/(app)/people/[id]/page.tsx" middleware.ts components/NotificationBell.tsx
+      - run: npx tsc --noEmit
+      - run: git diff --check

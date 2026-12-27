@@ -10,6 +10,7 @@ type Notif = { id: string; title: string; body: string | null; link: string | nu
 
 const KIND_ICON: Record<string, string> = {
   probation: "Clock",
+  intern_eval: "GraduationCap",
   subscription: "CreditCard",
   leave: "CalendarClock",
   quest: "Target",

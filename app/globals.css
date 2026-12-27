@@ -64,3 +64,11 @@ body {
   .upload-hint-touch { display: inline; }
   .upload-hint-desktop { display: none; }
 }
+
+/* PPL-84: จุดที่ต้องทำเมื่อเปิดจากอีเมลสรุปเช้า / กระดิ่ง — กรอบเหลืองแบรนด์ + กะพริบ 2 ครั้ง (ปิดเมื่อลดการเคลื่อนไหว) */
+.reminder-target { border-radius: 1rem; outline: 2px solid #F7BE00; outline-offset: 4px; }
+@keyframes reminder-glow { 0% { box-shadow: 0 0 0 0 rgba(247, 190, 0, 0.65); } 100% { box-shadow: 0 0 0 14px rgba(247, 190, 0, 0); } }
+.reminder-glow { animation: reminder-glow 1.4s ease-out 2; }
+@media (prefers-reduced-motion: reduce) {
+  .reminder-glow { animation: none; }
+}

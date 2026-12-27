@@ -97,8 +97,8 @@ test("PPL-78: the 2 text spots pass AA — RenewControls chip on amber-soft · Q
   assert.ok(ratio("#9A6B06", questBg) < 4.5, "the check catches the old QuestCard colour (4.42:1)");
 });
 
-test("text-brand (1.70:1 on white) only on ink backgrounds: the 4 known spots · the 3 on white are text-gold", () => {
-  const ONINK = ["app/(app)/dashboard/page.tsx", "app/(app)/owner/page.tsx", "app/apply/[slug]/page.tsx", "app/login/page.tsx"];
+test("text-brand (1.70:1 on white) only on ink backgrounds: the 5 known spots · the 3 on white are text-gold", () => {
+  const ONINK = ["app/(app)/dashboard/page.tsx", "app/(app)/owner/page.tsx", "app/apply/[slug]/page.tsx", "app/login/page.tsx", "components/people/ReminderFocusBanner.tsx"]; // PPL-84: kicker บนแถบ bg-ink
   const found = hits(/(^|[\s"'`{])text-brand(?![-\w])/).map((h) => h.replace(/:\d+$/, ""));
   assert.deepEqual(found.sort(), [...ONINK].sort(), "text-brand outside the ink spots");
   assert.match(read("app/(app)/admin/page.tsx"), /<Icon name="Users" className="size-4 text-gold" \/> ทีม/);
