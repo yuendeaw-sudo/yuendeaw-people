@@ -11,6 +11,8 @@ on:
       - 'app/api/office/**'
       - 'tests/office-login.mjs'
       - 'tests/office-employee-active.mjs'
+      - 'tests/ppl-87-return-path.test.cjs'
+      - 'app/login/**'
       - '.github/workflows/office-login.yml'
 permissions:
   contents: read
@@ -29,5 +31,6 @@ jobs:
       - run: npm ci --ignore-scripts --no-fund
       - run: node tests/office-login.mjs
       - run: node tests/office-employee-active.mjs
+      - run: node --test tests/ppl-87-return-path.test.cjs
       - run: npx tsc --noEmit
       - run: git diff --check
