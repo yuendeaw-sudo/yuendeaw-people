@@ -15,5 +15,9 @@ export function isOfficeEligible(employee: Parameters<typeof isCurrentStaff>[0],
 export function localReturnPath(value: string | null, fallback = "/office"): string {
   if (!value || !value.startsWith("/") || value.startsWith("//") || /[\\\x00-\x20]/.test(value)) return fallback;
   const url = new URL(value, "https://people.yuendeaw.com");
-  return url.origin === "https://people.yuendeaw.com" ? url.pathname + url.search + url.hash : fallback;
+  if (url.origin !== "https://people.yuendeaw.com") return fallback;
+  // PPL-87: check the normalised result too — dot segments can collapse into a leading "//",
+  // which a browser treats as another host when used as a Location header.
+  const path = url.pathname + url.search + url.hash;
+  return /^\/[/\\]/.test(path) || /[\\\x00-\x20]/.test(url.pathname) ? fallback : path;
 }
