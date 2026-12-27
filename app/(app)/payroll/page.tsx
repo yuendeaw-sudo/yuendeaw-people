@@ -105,7 +105,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
       </div>
 
       {notSetUp && (
-        <div role="status" data-payroll-not-set className="rounded-xl bg-amber-soft text-[#7a5200] text-sm px-4 py-3 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <div role="status" data-payroll-not-set className="rounded-xl bg-amber-soft text-amber-ink text-sm px-4 py-3 flex flex-wrap items-center gap-x-2 gap-y-1">
           <Icon name="Info" className="size-4 shrink-0" aria-hidden="true" />
           <span>ยังไม่มีข้อมูลเงินเดือน ตั้งค่าได้ที่หน้าข้อมูลพนักงาน (บุคลากร → เลือกคน → ค่าตอบแทน)</span>
           <Link href="/people" className="inline-flex items-center min-h-[44px] lg:min-h-0 font-semibold underline underline-offset-2">ไปหน้าบุคลากร</Link>

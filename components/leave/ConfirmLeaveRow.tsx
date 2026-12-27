@@ -34,7 +34,7 @@ export function ConfirmLeaveRow({ req }: { req: any }) {
 
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-xl bg-amber-soft/40 px-3 py-3">
-      <div className="grid place-items-center size-9 rounded-full bg-amber-soft text-[#9a6b06] shrink-0">
+      <div className="grid place-items-center size-9 rounded-full bg-amber-soft text-amber-ink shrink-0">
         <Icon name="FileText" className="size-4" />
       </div>
       <div className="min-w-0 flex-1">

@@ -224,7 +224,7 @@ export default async function EmployeeDetail({ params }: { params: Promise<{ id:
       {ctx.isOwner && socialAccess.length > 0 && (
         <div className="card p-5 mb-5 border-amber-soft">
           <h2 className="font-semibold text-base mb-1 flex items-center gap-2">
-            <Icon name="ShieldAlert" className="size-4 text-amber" /> สิทธิ์บัญชีโซเชียลที่ถืออยู่
+            <Icon name="ShieldAlert" className="size-4 text-amber-ink" /> สิทธิ์บัญชีโซเชียลที่ถืออยู่
           </h2>
           <p className="text-sm text-muted mb-3">เช็กตอนพนักงานออก — ต้องถอนสิทธิ์/เปลี่ยนรหัสบัญชีเหล่านี้</p>
           <div className="flex flex-wrap gap-2">

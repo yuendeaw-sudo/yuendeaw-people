@@ -21,7 +21,7 @@ function mount(file, deps, name) {
   const exports = {};
   const fn = (n) => ({ [n]: function () { return null; } })[n];
   const mods = {
-    react: { useId: () => "U", useState, useRef: () => ({ current: null }), useTransition: () => [false, (f) => f()] },
+    react: { useId: () => "U", useState, useRef: () => ({ current: null }), useTransition: () => [false, (f) => f()], useEffect: () => {} },
     "react/jsx-runtime": { jsx: rec, jsxs: rec, Fragment: "Fragment" },
     "next/navigation": { useRouter: () => ({ refresh: () => refreshes.push(1) }) },
     "@/components/Icon": { Icon: fn("Icon") },

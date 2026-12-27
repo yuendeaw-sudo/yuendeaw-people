@@ -20,17 +20,18 @@ const config: Config = {
         line: "#8F877C", // PPL-68: form field borders — ≥3:1 on white 3.54 · paper 3.32 · sand 3.01
         // text
         ink: "#1C1A17", // primary text
-        muted: "#7A736A", // secondary text
+        muted: "#6C655C", // secondary text — PPL-74: AA on white 5.75 · paper 5.38 · sand 4.88 · rose-soft 4.71 · grape-soft 4.86 (was #7A736A)
         // brand + accents — YuenDeaw golden yellow (logo)
         brand: "#F7BE00", // golden yellow — use with INK text on fills
         "brand-soft": "#FFF1C2",
         gold: "#8A6800", // dark gold — for brand-colored TEXT/icons on light bg
         grape: "#6C5CE7", // creative accent
         "grape-soft": "#ECEAFE",
-        mint: "#1FA672", // positive / success
+        mint: "#117650", // positive / success — PPL-74: AA text on white 5.63 · mint-soft 4.85 · white on mint 5.63 (was #1FA672, 3.11)
         "mint-soft": "#DDF3EA",
-        amber: "#E8A317", // warning / pending
+        amber: "#E8A317", // warning / pending — fills and bars only, not text (2.17 on white)
         "amber-soft": "#FBF0D6",
+        "amber-ink": "#7A5200", // PPL-74: warning TEXT/outline on light bg — white 6.92 · amber-soft 6.11 · sand 5.88
         rose: "#B92B30", // danger / incident — PPL-68: AA text on white 6.09 · paper 5.69 · sand 5.17 · rose-soft 4.99 (was #E5484D, 3.91)
         "rose-soft": "#FBE3E4",
       },

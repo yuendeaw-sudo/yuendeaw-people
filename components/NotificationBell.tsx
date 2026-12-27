@@ -125,7 +125,7 @@ export function NotificationBell() {
                   <div className="min-w-0">
                     <div className="text-sm font-medium leading-snug">{n.title}</div>
                     {n.body && <div className="text-xs text-muted mt-0.5">{n.body}</div>}
-                    <div className="text-[11px] text-muted/70 mt-1">{formatThaiDate(n.created_at)}</div>
+                    <div className="text-[11px] text-muted mt-1">{formatThaiDate(n.created_at)}</div>
                   </div>
                   {!n.is_read && <span className="size-2 rounded-full bg-brand shrink-0 mt-1.5" />}
                 </button>

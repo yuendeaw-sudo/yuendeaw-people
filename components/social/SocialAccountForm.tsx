@@ -181,7 +181,7 @@ export function SocialAccountForm({
               <label className="label">หมายเหตุ</label>
               <textarea className="input" rows={2} value={f.note} onChange={(ev) => set("note", ev.target.value)} />
             </div>
-            <p className="text-xs text-muted mt-2"><Icon name="ShieldAlert" className="size-3.5 inline text-amber" /> ห้ามเก็บรหัสผ่านตรง ๆ — ใส่แค่ลิงก์/อ้างอิง password manager · เปิด 2FA + ตั้งอีเมล/เบอร์กู้คืนทุกบัญชี</p>
+            <p className="text-xs text-muted mt-2"><Icon name="ShieldAlert" className="size-3.5 inline text-amber-ink" /> ห้ามเก็บรหัสผ่านตรง ๆ — ใส่แค่ลิงก์/อ้างอิง password manager · เปิด 2FA + ตั้งอีเมล/เบอร์กู้คืนทุกบัญชี</p>
             {error && <p className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2 mt-3">{error}</p>}
             <div className="flex gap-2 mt-4">
               <button type="submit" disabled={busy} className="btn-brand flex-1">{busy ? "…" : "บันทึก"}</button>

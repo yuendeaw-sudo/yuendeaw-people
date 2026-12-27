@@ -23,7 +23,7 @@ function Row({ label, value }: { label: string; value?: React.ReactNode }) {
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-0.5 py-2 border-b border-sand/50 last:border-0">
       <span className="text-sm text-muted w-44 shrink-0">{label}</span>
-      <span className="text-sm font-medium">{value || <span className="text-muted/60">—</span>}</span>
+      <span className="text-sm font-medium">{value || <span className="text-muted">—</span>}</span>
     </div>
   );
 }
@@ -110,7 +110,7 @@ export function EmployeeTabs({
     { key: "history", label: "ประวัติ", icon: "History" },
   ];
 
-  const sens = (v: any) => (canSensitive ? v : <span className="text-muted/60 italic text-xs">เฉพาะผู้มีสิทธิ์</span>);
+  const sens = (v: any) => (canSensitive ? v : <span className="text-muted italic text-xs">เฉพาะผู้มีสิทธิ์</span>);
 
   return (
     <div className="card overflow-hidden">
@@ -356,7 +356,7 @@ export function EmployeeTabs({
                   {intern.stage === "passed" ? (
                     <span className="text-mint">ผ่านสมบูรณ์</span>
                   ) : intern.stage === "mentor_passed" ? (
-                    <span className="text-amber-700">พี่เลี้ยงผ่านแล้ว · รอเจ้าของอนุมัติ</span>
+                    <span className="text-amber-ink">พี่เลี้ยงผ่านแล้ว · รอเจ้าของอนุมัติ</span>
                   ) : intern.stage === "failed" ? (
                     <span className="text-rose">ไม่ผ่าน</span>
                   ) : (

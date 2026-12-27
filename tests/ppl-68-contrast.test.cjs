@@ -44,7 +44,7 @@ test("StageSelect matches .input: same border, focus border and focus ring", () 
   assert.ok(!STAGE.includes("border-sand") && !STAGE.includes("focus:border-brand"));
 });
 
-test("only rose and line change; other colours stay for their own PPL (mint/amber/brand)", () => {
-  const expected = { paper: "#FAF7F2", surface: "#FFFFFF", sand: "#F1ECE2", ink: "#1C1A17", muted: "#7A736A", brand: "#F7BE00", "brand-soft": "#FFF1C2", gold: "#8A6800", grape: "#6C5CE7", "grape-soft": "#ECEAFE", mint: "#1FA672", "mint-soft": "#DDF3EA", amber: "#E8A317", "amber-soft": "#FBF0D6", "rose-soft": "#FBE3E4" };
+test("theme tokens: rose and line (PPL-68), muted, mint and amber-ink (PPL-74); the others unchanged", () => {
+  const expected = { paper: "#FAF7F2", surface: "#FFFFFF", sand: "#F1ECE2", ink: "#1C1A17", muted: "#6C655C", brand: "#F7BE00", "brand-soft": "#FFF1C2", gold: "#8A6800", grape: "#6C5CE7", "grape-soft": "#ECEAFE", mint: "#117650", "mint-soft": "#DDF3EA", amber: "#E8A317", "amber-soft": "#FBF0D6", "amber-ink": "#7A5200", "rose-soft": "#FBE3E4" };
   for (const [k, v] of Object.entries(expected)) assert.equal(theme[k], v, k);
 });

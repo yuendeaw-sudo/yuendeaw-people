@@ -144,7 +144,7 @@ export default async function TimeLeavePage() {
         <div className="grid grid-cols-3 gap-2 sm:gap-4" data-summary-cards>
           <Card className="!p-3 sm:!p-4">
             <div className="flex items-center gap-2 text-xs sm:text-sm text-muted leading-tight">
-              <Icon name="Inbox" className="hidden sm:block size-4 shrink-0 text-amber" aria-hidden="true" /> รออนุมัติการลา
+              <Icon name="Inbox" className="hidden sm:block size-4 shrink-0 text-amber-ink" aria-hidden="true" /> รออนุมัติการลา
             </div>
             <div className="text-2xl sm:text-3xl font-extrabold mt-1">{pending.length}</div>
           </Card>
@@ -301,7 +301,7 @@ export default async function TimeLeavePage() {
       {myConfirm.length > 0 && (
         <Card className="border-amber-soft">
           <h2 className="font-semibold text-base mb-1 flex items-center gap-2">
-            <Icon name="BellRing" className="size-4 text-amber" /> รอคุณยืนยัน
+            <Icon name="BellRing" className="size-4 text-amber-ink" /> รอคุณยืนยัน
             <Badge tone="amber">{myConfirm.length}</Badge>
           </h2>
           <p className="text-sm text-muted mb-4">HR/หัวหน้าคีย์การลาให้หลังตกลงกันแล้ว — ตรวจแล้วกดยืนยัน</p>

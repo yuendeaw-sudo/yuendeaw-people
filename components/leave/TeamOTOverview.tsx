@@ -59,7 +59,7 @@ export async function TeamOTOverview({ viewer }: { viewer: OTDecider }) {
 
       {pending.length > 0 && (
         <div className="mb-4">
-          <p className="text-xs font-semibold text-amber mb-2 flex items-center gap-1.5">
+          <p className="text-xs font-semibold text-amber-ink mb-2 flex items-center gap-1.5">
             <Icon name="Inbox" className="size-3.5" /> รออนุมัติ ({pending.length})
           </p>
           <div className="space-y-2">

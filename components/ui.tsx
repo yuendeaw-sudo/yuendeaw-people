@@ -38,7 +38,7 @@ const TONES: Record<string, string> = {
   brand: "bg-brand-soft text-gold",
   grape: "bg-grape-soft text-grape",
   mint: "bg-mint-soft text-mint",
-  amber: "bg-amber-soft text-[#9a6b06]",
+  amber: "bg-amber-soft text-amber-ink",
   rose: "bg-rose-soft text-rose",
   sand: "bg-sand text-muted",
 };
