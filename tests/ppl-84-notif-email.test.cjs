@@ -17,7 +17,7 @@ function load(file, deps = {}, extra = {}) {
   vm.runInNewContext(js, {
     exports,
     require: (n) => { if (n in deps) return deps[n]; throw Error("Unexpected dependency: " + n); },
-    Date, Math, Number, Array, Set, Map, Promise, Object, String, JSON, Error, fetch: noFetch,
+    Date, Math, Number, Array, Set, Map, Promise, Object, String, JSON, Error, URL, fetch: noFetch,
     console: { error: () => {}, log: () => {}, warn: () => {}, info: () => {} },
     ...extra,
   });
@@ -99,7 +99,9 @@ function seedMorning() {
     subscriptions: [{ id: "s1", service_name: "QA Fake Cloud", renewal_date: add(3), status: "active" }],
   });
 }
-const cardLinks = (html) => [...html.matchAll(/<a href="([^"]+)" style="display:block/g)].map((m) => m[1].replace(/&amp;/g, "&"));
+// ลิงก์ส่วนบนของการ์ด (1 ใบ = 1 ลิงก์นี้) · PPL-97 แถบปุ่มในการ์ดมีลิงก์ซ้ำอีกจุด (ดู buttonLinks)
+const cardLinks = (html) => [...html.matchAll(/<a href="([^"]+)" style="display:block;text-decoration:none/g)].map((m) => m[1].replace(/&amp;/g, "&"));
+const buttonLinks = (html) => [...html.matchAll(/<a href="([^"]+)" style="display:block;padding:11px 14px/g)].map((m) => m[1].replace(/&amp;/g, "&"));
 
 test("อีเมลใหม่: ทุกการ์ดเป็นลิงก์ https เต็ม + from=email ครบทุกเรื่อง และปุ่มท้ายอีเมลไป dashboard", async () => {
   const { db, admin } = seedMorning();

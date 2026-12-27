@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/Icon";
 import { Badge, statusBadge } from "@/components/ui";
@@ -139,17 +139,37 @@ export function EmployeeTabs({
     { key: "history", label: "ประวัติ", icon: "History" },
   ];
 
+  const onTabKey = (ev: KeyboardEvent<HTMLDivElement>) => {
+    const i = TABS.findIndex((t) => t.key === tab);
+    const next =
+      ev.key === "ArrowRight" ? (i + 1) % TABS.length
+      : ev.key === "ArrowLeft" ? (i - 1 + TABS.length) % TABS.length
+      : ev.key === "Home" ? 0
+      : ev.key === "End" ? TABS.length - 1
+      : -1;
+    if (next < 0) return;
+    ev.preventDefault();
+    setTab(TABS[next].key);
+    document.getElementById(`employee-tab-${TABS[next].key}`)?.focus();
+  };
+
   const sens = (v: any) => (canSensitive ? v : <span className="text-muted italic text-xs">เฉพาะผู้มีสิทธิ์</span>);
 
   return (
     <div className="card overflow-hidden">
       {/* tab bar */}
-      <div ref={barRef} className="flex gap-1 overflow-x-auto border-b border-sand/70 px-2 pt-2">
+      {/* PPL-97: แท็บแบบ ARIA ครบ (tablist/tab/tabpanel + aria-selected) · ลูกศรซ้าย/ขวา Home End สลับแท็บ */}
+      <div ref={barRef} role="tablist" aria-label="ข้อมูลพนักงาน" onKeyDown={onTabKey} className="flex gap-1 overflow-x-auto border-b border-sand/70 px-2 pt-2">
         {TABS.map((t) => (
           <button
             key={t.key}
+            type="button"
             ref={tab === t.key ? activeRef : undefined}
-            aria-pressed={tab === t.key}
+            id={`employee-tab-${t.key}`}
+            role="tab"
+            aria-selected={tab === t.key}
+            aria-controls="employee-tabpanel"
+            tabIndex={tab === t.key ? 0 : -1}
             onClick={() => setTab(t.key)}
             className={`flex items-center gap-1.5 px-3.5 py-2.5 text-sm font-medium rounded-t-xl whitespace-nowrap transition ${
               tab === t.key ? "bg-brand-soft text-gold" : "text-muted hover:text-ink hover:bg-sand/40"
@@ -160,7 +180,7 @@ export function EmployeeTabs({
         ))}
       </div>
 
-      <div className="p-5">
+      <div className="p-5" id="employee-tabpanel" role="tabpanel" aria-labelledby={`employee-tab-${tab}`}>
         {/* PERSONAL */}
         {tab === "personal" && (
           <>
