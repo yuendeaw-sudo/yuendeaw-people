@@ -301,3 +301,113 @@ test("ไม่มี migration ใหม่ และ lib/reminders.ts ไม�
   assert.equal(ins.length, 1);
   assert.deepEqual(Object.keys(R.buildReminders({ todayYmd: "2027-01-01", owners: [OWNER], probation: [], interns: [], subs: [{ id: "s", service_name: "x", renewal_date: "2027-01-02" }] })[0]).sort(), ["body", "kind", "link", "title", "user_id"]);
 });
+
+// ---- PPL-81: route log 1 บรรทัดต่อรอบ มีแค่ตัวเลข {created, scanned, digests, ms} ----
+// รัน route.ts จริง (transpile) กับฐานจำลองด้านบน · CRON_SECRET เป็นค่าปลอมในเทสต์ · ไม่มี RESEND_* → ไม่ส่งอีเมล · fetch ถูกบล็อก
+const FAKE_SECRET = "ppl81-fake-secret";
+function loadRoute({ admin, reminders = R, env = { CRON_SECRET: FAKE_SECRET } }) {
+  const js = ts.transpileModule(fs.readFileSync("app/api/cron/notifications/route.ts", "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const info = [];
+  const errors = [];
+  const routeConsole = {
+    info: (...a) => info.push(a.join(" ")),
+    log: (...a) => info.push(a.join(" ")),
+    warn: (...a) => info.push(a.join(" ")),
+    error: (...a) => errors.push(a.join(" ")),
+  };
+  const deps = {
+    "@/lib/auth": { getAccessContext: async () => null },
+    "@/lib/supabase/admin": { createAdminClient: () => admin },
+    "@/lib/reminders": reminders,
+  };
+  const exports = {};
+  vm.runInNewContext(js, {
+    exports,
+    require: (n) => { if (n in deps) return deps[n]; throw Error("Unexpected dependency: " + n); },
+    Date, Math, Number, Array, Set, Map, Promise, Object, String, JSON, Error, URL, Response,
+    fetch: noFetch, console: routeConsole, process: { env },
+  });
+  // ข้อความ error เดิมของ lib/reminders.ts ไปที่ fakeConsole ของไฟล์นี้ (logged)
+  return { GET: exports.GET, info, errors };
+}
+const cronReq = (secret = FAKE_SECRET) =>
+  new Request("https://example.test/api/cron/notifications", { headers: secret ? { authorization: `Bearer ${secret}` } : {} });
+const SUMMARY = "[reminders] summary ";
+function summaryOf(info) {
+  const lines = info.filter((l) => l.startsWith("[reminders]"));
+  assert.equal(lines.length, 1, "log สรุป 1 บรรทัดต่อรอบ: " + JSON.stringify(info));
+  assert.ok(lines[0].startsWith(SUMMARY), lines[0]);
+  assert.ok(!lines[0].includes("\n"));
+  const obj = JSON.parse(lines[0].slice(SUMMARY.length));
+  assert.deepEqual(Object.keys(obj), ["created", "scanned", "digests", "ms"], "มีเฉพาะ key ที่กำหนด");
+  for (const [k, v] of Object.entries(obj)) assert.ok(Number.isInteger(v) && v >= 0, `${k} ต้องเป็นตัวเลข: ${v}`);
+  return { line: lines[0], obj };
+}
+const PII = ["qa-owner@example.com", "u-owner", "ppl81-nick", "ทดสอบ ppl81", "PPL81-Service", "s81", "/people/", "@"];
+
+test("PPL-81: รอบปกติ → 200 และ log 1 บรรทัด มีแค่ created/scanned/digests/ms ตรงกับผล ไม่มีชื่อ อีเมล id หรือเนื้อหา", async () => {
+  const before = fetchCalls;
+  const soon = R.addDaysYmd(R.ymd(new Date()), 2); // route ใช้ new Date() จริง จึงตั้งวันครบเป็น "อีก 2 วัน"
+  const { db, admin } = fakeDb({
+    app_users: [OWNER],
+    employees: [emp("ppl81", "probation", "active", { nickname: "ppl81-nick", probation_end_date: soon })],
+    subscriptions: [{ id: "s81", service_name: "PPL81-Service", renewal_date: soon }],
+  });
+  const { GET, info, errors } = loadRoute({ admin });
+  const res = await GET(cronReq());
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  const { line, obj } = summaryOf(info);
+  assert.equal(obj.created, body.created);
+  assert.equal(obj.scanned, body.scanned);
+  assert.equal(obj.digests, body.digests);
+  assert.equal(obj.created, 2);
+  assert.equal(obj.digests, 1);
+  assert.equal(db.notifications.length, 2);
+  for (const s of PII) assert.ok(!line.includes(s), `log ต้องไม่มี ${s}: ${line}`);
+  for (const n of db.notifications) for (const v of [n.title, n.body, n.link, n.user_id]) assert.ok(!line.includes(v));
+  assert.equal(errors.length, 0);
+  assert.equal(fetchCalls, before, "ไม่มี RESEND_* → ไม่เรียกเครือข่าย");
+});
+
+test("PPL-81: ผลมี field อื่นหรือค่าไม่ใช่ตัวเลข → log ยังมีแค่ 4 key ตัวเลข ไม่หลุด", async () => {
+  const leaky = {
+    runDailyReminders: async () => ({
+      created: 3, scanned: "7", digests: NaN, error: "boom qa-x@example.com", email: "qa-x@example.com", user_id: "u-x", items: [{ title: "secret title" }],
+    }),
+  };
+  const { GET, info } = loadRoute({ admin: {}, reminders: leaky });
+  const res = await GET(cronReq());
+  assert.equal(res.status, 500, "มี error ยังตอบ 500 เหมือนเดิม");
+  const { line, obj } = summaryOf(info);
+  assert.equal(obj.created, 3);
+  assert.equal(obj.scanned, 0);
+  assert.equal(obj.digests, 0);
+  for (const s of ["qa-x", "u-x", "secret title", "boom", "error", "email", "items"]) assert.ok(!line.includes(s), line);
+});
+
+test("PPL-81: รอบที่อ่านเจ้าของไม่ได้ → ยังตอบ 500 พร้อม error และ log error แบบเดิม + log สรุปตัวเลขเป็น 0", async () => {
+  logged.length = 0;
+  const { db, admin } = fakeDb({ app_users: [OWNER] }, { app_users: "boom-owner" });
+  const { GET, info } = loadRoute({ admin });
+  const res = await GET(cronReq());
+  assert.equal(res.status, 500);
+  const body = await res.json();
+  assert.match(body.error, /owners: boom-owner/);
+  assert.ok(logged.some((l) => l.startsWith("[reminders] read failed") && l.includes("boom-owner")), "log error เดิมยังอยู่");
+  const { line, obj } = summaryOf(info);
+  assert.deepEqual(obj.created + obj.scanned + obj.digests, 0);
+  assert.ok(!line.includes("boom-owner"), "ข้อความ error ไม่ลงบรรทัดสรุป");
+  assert.equal(db.notifications.length, 0);
+});
+
+test("PPL-81: ไม่มีสิทธิ์ → 403 เหมือนเดิม ไม่รันและไม่มี log สรุป", async () => {
+  let ran = 0;
+  const { GET, info } = loadRoute({ admin: {}, reminders: { runDailyReminders: async () => { ran++; return { created: 0, scanned: 0, digests: 0 }; } } });
+  const res = await GET(cronReq("wrong"));
+  assert.equal(res.status, 403);
+  assert.equal(ran, 0);
+  assert.equal(info.length, 0);
+});
