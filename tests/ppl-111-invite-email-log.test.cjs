@@ -227,6 +227,43 @@ test("PPL-111 invite ชื่อ: nickname ก่อน first_name · ไม่
   assert.ok(body2.inviteText.startsWith("สวัสดีค่ะ  🎉\n"));
 });
 
+// PPL-113 (ข้อเสนอ SNOW PPL-112 M6): 2xx ต้องคืน true ทันที ไม่แตะ body เลย
+// ถ้าวันหน้ามีคนย้ายการอ่าน body ไปก่อนเช็ก res.ok กรณีสำเร็จจะช้า ~2 วินาทีเมื่อ body ค้าง → เทสต์นี้ต้องแดง
+test("PPL-113 lib/email: Resend 2xx → true ทันที ไม่เรียก json() ไม่มี log ไม่มี timer ค้าง (body ค้างหรือ throw)", { timeout: 6000 }, async () => {
+  const bodies = {
+    hang: () => new Promise(() => {}),
+    throwSync: () => { throw new Error("must not read body qa-employee@example.test"); },
+    reject: () => Promise.reject(new Error("must not read body qa-employee@example.test")),
+  };
+  for (const [name, json] of Object.entries(bodies)) {
+    for (const status of [200, 202]) {
+      let jsonCalls = 0;
+      const f = fakeFetch(() => ({ ok: true, status, json: () => { jsonCalls++; return json(); } }));
+      const r = loadEmail({ fetch: f.fn });
+      const t0 = Date.now();
+      const ok = await r.sendEmail({ kind: "employee_invite", to: "qa-employee@example.test", subject: "s", html: "h" });
+      const ms = Date.now() - t0;
+      assert.equal(ok, true, `${name}/${status}`);
+      assert.ok(ms < 200, `${name}/${status} ใช้เวลา ${ms}ms`);
+      assert.equal(jsonCalls, 0, `${name}/${status} ต้องไม่อ่าน body`);
+      assert.equal(f.calls.length, 1);
+      assert.deepEqual(r.all(), []);
+      assert.equal(r.t.pending.size, 0);
+    }
+  }
+  // ผ่าน invite route: emailed true ทันที ค่าที่ตอบกลับเดิม
+  let jsonCalls = 0;
+  const f = fakeFetch(() => ({ ok: true, status: 200, json: () => { jsonCalls++; return new Promise(() => {}); } }));
+  const r = loadRoute({ fetch: f.fn });
+  const t0 = Date.now();
+  await okBody(await r.post(), { emailed: true });
+  assert.ok(Date.now() - t0 < 200, `invite ใช้เวลา ${Date.now() - t0}ms`);
+  assert.equal(jsonCalls, 0);
+  sameInvitePayload(f.calls);
+  assert.deepEqual(r.all(), []);
+  assert.equal(r.t.pending.size, 0);
+});
+
 test("PPL-111 lib/email: body ค้าง (json ไม่จบ) → คืน false ภายในเวลาจำกัด, รหัสเดิม type other", { timeout: 6000 }, async () => {
   const f = fakeFetch(() => ({ ok: false, status: 503, json: () => new Promise(() => {}) }));
   const r = loadEmail({ fetch: f.fn });
