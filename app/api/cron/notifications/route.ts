@@ -19,7 +19,9 @@ async function authorize(req: Request) {
 // PPL-106: ผลการส่งอีเมลของรอบนี้ เก็บแยกต่อรอบ (Fluid compute อาจรันหลายรอบพร้อมกันในเครื่องเดียว)
 // เก็บแค่ตัวเลข รหัสสถานะ HTTP และประเภท error ของ Resend ไม่เก็บผู้รับ หัวเรื่อง เนื้อหา ข้อความ error หรือคีย์
 type MailStats = { sent: number; failed: number; skipped: number; status: Record<string, number>; types: Record<string, number> };
-const newMailStats = (): MailStats => ({ sent: 0, failed: 0, skipped: 0, status: {}, types: {} });
+// PPL-108: ตัวนับไม่มี prototype → ชื่ออย่าง constructor / __proto__ นับเป็นตัวเลขปกติ ไม่ชนคุณสมบัติในตัวของ object
+const counter = () => Object.create(null) as Record<string, number>;
+const newMailStats = (): MailStats => ({ sent: 0, failed: 0, skipped: 0, status: counter(), types: counter() });
 const bump = (m: Record<string, number>, k: string) => { m[k] = (m[k] ?? 0) + 1; };
 const httpCode = (n: number) => (Number.isInteger(n) && n >= 100 && n <= 599 ? String(n) : "other");
 // ประเภท error ของ Resend เช่น validation_error · อะไรที่ไม่ใช่ a-z/_ (อาจมีอีเมลหรือข้อความ) กลายเป็น "other"

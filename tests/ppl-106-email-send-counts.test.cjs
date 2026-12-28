@@ -22,14 +22,14 @@ const DIGESTS = [
 const RESULT = { created: 3, scanned: 5, digests: DIGESTS.length };
 const PRIVATE = [FAKE_KEY, "re_", "qa-sender", "qa-owner", "@", "PPL106", "QA-Nung", "QA-Plai", "/people/", "หัวเรื่อง", "เนื้อหา", "yuendeaw.com domain", "Bearer"];
 
-function loadRoute({ env = RESEND_ENV, fetch }) {
+function loadRoute({ env = RESEND_ENV, fetch, runDailyReminders }) {
   const info = [], warn = [], error = [];
   const exports = {};
   const reminders = {
-    runDailyReminders: async ({ send }) => {
+    runDailyReminders: runDailyReminders ?? (async ({ send }) => {
       for (const d of DIGESTS) await send(d.to, d.subject, d.html);
       return { ...RESULT };
-    },
+    }),
   };
   vm.runInNewContext(JS, {
     exports,
@@ -191,6 +191,52 @@ test("PPL-106 แยกผลต่อรอบ: 2 รอบพร้อมก�
   const lines = r.info.filter((l) => l.startsWith("[reminders] summary "));
   assert.equal(lines.length, 2);
   for (const l of lines) assert.equal(JSON.parse(l.slice("[reminders] summary ".length)).digests_sent, 2);
+});
+
+test("PPL-108 ประเภท error ชื่อ constructor / __proto__ → นับเป็นตัวเลขถูกต้อง JSON ปกติ ไม่หาย", async () => {
+  const names = ["constructor", "__proto__"];
+  let i = 0;
+  const f = fakeFetch(() => new Response(JSON.stringify({ name: names[i++] }), { status: 422 }));
+  const r = await run({ fetch: f.fn });
+  sameResponse(r);
+  sameSends(f.calls);
+  const { line, obj } = summary(r.info);
+  assert.ok(line.includes('"digests_failed":2,"digests_skipped":0,"fail_status":{"422":2},"fail_types":{"constructor":1,"__proto__":1},'), line);
+  assert.equal(r.warn.length, 1);
+  assert.equal(r.warn[0], '[reminders-email] send failed {"failed":2,"fail_status":{"422":2},"fail_types":{"constructor":1,"__proto__":1}}');
+  // JSON.parse สร้าง own property ทั้งสองชื่อ ค่าต้องเป็นตัวเลข
+  assert.deepEqual(Object.keys(obj.fail_types), ["constructor", "__proto__"]);
+  for (const k of names) {
+    assert.ok(Object.prototype.hasOwnProperty.call(obj.fail_types, k), k);
+    assert.equal(typeof obj.fail_types[k], "number", k);
+    assert.equal(obj.fail_types[k], 1, k);
+  }
+  assert.ok(!line.includes("native code") && !line.includes("function"), "ไม่มีข้อความโค้ดใน log");
+  noPrivate([...r.info, ...r.warn, ...r.error]);
+});
+
+test("PPL-108 ส่งไปแล้ว 1 ฉบับได้ 403 แล้วรอบ throw → summary ok:false, digests_failed 1 + บรรทัด warning · error เดิมหลุดออกไป", async () => {
+  const f = fakeFetch(() => new Response(JSON.stringify({ name: "validation_error", message: "qa-owner-a@example.test" }), { status: 403 }));
+  const boom = new Error("ppl108 fake db failure");
+  const r = loadRoute({
+    fetch: f.fn,
+    runDailyReminders: async ({ send }) => {
+      await send(DIGESTS[0].to, DIGESTS[0].subject, DIGESTS[0].html);
+      throw boom;
+    },
+  });
+  await assert.rejects(r.GET(req()), (e) => e === boom);
+  assert.equal(f.calls.length, 1, "1 ครั้งต่อฉบับ ไม่ retry");
+  const { obj } = summary(r.info);
+  assert.equal(obj.ok, false);
+  assert.equal(obj.created, null);
+  assert.equal(obj.digests, null);
+  assert.deepEqual([obj.digests_sent, obj.digests_failed, obj.digests_skipped], [0, 1, 0]);
+  assert.deepEqual(obj.fail_status, { 403: 1 });
+  assert.deepEqual(obj.fail_types, { validation_error: 1 });
+  assert.equal(r.warn.length, 1);
+  assert.equal(r.warn[0], '[reminders-email] send failed {"failed":1,"fail_status":{"403":1},"fail_types":{"validation_error":1}}');
+  noPrivate([...r.info, ...r.warn, ...r.error]);
 });
 
 test("PPL-106 static: fetch จุดเดียว ไม่ log ข้อความ ผู้รับ หัวเรื่อง เนื้อหา หรือคีย์", () => {
