@@ -1,4 +1,4 @@
-name: PPL-109 email failure log
+name: PPL-109 email failure log (+PPL-111 invite)
 on:
   pull_request:
     paths:
@@ -7,7 +7,9 @@ on:
       # GitHub path filters reject '[[]' (see PPL-96) · '*id*' matches the literal [id] folder
       - 'app/api/applications/*id*/route.ts'
       - 'app/api/applications/*id*/homework/route.ts'
+      - 'app/api/invite/route.ts'
       - 'tests/ppl-109-email-failure-log.test.cjs'
+      - 'tests/ppl-111-invite-email-log.test.cjs'
       - '.github/workflows/ppl-109-email-failure-log.yml'
 permissions:
   contents: read
@@ -25,8 +27,8 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts --no-fund
       # no secrets and no RESEND_* env: fetch is a mock, fake data only, no email is sent
-      - run: node --test tests/ppl-109-email-failure-log.test.cjs
+      - run: node --test tests/ppl-109-email-failure-log.test.cjs tests/ppl-111-invite-email-log.test.cjs
       - run: node tests/intern-homework.mjs && node tests/recruitment-intake.mjs
-      - run: npx eslint lib/email.ts app/api/applications/submit/route.ts "app/api/applications/[id]/route.ts" "app/api/applications/[id]/homework/route.ts"
+      - run: npx eslint lib/email.ts app/api/applications/submit/route.ts "app/api/applications/[id]/route.ts" "app/api/applications/[id]/homework/route.ts" app/api/invite/route.ts
       - run: npx tsc --noEmit
       - run: git diff --check

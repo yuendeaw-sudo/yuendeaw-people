@@ -30,7 +30,7 @@ function load({ env = ENV, fetch }) {
   vm.runInNewContext(JS, {
     exports,
     require: (n) => { throw Error("Unexpected dependency: " + n); },
-    Set, Array, Object, String, Number, JSON, Error, Promise,
+    Set, Array, Object, String, Number, JSON, Error, Promise, setTimeout, clearTimeout,
     fetch, process: { env },
     console: { info: push("info"), log: push("log"), warn: push("warn"), error: push("error"), debug: push("debug") },
   });
@@ -204,6 +204,7 @@ test("PPL-109 static: fetch จุดเดียว · console มีจุด�
     "app/api/applications/submit/route.ts": ["application_received"],
     "app/api/applications/[id]/route.ts": ["interview_invite", "interview_notice"],
     "app/api/applications/[id]/homework/route.ts": ["intern_homework"],
+    "app/api/invite/route.ts": ["employee_invite"],
   };
   const seen = [];
   for (const [file, expected] of Object.entries(callers)) {
