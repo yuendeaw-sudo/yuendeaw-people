@@ -7,6 +7,7 @@ on:
       - 'lib/intern.ts'
       - 'app/api/cron/notifications/**'
       - 'tests/data-04-reminders.test.cjs'
+      - 'tests/ppl-106-email-send-counts.test.cjs'
       - 'tests/people-groups.mjs'
       - '.github/workflows/data-04-daily-reminders.yml'
 permissions:
@@ -25,7 +26,7 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts --no-fund
       # no secrets and no RESEND_* env in this job: the tests use a mock sender and block fetch
-      - run: node --test tests/data-04-reminders.test.cjs
+      - run: node --test tests/data-04-reminders.test.cjs tests/ppl-106-email-send-counts.test.cjs
       - run: node tests/people-groups.mjs
       - run: npx eslint lib/reminders.ts lib/people-groups.ts app/api/cron/notifications/route.ts
       - run: npx tsc --noEmit
