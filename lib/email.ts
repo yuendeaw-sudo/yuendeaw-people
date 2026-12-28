@@ -23,19 +23,39 @@ export function emailButton(href: string, label: string, primary = false): strin
   return `<a href="${href}" style="display:inline-block;background:${bg};color:${color};padding:10px 18px;border-radius:10px;text-decoration:none;font-weight:bold;margin:4px 6px 4px 0">${label}</a>`;
 }
 
+// PPL-109: ส่งไม่สำเร็จ → log 1 บรรทัด มีแค่ประเภทอีเมล (ค่าคงที่ในโค้ด) รหัส HTTP และประเภท error ของ Resend
+// ไม่ log ผู้รับ หัวเรื่อง เนื้อหา ผู้ส่ง คีย์ หรือข้อความ error · ส่งสำเร็จไม่ log (ไม่มีอะไรต้องตาม และไม่เพิ่ม log ทุกฉบับ)
+// กติกากรองเดียวกับ cron (#68): รหัส 100–599 นอกนั้น "other" · ชื่อ ^[a-z_]{1,40}$ นอกนั้น "other" (กันอีเมล/ข้อความยาวหลุด)
+// object ใน log มี key ตายตัว 3 ตัว ไม่ใช้ชื่อจาก Resend เป็น key จึงไม่ชน constructor / __proto__
+export type EmailKind = "application_received" | "interview_invite" | "interview_notice" | "intern_homework";
+const safeName = (v: unknown) => (typeof v === "string" && /^[a-z_]{1,40}$/.test(v) ? v : "other");
+const httpStatus = (n: unknown) => (typeof n === "number" && Number.isInteger(n) && n >= 100 && n <= 599 ? n : "other");
+function logSendFailed(kind: unknown, status: number | string, type: unknown) {
+  console.warn("[email] send failed", JSON.stringify({ kind: kind === undefined ? "unknown" : safeName(kind), status, type: safeName(type) }));
+}
+
 export async function sendEmail(opts: {
   to: string | string[];
   subject: string;
   html: string;
   replyTo?: string | string[];
+  /** PPL-109: ประเภทอีเมลสำหรับ log เท่านั้น ไม่ส่งไป Resend */
+  kind?: EmailKind;
 }): Promise<boolean> {
   const key = process.env.RESEND_API_KEY;
   const from = process.env.RESEND_FROM;
-  if (!key || !from) return false;
+  if (!key || !from) {
+    logSendFailed(opts.kind, "skipped", "missing_config");
+    return false;
+  }
   const to = Array.isArray(opts.to) ? [...new Set(opts.to.filter(Boolean))] : opts.to;
-  if (!to || (Array.isArray(to) && to.length === 0)) return false;
+  if (!to || (Array.isArray(to) && to.length === 0)) {
+    logSendFailed(opts.kind, "skipped", "no_recipient");
+    return false;
+  }
+  let res: Response;
   try {
-    const res = await fetch("https://api.resend.com/emails", {
+    res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -46,10 +66,19 @@ export async function sendEmail(opts: {
         ...(opts.replyTo ? { reply_to: opts.replyTo } : {}),
       }),
     });
-    return res.ok;
   } catch {
+    logSendFailed(opts.kind, "network", "network_error");
     return false;
   }
+  if (res.ok) return true;
+  let name: unknown;
+  try {
+    name = ((await res.json()) as { name?: unknown } | null)?.name;
+  } catch {
+    /* body อ่านไม่ได้ → other */
+  }
+  logSendFailed(opts.kind, httpStatus(res.status), name);
+  return false;
 }
 
 // แถวตารางข้อมูล
