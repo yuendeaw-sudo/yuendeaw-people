@@ -40,7 +40,7 @@ export async function POST(req: Request, {params}: {params: Promise<{id:string}>
   if(!saved)return new Response("ข้อมูลเปลี่ยนแล้ว กรุณาโหลดใหม่",{status:409});
   const site=process.env.NEXT_PUBLIC_SITE_URL||"https://people.yuendeaw.com";
   const url=`${site}/internship/homework/${token}`;
-  const sent=await sendEmail({to:a.email,subject:"คุณผ่านเข้ารอบฝึกงานยืนเดี่ยว — การบ้านครีเอทีฟ",html:emailShell(`<h2>คุณผ่านเข้ารอบคัดเลือกฝึกงานแล้ว</h2><p>ทีมยืนเดี่ยวพิจารณาใบสมัครของคุณแล้ว ขอเชิญทำการบ้านหมวด ${HOMEWORK_ROLE_TITLE} จำนวน 5 ข้อ ผ่านลิงก์ส่วนตัวด้านล่าง</p>${emailButton(url,"เปิดการบ้านและส่งคำตอบ",true)}<p>ลิงก์นี้ใช้ได้ 14 วัน กรุณาเก็บลิงก์ไว้เป็นส่วนตัว เมื่อส่งคำตอบแล้วทีมจะตรวจและติดต่อแจ้งขั้นตอนถัดไป</p>`)});
+  const sent=await sendEmail({kind:"intern_homework",to:a.email,subject:"คุณผ่านเข้ารอบฝึกงานยืนเดี่ยว — การบ้านครีเอทีฟ",html:emailShell(`<h2>คุณผ่านเข้ารอบคัดเลือกฝึกงานแล้ว</h2><p>ทีมยืนเดี่ยวพิจารณาใบสมัครของคุณแล้ว ขอเชิญทำการบ้านหมวด ${HOMEWORK_ROLE_TITLE} จำนวน 5 ข้อ ผ่านลิงก์ส่วนตัวด้านล่าง</p>${emailButton(url,"เปิดการบ้านและส่งคำตอบ",true)}<p>ลิงก์นี้ใช้ได้ 14 วัน กรุณาเก็บลิงก์ไว้เป็นส่วนตัว เมื่อส่งคำตอบแล้วทีมจะตรวจและติดต่อแจ้งขั้นตอนถัดไป</p>`)});
   // Delivery recording must not overwrite a submission that races the email response.
   await saveHomework(admin,saved,{...h,email_delivery:sent?"sent":"failed"},sent?"homework_sent":"homework_shortlisted");
   await audit(ctx,sent?"intern_homework_invited":"intern_homework_email_failed",{module:"applications",entity:"application",entityId:id,meta:{role:HOMEWORK_ROLE}});

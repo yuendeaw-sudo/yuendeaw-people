@@ -32,6 +32,7 @@ async function sendInterviewEmail(ap: any, iv: any, replyTo?: string[]) {
   const meetBtn = iv.meet_url ? `<p style="margin:16px 0">${emailButton(iv.meet_url, "🎥 เข้าห้อง Google Meet", true)}</p>` : "";
   const notes = iv.notes_for_candidate ? `<p style="color:#555">📝 ${iv.notes_for_candidate}</p>` : "";
   await sendEmail({
+    kind: "interview_invite",
     to: ap.email,
     replyTo: replyTo && replyTo.length ? replyTo : undefined,
     subject: "อยากชวนคุณมาสัมภาษณ์กับ ยืนเดี่ยว 🎤",
@@ -66,6 +67,7 @@ async function sendInterviewTeamEmail(emails: string[], ap: any, iv: any, appId:
     ...ivRows(iv).split("</tr>").filter(Boolean).map((s) => s + "</tr>"),
   ].filter(Boolean).join("");
   await sendEmail({
+    kind: "interview_notice",
     to: emails,
     subject: `นัดสัมภาษณ์: ${ap?.nickname || ap?.full_name || "ผู้สมัคร"} 🗓️`,
     html: emailShell(`

@@ -117,6 +117,7 @@ export async function POST(req: Request) {
 
   const ownerEmails = (owners ?? []).map((o: any) => o.email).filter(Boolean);
   await sendEmail({
+    kind: "application_received",
     to: email,
     replyTo: ownerEmails.length ? ownerEmails : undefined,
     subject: "ขอบคุณที่ส่งใบสมัครมาที่ ยืนเดี่ยว 💛",
