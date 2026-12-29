@@ -291,8 +291,9 @@ test("ฟังก์ชันช่วย: overdueRound / reminderKey / filterF
 
 const route = fs.readFileSync("app/api/cron/notifications/route.ts", "utf8");
 test("route: ใช้ runDailyReminders, ส่งอีเมลเฉพาะเมื่อมี RESEND_API_KEY+RESEND_FROM, สิทธิ์เรียกเหมือนเดิม", () => {
-  assert.match(route, /runDailyReminders\(\{ admin: createAdminClient\(\), today: new Date\(\), send: sendEmail \}\)/);
-  assert.match(route, /if \(!key \|\| !from\) return;/);
+  // PPL-106: send ห่อ sendEmail เดิมเพื่อนับผลต่อรอบ · ไม่มี RESEND_* → ข้าม (นับ skipped) ไม่ส่ง
+  assert.match(route, /runDailyReminders\(\{\s*admin: createAdminClient\(\),\s*today: new Date\(\),\s*send: \(to, subject, html\) => sendEmail\(to, subject, html, mail\),\s*\}\)/);
+  assert.match(route, /if \(!key \|\| !from\) \{\s*stats\.skipped\+\+;\s*return;\s*\}/);
   assert.match(route, /const secret = process\.env\.CRON_SECRET;/);
   assert.match(route, /return !!ctx\?\.isOwner;/);
   assert.equal((route.match(/fetch\(/g) || []).length, 1, "มี fetch จุดเดียว (Resend) เหมือนเดิม");
@@ -345,7 +346,10 @@ function summaryOf(info) {
   assert.ok(!lines[0].includes("\n"));
   const obj = JSON.parse(lines[0].slice(SUMMARY.length));
   // PPL-91: เพิ่ม ok (true/false) · ตัวเลขที่ไม่รู้ (รอบ throw ก่อนได้ผล) เป็น null · ms เป็นตัวเลขเสมอ
-  assert.deepEqual(Object.keys(obj), ["ok", "created", "scanned", "digests", "ms"], "มีเฉพาะ key ที่กำหนด");
+  // PPL-106: เพิ่มผลส่งอีเมลจริง digests_sent/failed/skipped + fail_status/fail_types (รหัสเท่านั้น)
+  assert.deepEqual(Object.keys(obj), ["ok", "created", "scanned", "digests", "digests_sent", "digests_failed", "digests_skipped", "fail_status", "fail_types", "ms"], "มีเฉพาะ key ที่กำหนด");
+  for (const k of ["digests_sent", "digests_failed", "digests_skipped"]) assert.ok(Number.isInteger(obj[k]) && obj[k] >= 0, `${k} ต้องเป็นตัวเลข: ${obj[k]}`);
+  for (const k of ["fail_status", "fail_types"]) for (const [c, n] of Object.entries(obj[k])) assert.ok(/^[a-z0-9_]{1,40}$/.test(c) && Number.isInteger(n) && n > 0, `${k} มีแค่รหัส: ${c}`);
   assert.equal(typeof obj.ok, "boolean");
   assert.ok(Number.isInteger(obj.ms) && obj.ms >= 0, `ms ต้องเป็นตัวเลข: ${obj.ms}`);
   for (const k of ["created", "scanned", "digests"]) assert.ok(obj[k] === null || (Number.isInteger(obj[k]) && obj[k] >= 0), `${k} ต้องเป็นตัวเลขหรือ null: ${obj[k]}`);
@@ -429,7 +433,7 @@ test("PPL-91: runDailyReminders throw → ยัง throw error ตัวเด�
   const { GET, info, errors } = loadRoute({ admin: {}, reminders: { runDailyReminders: async () => { throw err; } } });
   await assert.rejects(GET(cronReq()), (e) => e === err, "error ตัวเดิมหลุดออกไปเหมือนเดิม (ไม่ถูกกลืน ไม่ถูกแปลงเป็น 200)");
   const { line, obj } = summaryOf(info);
-  assert.deepEqual({ ...obj, ms: 0 }, { ok: false, created: null, scanned: null, digests: null, ms: 0 });
+  assert.deepEqual({ ...obj, ms: 0 }, { ok: false, created: null, scanned: null, digests: null, digests_sent: 0, digests_failed: 0, digests_skipped: 0, fail_status: {}, fail_types: {}, ms: 0 });
   for (const s of ["boom", "ppl91", "qa-x", "@", "u-ppl91", "ทดสอบ", "error", "Error"]) assert.ok(!line.includes(s), `บรรทัดสรุปต้องไม่มี ${s}: ${line}`);
   assert.equal(errors.length, 0, "route ไม่ log error เพิ่มเอง (Vercel บันทึกจาก error ที่หลุดออกไป)");
   console.log("example log line (throw):", line);
