@@ -1,5 +1,6 @@
 import { getAccessContext } from "@/lib/auth";
 import { can } from "@/lib/permissions";
+import { sendEmail } from "@/lib/email";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
@@ -38,19 +39,15 @@ export async function POST(req: Request) {
     `3. เลือกบัญชี Google ของอีเมล: ${emp.email}\n\n` +
     `แล้วเจอกันในระบบนะคะ 💛`;
 
+  // PPL-111: ส่งผ่าน sendEmail (payload เดิม {from,to,subject,html} ไม่มี reply_to) · ส่งไม่ผ่าน → log รหัสอย่างเดียว
+  // ไม่มีคีย์/ผู้ส่ง → sendEmail คืน false ไม่เรียก Resend (เหมือนเดิม) · คนที่เข้าระบบแล้ว (user_id) ไม่ส่งและไม่ log
   let emailed = false;
-  const key = process.env.RESEND_API_KEY;
-  const from = process.env.RESEND_FROM;
-  if (key && from && !emp.user_id) {
-    try {
-      const r = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          from,
-          to: emp.email,
-          subject: "คุณได้รับเชิญเข้าใช้งาน YuenDeaw People OS 💛",
-          html: `<div style="font-family:sans-serif;line-height:1.7;color:#1a1a1a">
+  if (!emp.user_id) {
+    emailed = await sendEmail({
+      kind: "employee_invite",
+      to: emp.email,
+      subject: "คุณได้รับเชิญเข้าใช้งาน YuenDeaw People OS 💛",
+      html: `<div style="font-family:sans-serif;line-height:1.7;color:#1a1a1a">
             <h2>สวัสดี ${name} 🎉</h2>
             <p>คุณได้รับเชิญเข้าใช้งาน <b>YuenDeaw People OS</b></p>
             <ol>
@@ -63,12 +60,7 @@ export async function POST(req: Request) {
             </p>
             <p style="color:#888;font-size:13px;margin-top:24px">แล้วเจอกันในระบบนะ 💛 — ทีม People, ยืนเดี่ยว</p>
           </div>`,
-        }),
-      });
-      emailed = r.ok;
-    } catch {
-      emailed = false;
-    }
+    });
   }
 
   return Response.json({ ok: true, emailed, alreadyJoined: !!emp.user_id, inviteText, email: emp.email });

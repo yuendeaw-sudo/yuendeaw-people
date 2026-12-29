@@ -27,11 +27,29 @@ export function emailButton(href: string, label: string, primary = false): strin
 // ไม่ log ผู้รับ หัวเรื่อง เนื้อหา ผู้ส่ง คีย์ หรือข้อความ error · ส่งสำเร็จไม่ log (ไม่มีอะไรต้องตาม และไม่เพิ่ม log ทุกฉบับ)
 // กติกากรองเดียวกับ cron (#68): รหัส 100–599 นอกนั้น "other" · ชื่อ ^[a-z_]{1,40}$ นอกนั้น "other" (กันอีเมล/ข้อความยาวหลุด)
 // object ใน log มี key ตายตัว 3 ตัว ไม่ใช้ชื่อจาก Resend เป็น key จึงไม่ชน constructor / __proto__
-export type EmailKind = "application_received" | "interview_invite" | "interview_notice" | "intern_homework";
+export type EmailKind = "application_received" | "interview_invite" | "interview_notice" | "intern_homework" | "employee_invite";
 const safeName = (v: unknown) => (typeof v === "string" && /^[a-z_]{1,40}$/.test(v) ? v : "other");
 const httpStatus = (n: unknown) => (typeof n === "number" && Number.isInteger(n) && n >= 100 && n <= 599 ? n : "other");
 function logSendFailed(kind: unknown, status: number | string, type: unknown) {
   console.warn("[email] send failed", JSON.stringify({ kind: kind === undefined ? "unknown" : safeName(kind), status, type: safeName(type) }));
+}
+
+// PPL-111: อ่าน body ตอน Resend ตอบไม่ใช่ 2xx แบบมีเวลาจำกัด · body ค้างเกิน 2 วินาที → ไม่รอต่อ ได้ type "other"
+// ล้าง timer ทุกครั้ง (ไม่ค้าง event loop) · อ่านไม่ได้/ไม่ใช่ JSON → undefined → "other"
+const BODY_TIMEOUT_MS = 2000;
+async function readErrorName(res: Response): Promise<unknown> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), BODY_TIMEOUT_MS);
+    });
+    const body = await Promise.race([Promise.resolve().then(() => res.json()).catch(() => undefined), timeout]);
+    return (body as { name?: unknown } | null | undefined)?.name;
+  } catch {
+    return undefined;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 export async function sendEmail(opts: {
@@ -71,13 +89,7 @@ export async function sendEmail(opts: {
     return false;
   }
   if (res.ok) return true;
-  let name: unknown;
-  try {
-    name = ((await res.json()) as { name?: unknown } | null)?.name;
-  } catch {
-    /* body อ่านไม่ได้ → other */
-  }
-  logSendFailed(opts.kind, httpStatus(res.status), name);
+  logSendFailed(opts.kind, httpStatus(res.status), await readErrorName(res));
   return false;
 }
 
