@@ -50,7 +50,7 @@ const open = (t: BoardTask) => t.status !== "approved" && t.status !== "done";
 export const dueThisWeek = (t: BoardTask, weekStart: string) => open(t) && t.dueDate !== null && t.dueDate >= weekStart && t.dueDate <= weekEnd(weekStart);
 
 /** Over the whole week ("ล้นแล้ว") before over on one day ("ล้นวัน…", amber badge) within rank 0 (R3-3). */
-const dayOnly = (l: LoadInfo) => (l.rank === 0 && l.tone === "warn" ? 1 : 0);
+const dayOnly = (l: LoadInfo) => (l.rank === 0 && l.tone === "day" ? 1 : 0);
 /** People sorted "overloaded first", then by name. Never by a score (spec B4). */
 export function teamPeople(w: Ready): TeamPerson[] {
   const tasks = boardTasks(w);

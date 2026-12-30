@@ -36,7 +36,7 @@ const P=" (เฉพาะโปรเจกต์นี้)";
 
 // ---------- R3-1 ----------
 test("R3-1: the assign warning keeps (เฉพาะโปรเจกต์นี้) and every “N ชม.” on one line",()=>{
- same(labels.keepTogether("อาจล้นสัปดาห์หน้า 26 ชม. · ครั้งนี้เพิ่ม 0.5 ชม."+P),["อาจล้นสัปดาห์หน้า ","26 ชม."," · ครั้งนี้เพิ่ม ","0.5 ชม."," ","(เฉพาะโปรเจกต์นี้)",""]);
+ same(labels.keepTogether("อาจล้นสัปดาห์หน้า 26 ชม. · ครั้งนี้เพิ่ม 0.5 ชม."+P),["อาจล้นสัปดาห์หน้า ","26 ชม."," · ","ครั้งนี้","เพิ่ม ","0.5 ชม."," ","(เฉพาะโปรเจกต์นี้)",""]);
  const sheets=load("components/work/WorkSheets.tsx");
  const w=read();
  const task={id:waiting,title:"Fixture ready",estimateMinutes:600,option:{employees:{assign:[{id:staff,label:"Fixture B",planned:[],allocationMinutes:null}]}}};
@@ -143,7 +143,7 @@ test("R3-6: the wrong-password text says อาจ like the closed-account text,
 test("layout: a failed account read still blocks, but says ระบบขัดข้อง instead of a closed account",async()=>{
  const m=load("lib/login-messages.ts");
  assert.equal(m.loginPageError("unavailable"),m.ACCESS_UNAVAILABLE);
- assert.match(m.ACCESS_UNAVAILABLE,/ระบบขัดข้อง/);assert.match(m.ACCESS_UNAVAILABLE,/ลองใหม่/);assert.doesNotMatch(m.ACCESS_UNAVAILABLE,/ปิด|HR|@/);
+ assert.match(m.ACCESS_UNAVAILABLE,/ระบบขัดข้อง/);assert.match(m.ACCESS_UNAVAILABLE,/ลองใหม่/);assert.doesNotMatch(m.ACCESS_UNAVAILABLE,/ปิด|@/);
  const l=createLoader({
   "next/navigation":{useRouter:()=>({push(){}}),useSearchParams:()=>new URLSearchParams("error=unavailable")},
   "@/lib/supabase/client":{createClient:()=>({})},

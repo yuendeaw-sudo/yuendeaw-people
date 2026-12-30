@@ -112,7 +112,8 @@ export function weekPhrase(week: string, todayWeek: string | null): string {
 export const PROJECT_ONLY = "(เฉพาะโปรเจกต์นี้)";
 
 // ---------- load words (B4) ----------
-export type LoadTone = "ok" | "good" | "warn" | "over" | "unknown";
+/** "day" = the week is not over but one day is (light red like the red day cell, R4-2). */
+export type LoadTone = "ok" | "good" | "warn" | "day" | "over" | "unknown";
 /** ratio = planned / available (hours put on days). totalRatio also counts pending hours. */
 export type LoadInfo = { label: string; tone: LoadTone; ratio: number | null; totalRatio: number | null; rank: number };
 type LoadDay = { date: string; overloaded: boolean | null };
@@ -130,7 +131,8 @@ export function loadInfo(planned: number | null, available: number | null, days:
   if (ratio > 1) return { label: "ล้นแล้ว", tone: "over", ratio, totalRatio, rank: 0 };
   const day = days.find(d => d.overloaded === true);
   // R3-3: a day already over (red cell) is over now, so it ranks and counts with "ล้นแล้ว".
-  if (day) return { label: "ล้นวัน" + dayShort(day.date), tone: "warn", ratio, totalRatio, rank: 0 };
+  // R4-2: light red tone like the red day cell; the counting rule (rank 0) is unchanged.
+  if (day) return { label: "ล้นวัน" + dayShort(day.date), tone: "day", ratio, totalRatio, rank: 0 };
   if (totalRatio > 1) return { label: "อาจล้น", tone: "warn", ratio, totalRatio, rank: 1 };
   if (totalRatio >= 0.7) return { label: "กำลังดี", tone: "good", ratio, totalRatio, rank: 2 };
   return { label: "รับเพิ่มได้", tone: "ok", ratio, totalRatio, rank: 2 };
@@ -142,13 +144,17 @@ export function loadInfo(planned: number | null, available: number | null, days:
  * it is negative when hours go down (R3-4). A cut only removes hours not on a day yet:
  * at most cutLimit (this task's own pending hours), and the pending total never goes below 0.
  * Hours on days already over → "ล้นแล้ว" like the badge (R3-5); otherwise the overflow comes
- * from hours not on a day yet (pending or these new hours), so it is "อาจล้น" (N2). */
+ * from hours not on a day yet (pending or these new hours), so it is "อาจล้น" (N2).
+ * When one day is already over (badge "ล้นวัน…"), the warning starts with the same words so
+ * the badge and the warning never disagree (R4-2). */
 export function assignWarning(planned: number | null, available: number | null, days: readonly LoadDay[], addMinutes: number, week: string, pending = 0, cutLimit = Infinity): string | null {
   if (planned === null || available === null) return null;
   const cut = addMinutes < 0 ? Math.min(-addMinutes, Math.max(0, cutLimit), Math.max(0, pending)) : 0;
   const change = addMinutes < 0 ? -cut : addMinutes;
   const before = planned + pending - available, after = planned + Math.max(0, pending + change) - available;
   const sure = planned > available;
+  const day = days.find(d => d.overloaded === true);
+  const dayOver = day ? "ล้นวัน" + dayShort(day.date) + " อยู่แล้ว" : null;
   if (after > 0) {
     const tail = addMinutes > 0 ? (sure || before > 0 ? " · ครั้งนี้เพิ่ม " + hoursText(addMinutes) : "")
       : addMinutes < 0 ? " · ครั้งนี้ลด " + hoursText(-addMinutes) + (cut < -addMinutes ? " (ชั่วโมงที่ลงวันแล้วยังนับอยู่)" : "")
@@ -156,21 +162,23 @@ export function assignWarning(planned: number | null, available: number | null, 
     const head = sure ? "ล้นแล้ว" + week + (addMinutes === 0 ? " เกิน " : addMinutes > 0 ? " · รวมงานนี้เกิน " : " · ลดแล้วยังเกิน ") + hoursText(after)
       : addMinutes === 0 ? "อาจล้น" + week + " อยู่แล้ว " + hoursText(after)
       : "อาจล้น" + week + " " + hoursText(after) + " ถ้ารวมชั่วโมงที่ยังไม่ลงวัน";
-    return head + tail + " " + PROJECT_ONLY;
+    return (dayOver && !sure ? dayOver + " · " : "") + head + tail + " " + PROJECT_ONLY;
   }
-  const day = days.find(d => d.overloaded === true);
-  return day ? "ล้นวัน" + dayShort(day.date) + " อยู่แล้ว " + PROJECT_ONLY : null;
+  return dayOver ? dayOver + " " + PROJECT_ONLY : null;
 }
-/** R3-2: a due date next to hours reads like a day the work sits on, so it says "ส่ง". */
+/** R3-2: a due date next to hours reads like a day the work sits on, so it says "ส่ง".
+ * R4-3: on a closed task "ส่ง …" reads like "already sent", so it says "กำหนดส่ง …". */
 export function dueLabel(due: string | null, today: string, closed = false): { text: string; overdue: boolean } {
   const d = dueWords(due, today, closed);
   if (!due || d.overdue) return d;
-  return { text: d.text === "วันนี้" || d.text === "พรุ่งนี้" ? "ส่ง" + d.text : "ส่ง " + d.text, overdue: false };
+  const word = closed ? "กำหนดส่ง" : "ส่ง";
+  return { text: d.text === "วันนี้" || d.text === "พรุ่งนี้" ? word + d.text : word + " " + d.text, overdue: false };
 }
 /** R3-1: pieces of a sentence that must not break across lines: "(เฉพาะโปรเจกต์นี้)" (Thai word
- * breaking split it mid-word) and a number with its unit ("22 ชม."). Odd indexes are the kept pieces. */
+ * breaking split it mid-word) and a number with its unit ("22 ชม."). R4-1: also "ครั้งนี้"
+ * (split as "ครั้ง/นี้ลด" at 390). Odd indexes are the kept pieces. */
 export function keepTogether(text: string): string[] {
-  return text.split(/(\(เฉพาะโปรเจกต์นี้\)|\d+(?:\.\d+)? (?:ชม\.|น\.))/);
+  return text.split(/(\(เฉพาะโปรเจกต์นี้\)|ครั้งนี้|\d+(?:\.\d+)? (?:ชม\.|น\.))/);
 }
 
 // ---------- messages (B7/B8) ----------

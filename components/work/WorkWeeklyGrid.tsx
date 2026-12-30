@@ -6,12 +6,13 @@ import { PROJECT_ONLY, dayShort, dueLabel, hoursText, minutesToHours, type LoadI
 import type { BoardTask, TeamPerson } from "@/lib/work-board";
 import type { WorkspaceDay } from "@/lib/work-workspace";
 
+/** R4-2: "day" (ล้นวัน…) is light red like the red day cell it counts with. */
 const TONE: Record<LoadInfo["tone"], string> = {
-  over: "bg-rose-soft text-red-800", warn: "bg-amber-soft text-amber-ink", good: "bg-sand text-ink", ok: "bg-mint-soft text-emerald-800", unknown: "bg-sand text-muted",
+  over: "bg-rose-soft text-red-800", day: "bg-rose-soft/60 text-red-800", warn: "bg-amber-soft text-amber-ink", good: "bg-sand text-ink", ok: "bg-mint-soft text-emerald-800", unknown: "bg-sand text-muted",
 };
-const BAR: Record<LoadInfo["tone"], string> = { over: "bg-red-600", warn: "bg-amber", good: "bg-ink/70", ok: "bg-mint", unknown: "bg-muted/40" };
+const BAR: Record<LoadInfo["tone"], string> = { over: "bg-red-600", day: "bg-red-600/60", warn: "bg-amber", good: "bg-ink/70", ok: "bg-mint", unknown: "bg-muted/40" };
 /** Stripe colour of the pending part: the same hue as the planned bar, lighter (A1). */
-const STRIPE: Record<LoadInfo["tone"], string> = { over: "text-red-600/50", warn: "text-amber/60", good: "text-ink/40", ok: "text-mint/50", unknown: "text-ink/30" };
+const STRIPE: Record<LoadInfo["tone"], string> = { over: "text-red-600/50", day: "text-red-600/40", warn: "text-amber/60", good: "text-ink/40", ok: "text-mint/50", unknown: "text-ink/30" };
 /** "รับเพิ่มได้" and "กำลังดี" could be wrong once other projects count, so they say so (A3, path 2). */
 export function LoadBadge({ load }: { load: LoadInfo }) {
   const scoped = load.tone === "ok" || load.tone === "good";
