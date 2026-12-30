@@ -2,20 +2,30 @@
 import { useState } from "react";
 import { StatusBadge } from "./WorkTaskOverview";
 import { COMPANY_HOLIDAYS } from "@/lib/company-calendar";
-import { dayShort, dueWords, hoursText, minutesToHours, type LoadInfo } from "@/lib/work-labels";
+import { PROJECT_ONLY, dayShort, dueWords, hoursText, minutesToHours, type LoadInfo } from "@/lib/work-labels";
 import type { BoardTask, TeamPerson } from "@/lib/work-board";
 import type { WorkspaceDay } from "@/lib/work-workspace";
 
 const TONE: Record<LoadInfo["tone"], string> = {
-  over: "bg-rose-soft text-red-800", warn: "bg-amber-soft text-[#7a5200]", good: "bg-sand text-ink", ok: "bg-mint-soft text-emerald-800", unknown: "bg-sand text-muted",
+  over: "bg-rose-soft text-red-800", warn: "bg-amber-soft text-amber-ink", good: "bg-sand text-ink", ok: "bg-mint-soft text-emerald-800", unknown: "bg-sand text-muted",
 };
 const BAR: Record<LoadInfo["tone"], string> = { over: "bg-red-600", warn: "bg-amber", good: "bg-ink/70", ok: "bg-mint", unknown: "bg-muted/40" };
+/** Stripe colour of the pending part: the same hue as the planned bar, lighter (A1). */
+const STRIPE: Record<LoadInfo["tone"], string> = { over: "text-red-600/50", warn: "text-amber/60", good: "text-ink/40", ok: "text-mint/50", unknown: "text-ink/30" };
+/** "รับเพิ่มได้" and "กำลังดี" could be wrong once other projects count, so they say so (A3, path 2). */
 export function LoadBadge({ load }: { load: LoadInfo }) {
-  return <span className={"inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-semibold " + TONE[load.tone]}>{load.label}</span>;
+  const scoped = load.tone === "ok" || load.tone === "good";
+  return <span className={"inline-flex shrink-0 flex-wrap items-center gap-x-1 rounded-full px-2 py-0.5 text-xs font-semibold " + TONE[load.tone]}>{load.label}{scoped && <span className="font-normal">{PROJECT_ONLY}</span>}</span>;
 }
+/** Solid = hours on days; diagonal stripes = assigned hours not on a day yet. */
 export function LoadBar({ load }: { load: LoadInfo }) {
-  const width = load.ratio === null ? (load.rank === 0 ? 100 : 0) : Math.min(100, Math.round(load.ratio * 100));
-  return <div aria-hidden="true" className="h-2 w-full overflow-hidden rounded-full bg-sand"><div className={"h-full rounded-full " + BAR[load.tone]} style={{ width: width + "%" }} /></div>;
+  const solid = load.ratio === null ? (load.rank === 0 ? 100 : 0) : Math.min(100, Math.round(load.ratio * 100));
+  const total = load.totalRatio === null ? (load.tone === "warn" && load.ratio === null ? 100 : solid) : Math.min(100, Math.round(load.totalRatio * 100));
+  const striped = Math.max(0, total - solid);
+  return <div aria-hidden="true" className="flex h-2 w-full overflow-hidden rounded-full bg-sand">
+    <div className={"h-full " + BAR[load.tone]} style={{ width: solid + "%" }} />
+    {striped > 0 && <div data-load-pending={striped} className={"h-full " + STRIPE[load.tone]} style={{ width: striped + "%", backgroundImage: "repeating-linear-gradient(135deg, currentColor 0 3px, transparent 3px 6px)" }} />}
+  </div>;
 }
 export function holidaysIn(days: readonly { date: string }[]) {
   return days.filter(d => (COMPANY_HOLIDAYS[Number(d.date.slice(0, 4))] ?? []).some(h => h.date === d.date)).map(d => d.date);
@@ -28,9 +38,10 @@ function DayFigure({ day }: { day: WorkspaceDay }) {
 function Summary({ person, holidays }: { person: TeamPerson; holidays: number }) {
   const { row, load } = person;
   return <span className="block space-y-1.5">
-    <span className="flex items-start justify-between gap-2"><span className="min-w-0 break-words font-semibold">{row.label}</span><LoadBadge load={load} /></span>
+    <span className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1"><span className="break-words font-semibold">{row.label}</span><LoadBadge load={load} /></span>
     <LoadBar load={load} />
     <span className="flex flex-wrap gap-x-2 text-xs text-muted"><span>แผน {hoursText(row.plannedMinutes)} / พร้อม {hoursText(row.availableMinutes)}</span>
+      {row.pendingMinutes > 0 && <span className="font-semibold text-amber-ink">+{hoursText(row.pendingMinutes)} ค้างยังไม่ลงวัน</span>}
       {holidays > 0 && <span className="font-semibold text-ink">หยุดบริษัท {holidays} วัน</span>}</span>
   </span>;
 }
@@ -58,7 +69,7 @@ export function WorkWeeklyGrid({ people, weekStart, today, onOpen }: { people: r
     <h2 id="work-team-heading" className="sr-only">ตารางงานรายสัปดาห์</h2>
     <div className="hidden lg:block"><table className="w-full table-fixed border-collapse text-left text-sm">
       <caption className="sr-only">ตารางงานรายสัปดาห์ แต่ละช่องคือ แผน / พร้อม (ชั่วโมง)</caption>
-      <thead><tr><th scope="col" className="w-48 border-b border-sand p-2 text-xs font-semibold text-muted">คน · แผน / พร้อม (ชม.)</th>
+      <thead><tr><th scope="col" className="w-48 border-b border-sand p-2 text-xs font-semibold text-muted">คน · แผน / พร้อม (ชม.) <span className="block font-normal">{PROJECT_ONLY}</span></th>
         {days.map(d => <th scope="col" key={d.date} className="border-b border-sand p-2 text-xs font-semibold">{dayShort(d.date)} {Number(d.date.slice(8, 10))}{closed.has(d.date) && <span className="ml-1 font-normal text-muted">หยุด</span>}</th>)}</tr></thead>
       <tbody>{people.map(p => <tr key={p.row.employeeId} className="align-top">
         <th scope="row" className="border-b border-sand p-2 font-normal"><Summary person={p} holidays={closed.size} /><Unscheduled person={p} today={today} onOpen={onOpen} /></th>

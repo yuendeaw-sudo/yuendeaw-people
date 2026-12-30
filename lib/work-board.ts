@@ -51,7 +51,7 @@ export const dueThisWeek = (t: BoardTask, weekStart: string) => open(t) && t.due
 export function teamPeople(w: Ready): TeamPerson[] {
   const tasks = boardTasks(w);
   return w.rows.map(row => ({
-    row, load: loadInfo(row.plannedMinutes, row.availableMinutes, row.days),
+    row, load: loadInfo(row.plannedMinutes, row.availableMinutes, row.days, row.pendingMinutes),
     tasks: tasks.filter(t => t.people.includes(row.employeeId)).sort(byDue),
   })).sort((a, b) => a.load.rank - b.load.rank || a.row.label.localeCompare(b.row.label, "th") || a.row.employeeId.localeCompare(b.row.employeeId));
 }
@@ -76,10 +76,10 @@ export function assignCandidates(w: Ready, task: BoardTask): AssignCandidate[] {
   const rows = new Map(w.rows.map(r => [r.employeeId, r]));
   return (task.option?.employees.assign ?? []).map(p => {
     const row = rows.get(p.id) ?? null;
-    return { id: p.id, label: p.label, row, load: loadInfo(row?.plannedMinutes ?? null, row?.availableMinutes ?? null, row?.days ?? []), assigned: p.allocationMinutes !== undefined, allocationMinutes: p.allocationMinutes ?? null };
+    return { id: p.id, label: p.label, row, load: loadInfo(row?.plannedMinutes ?? null, row?.availableMinutes ?? null, row?.days ?? [], row?.pendingMinutes ?? 0), assigned: p.allocationMinutes !== undefined, allocationMinutes: p.allocationMinutes ?? null };
   }).sort((a, b) => {
-    // Unknown capacity sits after anyone with known room and before anyone already over.
-    const ra = a.load.ratio ?? (a.load.rank === 0 ? Infinity : 1.0001), rb = b.load.ratio ?? (b.load.rank === 0 ? Infinity : 1.0001);
+    // Planned + pending hours (A1). Unknown capacity sits after anyone with known room and before anyone already over.
+    const ra = a.load.totalRatio ?? (a.load.rank === 0 ? Infinity : 1.0001), rb = b.load.totalRatio ?? (b.load.rank === 0 ? Infinity : 1.0001);
     return ra - rb || a.label.localeCompare(b.label, "th") || a.id.localeCompare(b.id);
   });
 }

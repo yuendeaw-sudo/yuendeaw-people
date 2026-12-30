@@ -16,7 +16,7 @@ const week="2026-12-21",today="2026-12-23";
 const dates=Array.from({length:7},(_,i)=>new Date(Date.parse(week+"T00:00:00Z")+i*86400000).toISOString().slice(0,10));
 const pm=id(1),ann=id(2),bee=id(3),cat=id(4),project=id(9);
 function row(employeeId,label,planned,available,overDay=-1){
- return {employeeId,label,availableMinutes:available,plannedMinutes:planned,reportedMinutes:0,unplannedMinutes:0,overloaded:available!==null&&(planned>available||overDay>=0),
+ return {employeeId,label,availableMinutes:available,plannedMinutes:planned,reportedMinutes:0,unplannedMinutes:0,pendingMinutes:0,overloaded:available!==null&&(planned>available||overDay>=0),
   days:dates.map((date,i)=>({date,availableMinutes:available===null?null:i<5?available/5:0,plannedMinutes:i===overDay?600:0,reportedMinutes:0,overloaded:i===overDay?true:available===null?null:false,blocks:[]}))};
 }
 const person=(pid,label,extra={})=>({id:pid,label,planned:[],...extra});
@@ -73,7 +73,7 @@ test("hours, due words, week range and load words",()=>{
  const l=(p,av,d)=>labels.loadInfo(p,av,d).label;
  assert.equal(l(60,100),"รับเพิ่มได้");assert.equal(l(70,100),"กำลังดี");assert.equal(l(100,100),"กำลังดี");assert.equal(l(101,100),"ล้นแล้ว");
  assert.equal(l(null,100),"ยังประเมินไม่ได้");assert.equal(l(50,100,[{date:"2026-12-24",overloaded:true}]),"ล้นวันพฤ.");
- assert.equal(labels.assignWarning(2300,2400,[],240),"จะล้นสัปดาห์นี้ 2.33 ชม.");
+ assert.equal(labels.assignWarning(2300,2400,[],240,"สัปดาห์นี้"),"จะล้นสัปดาห์นี้ 2.33 ชม. (เฉพาะโปรเจกต์นี้)");
  assert.equal(labels.userMessage("QA disabled"),"ระบบงานยังไม่เปิดใช้");
 });
 test("employees only get งานฉัน; managers start on ทีม",()=>{
@@ -106,7 +106,7 @@ test("board renders four columns, tabs, and role-correct buttons",()=>{
 test("team grid shows words, plan / ready, and company holidays without scores",()=>{
  const {WorkTeam,WorkQueue}=load("components/work/WorkTeam.tsx");
  const w=workspace();
- const html=h(WorkTeam,{people:board.teamPeople(w),counts:board.teamCounts(w),weekStart:week,today,onOpen(){},onQueue(){}});
+ const html=h(WorkTeam,{people:board.teamPeople(w),counts:board.teamCounts(w),weekStart:week,week:"สัปดาห์นี้",today,onOpen(){},onQueue(){}});
  for(const chip of ["ส่งสัปดาห์นี้ 3","ล้น 2 คน","ติดปัญหา 1","รอคนรับ 1"])assert.match(html,new RegExp(chip));
  assert.match(html,/<table/);assert.match(html,/<article/);assert.match(html,/แผน 10 ชม\. \/ พร้อม 8 ชม\./);assert.match(html,/ตัวเลขคิดยังไง/);
  assert.ok(html.indexOf("Bee")<html.indexOf("Ann"));assert.doesNotMatch(html,/คะแนน|อันดับ|score/i);
@@ -125,7 +125,7 @@ test("sheets use hours, due date first with 18:00 default, and daily-total time"
  const report=h(sheets.ReportForm,{task:t,today,run:async()=>null,done(){}});
  for(const s of ["30 น.","1 ชม.","2 ชม.","อื่น ๆ","รวมเวลาของวันนี้"])assert.match(report,new RegExp(s));assert.match(report,new RegExp('max="'+today+'"'));
  const q=board.queueTasks(w)[0];
- const assign=h(sheets.AssignSheet,{task:q,candidates:board.assignCandidates(w,q),run:async()=>null,onClose(){}});
+ const assign=h(sheets.AssignSheet,{task:q,candidates:board.assignCandidates(w,q),week:"สัปดาห์นี้",run:async()=>null,onClose(){}});
  assert.match(assign,/มอบงาน/);assert.match(assign,/value="2"/);assert.ok(assign.indexOf("Ann")<assign.indexOf("Bee"));
  const detail=h(sheets.TaskSheet,{task:q,mode:"manager",today,weekStart:week,people:[],disabled:false,run:async()=>null,move(){},assign(){},onClose(){}});
  assert.match(detail,/role="dialog"/);assert.match(detail,/มอบหมาย/);assert.match(detail,/ประมาณการทั้งงาน/);

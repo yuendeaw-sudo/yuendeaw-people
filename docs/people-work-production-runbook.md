@@ -135,7 +135,11 @@ from pg_policy where polname = 'app_users_self_update';
 
 ### 1.5 ด่านตัดสิน M1 (ต้องผ่านก่อนข้อ 2)
 
-**M1 (จากผลตรวจ SNOW PPL-06):** trigger ของ 0024 กันแค่การแก้แถวของตัวเอง HR ที่มีสิทธิ์ `people:edit` จึงตั้ง `is_active = false` ให้บัญชี owner ได้ ก่อน 0026 ค่านี้ไม่มีผลกับสิทธิ์ในฐาน แต่หลัง 0026 owner คนนั้นจะ**เสียสิทธิ์ owner ใน SQL ทันที** ค่า `owners_not_active = 0` ในข้อ 1.2 กันได้แค่วันที่รัน
+**M1 (จากผลตรวจ SNOW PPL-06):** trigger ของ 0024 กันแค่การแก้แถวของตัวเอง HR ที่มีสิทธิ์ `people:edit` จึงตั้ง `is_active = false` ให้บัญชี owner ตรงที่ฐานได้
+
+- **มีผลแล้ววันนี้ที่ชั้นแอป (ไม่ต้องรอ 0026):** ตั้งแต่ `lib/auth.ts:28` ขึ้นเว็บ บัญชีที่ `is_active` ไม่ใช่ `true` เข้าแอปไม่ได้ รวมถึง owner ด้วย ถ้าบัญชี owner ถูกตั้งเป็น false เจ้าของจะถูกล็อกนอกแอปทันที และต้องแก้คืนใน SQL Editor ของ Supabase
+- **หลัง 0026 เพิ่มชั้นฐาน:** owner คนนั้นจะเสียสิทธิ์ owner ใน SQL ด้วย (RLS และฟังก์ชันสิทธิ์)
+- ค่า `owners_not_active = 0` ในข้อ 1.2 ยืนยันได้แค่วันที่รัน ไม่ได้กันการแก้ภายหลัง · ข้อ 5.3 (ถอน 0026) ไม่ได้แก้กรณีนี้ เพราะชั้นแอปยังกันอยู่
 
 **สถานะ 2026-12-31: ยังไม่ตัดสิน** · DATA-27 ทำให้ปุ่มปิดบัญชีในแอปเป็นของเจ้าของเท่านั้น แต่ช่องทางที่ HR แก้ `is_active` ของ owner ตรงที่ฐานยังอยู่จนกว่าจะมี 0028
 
@@ -204,7 +208,7 @@ select json_build_object(
 |---|---|
 | `migrations_26_27` | `["0026","0027"]` |
 | `owners_total` | ≥ 1 และเท่ากับค่าในข้อ 1.2 |
-| `owners_not_active` | `0` **ถ้าไม่ใช่ 0 ให้ไปข้อ 5.3 ทันที** (owner คนนั้นเสียสิทธิ์ owner แล้ว) |
+| `owners_not_active` | `0` **ถ้าไม่ใช่ 0: ขั้นแรกให้เจ้าของตั้ง `is_active = true` คืนให้บัญชี owner นั้นใน SQL Editor** (ดูรายชื่อในข้อ 1.3 ก่อนว่าเป็นบัญชีที่ควรใช้งานจริง แล้วแก้ทีละบัญชี: `update app_users set is_active = true where is_owner and email = '<อีเมลบัญชีนั้น>';` ไม่แก้ทั้งตารางรวดเดียว) แล้วรันข้อ 3.1 ใหม่ ถ้ายังมีปัญหาค่อยพิจารณาข้อ 5.3 · ข้อ 5.3 อย่างเดียวไม่ช่วย เพราะชั้นแอป (`lib/auth.ts:28`) ก็กันบัญชีที่ไม่ active อยู่แล้ว |
 | `work_tables` | `13` |
 | `work_tables_rls_off` | `0` |
 | `work_functions` | `27` |
@@ -239,6 +243,7 @@ select json_build_object(
 2. **เช็ก URL ฐานบน Production ให้ตรงตัว:** Vercel → yuendeaw-people → Settings → Environment Variables → เปิดค่า `NEXT_PUBLIC_SUPABASE_URL` ของ Production ต้องเป็น `https://bhvbkqcporxbfobehvns.supabase.co` ทุกตัวอักษร
    - ไม่มี `/` ท้าย ไม่มีช่องว่างหน้าหรือหลัง และเป็น `https://`
    - ถ้าไม่ตรง `/work` จะยังเป็น 404 แม้ตั้ง flag แล้ว (ปลอดภัย แต่ทำให้งง) ให้แก้ค่าให้ตรงก่อน แล้ว redeploy ในข้อ 4
+   - **เช็ก `VERCEL_ENV` ด้วย:** ตัวกันเปิด /work เฉพาะเมื่อ `VERCEL_ENV` เป็น `production` · Vercel → yuendeaw-people → Settings → Environment Variables ต้องติ๊ก "Automatically expose System Environment Variables" ไว้ ถ้าปิดอยู่ `/work` จะเป็น 404 ตลอด (ปลอดภัย แต่ทำให้งง) · ห้ามเพิ่ม `VERCEL_ENV` เองเป็นค่าธรรมดา
 3. Vercel → yuendeaw-people → Settings → Environment Variables → Add
    - Key `PEOPLE_WORK_LIVE` ค่า `1`
    - Environment เลือก **Production เท่านั้น**

@@ -16,13 +16,13 @@ export function WorkTaskFacts({ task, today, people }: { task: WorkTaskCard; tod
       <dt className="text-muted">รายงานสัปดาห์นี้</dt><dd>{hoursText(task.reportedMinutes)}</dd>
       {task.assigneeCount !== null && <><dt className="text-muted">ผู้รับผิดชอบ</dt><dd>{people && people.length ? people.join(", ") : task.assigneeCount + " คน"}</dd></>}
     </dl>
-    {task.stale && <p className="text-xs text-[#7a5200]">ไม่มีการอัปเดตอย่างน้อย 24 ชั่วโมง</p>}
+    {task.stale && <p className="text-xs text-amber-ink">ไม่มีการอัปเดตอย่างน้อย 24 ชั่วโมง</p>}
     <p className="text-xs text-muted">เวลาไทย · เวลาที่รายงานไม่ใช่เวลาที่อนุมัติหรือข้อมูลเงินเดือน</p>
   </div>;
 }
 
 const TONE: Record<string, string> = {
-  blocked: "bg-rose-soft text-red-800", revision: "bg-amber-soft text-[#7a5200]",
+  blocked: "bg-rose-soft text-red-800", revision: "bg-amber-soft text-amber-ink",
   review: "bg-grape-soft text-grape", approved: "bg-mint-soft text-emerald-800", done: "bg-mint-soft text-emerald-800",
   in_progress: "bg-brand-soft text-gold",
 };

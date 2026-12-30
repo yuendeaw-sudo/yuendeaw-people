@@ -136,7 +136,7 @@ export async function enrollSessionEmployee(expectedActor:string,employeeId:unkn
   if(result.error)return denied;
   const after=await loadSessionEnrollmentRoster(expectedActor);
   if(!after||after.rows.some(r=>r.employeeId===employeeId))return denied;
-  return {ok:true,message:"เปิดสิทธิ์ People Work สำเร็จ กรุณาโหลดหน้าใหม่"};
+  return {ok:true,message:"เปิดสิทธิ์ใช้ระบบงานสำเร็จ กรุณาโหลดหน้าใหม่"};
  }catch{return denied;}
 }
 

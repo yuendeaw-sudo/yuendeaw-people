@@ -67,7 +67,7 @@ export function WorkloadMatrix({week,employees,leaves,holidays,loadError}:{
   <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
    <div><h2 className="text-lg font-semibold text-ink">กำลังทำงานที่พร้อมใช้รายสัปดาห์</h2>
     <p className="text-xs text-muted">วันลาที่อนุมัติจาก People และวันหยุดที่บริษัทประกาศ · สมมติฐาน 5 วัน/สัปดาห์ 40 ชม. · ยังไม่เชื่อมงานที่มอบหมาย</p>
-    {!hasCalendar&&<p className="mt-1 text-xs text-amber-700">ยังไม่ประกาศปฏิทินวันหยุดครบสำหรับสัปดาห์นี้ — จึงยังไม่แสดงชั่วโมงพร้อมทำงาน</p>}
+    {!hasCalendar&&<p className="mt-1 text-xs text-amber-ink">ยังไม่ประกาศปฏิทินวันหยุดครบสำหรับสัปดาห์นี้ — จึงยังไม่แสดงชั่วโมงพร้อมทำงาน</p>}
    </div>
    <label className="flex items-center gap-2 text-sm text-ink"><input type="checkbox" checked={onlyUnavailable} onChange={e=>setOnlyUnavailable(e.target.checked)}/>เฉพาะผู้ที่มีวันลาหรือวันหยุด</label>
   </div>

@@ -99,29 +99,49 @@ export function weekName(week: string, todayWeek: string | null): string {
   const diff = daysBetween(todayWeek, week) / 7;
   return diff === 0 ? "สัปดาห์นี้" : diff === 1 ? "สัปดาห์หน้า" : diff === -1 ? "สัปดาห์ก่อน" : "สัปดาห์";
 }
+/** Monday of the week that holds a Bangkok calendar date. */
+export function mondayOf(date: string): string {
+  return new Date(utc(date) - ((parts(date).w + 6) % 7) * 86400000).toISOString().slice(0, 10);
+}
+/** The viewed week in words for sentences: "สัปดาห์หน้า", or "สัปดาห์ 11–17 ม.ค." when it has no short name. */
+export function weekPhrase(week: string, todayWeek: string | null): string {
+  const name = weekName(week, todayWeek);
+  return name === "สัปดาห์" ? "สัปดาห์ " + weekRange(week, todayWeek ?? undefined) : name;
+}
+/** Load figures cover only the selected project until cross-project load is decided (A3). */
+export const PROJECT_ONLY = "(เฉพาะโปรเจกต์นี้)";
 
 // ---------- load words (B4) ----------
 export type LoadTone = "ok" | "good" | "warn" | "over" | "unknown";
-export type LoadInfo = { label: string; tone: LoadTone; ratio: number | null; rank: number };
+/** ratio = planned / available (hours put on days). totalRatio also counts pending hours. */
+export type LoadInfo = { label: string; tone: LoadTone; ratio: number | null; totalRatio: number | null; rank: number };
 type LoadDay = { date: string; overloaded: boolean | null };
-/** Words only; never a score. rank is for "overloaded first" ordering, not a ranking of people. */
-export function loadInfo(planned: number | null, available: number | null, days: readonly LoadDay[] = []): LoadInfo {
-  if (planned === null || available === null) return { label: "ยังประเมินไม่ได้", tone: "unknown", ratio: null, rank: 3 };
-  if (available === 0) return planned > 0 ? { label: "ล้นแล้ว", tone: "over", ratio: null, rank: 0 } : { label: "ไม่มีเวลาทำงาน", tone: "unknown", ratio: null, rank: 3 };
-  const ratio = planned / available;
-  if (ratio > 1) return { label: "ล้นแล้ว", tone: "over", ratio, rank: 0 };
+/** Words only; never a score. rank is for "overloaded first" ordering, not a ranking of people.
+ * pending = hours already assigned on open tasks but not put on any day yet ("ค้างยังไม่ลงวัน").
+ * "ล้นแล้ว" stays about planned days only; planned + pending over the available time is "อาจล้น". */
+export function loadInfo(planned: number | null, available: number | null, days: readonly LoadDay[] = [], pending = 0): LoadInfo {
+  if (planned === null || available === null) return { label: "ยังประเมินไม่ได้", tone: "unknown", ratio: null, totalRatio: null, rank: 3 };
+  if (available === 0) {
+    if (planned > 0) return { label: "ล้นแล้ว", tone: "over", ratio: null, totalRatio: null, rank: 0 };
+    return pending > 0 ? { label: "อาจล้น", tone: "warn", ratio: null, totalRatio: null, rank: 1 } : { label: "ไม่มีเวลาทำงาน", tone: "unknown", ratio: null, totalRatio: null, rank: 3 };
+  }
+  const ratio = planned / available, totalRatio = (planned + pending) / available;
+  if (ratio > 1) return { label: "ล้นแล้ว", tone: "over", ratio, totalRatio, rank: 0 };
   const day = days.find(d => d.overloaded === true);
-  if (day) return { label: "ล้นวัน" + dayShort(day.date), tone: "warn", ratio, rank: 1 };
-  if (ratio >= 0.7) return { label: "กำลังดี", tone: "good", ratio, rank: 2 };
-  return { label: "รับเพิ่มได้", tone: "ok", ratio, rank: 2 };
+  if (day) return { label: "ล้นวัน" + dayShort(day.date), tone: "warn", ratio, totalRatio, rank: 1 };
+  if (totalRatio > 1) return { label: "อาจล้น", tone: "warn", ratio, totalRatio, rank: 1 };
+  if (totalRatio >= 0.7) return { label: "กำลังดี", tone: "good", ratio, totalRatio, rank: 2 };
+  return { label: "รับเพิ่มได้", tone: "ok", ratio, totalRatio, rank: 2 };
 }
-/** Warning text before assigning; warns but never blocks (spec B5). */
-export function assignWarning(planned: number | null, available: number | null, days: readonly LoadDay[], addMinutes: number): string | null {
+/** Warning text before assigning; warns but never blocks (spec B5).
+ * week is the viewed week in words (weekPhrase), never a fixed "สัปดาห์นี้" (A2).
+ * Counts planned + pending + the hours about to be added (A1). */
+export function assignWarning(planned: number | null, available: number | null, days: readonly LoadDay[], addMinutes: number, week: string, pending = 0): string | null {
   if (planned === null || available === null) return null;
-  const over = planned + addMinutes - available;
-  if (over > 0) return "จะล้นสัปดาห์นี้ " + hoursText(over);
+  const over = planned + pending + addMinutes - available;
+  if (over > 0) return "จะล้น" + week + " " + hoursText(over) + " " + PROJECT_ONLY;
   const day = days.find(d => d.overloaded === true);
-  return day ? "ล้นวัน" + dayShort(day.date) + " อยู่แล้ว" : null;
+  return day ? "ล้นวัน" + dayShort(day.date) + " อยู่แล้ว " + PROJECT_ONLY : null;
 }
 
 // ---------- messages (B7/B8) ----------
