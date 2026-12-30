@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Noto_Sans_Thai } from "next/font/google";
 import "./globals.css";
+import { siteUrl } from "@/lib/email";
 
 const notoSansThai = Noto_Sans_Thai({
   subsets: ["thai", "latin"],
@@ -10,7 +11,7 @@ const notoSansThai = Noto_Sans_Thai({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://people.yuendeaw.com"),
+  metadataBase: new URL(siteUrl(process.env.NEXT_PUBLIC_SITE_URL)),
   title: "YuenDeaw People OS",
   description: "People OS สำหรับทีม YuenDeaw — บริหารคน เติบโต และทำงานแบบคนรุ่นใหม่",
 };
