@@ -8,7 +8,7 @@ const ts = require("typescript");
 
 const tx = (src) => ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const lib = {};
-vm.runInNewContext(tx(fs.readFileSync("lib/employee-form-status.ts", "utf8")), { exports: lib, Set });
+vm.runInNewContext(tx(fs.readFileSync("lib/employee-form-status.ts", "utf8")), { exports: lib, Set, String });
 const FORM = fs.readFileSync("components/people/EmployeeForm.tsx", "utf8");
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
@@ -72,7 +72,7 @@ test("ฟอร์ม: ตรวจ status ก่อนเขียนฐาน 
 
 test("ฟอร์ม: คนที่ออกแล้วเห็นสถานะแบบอ่านอย่างเดียว พร้อมข้อความชี้ไปปุ่มจัดการสถานะ", () => {
   assert.match(FORM, /mode === "edit" && isDeparted\(e\.status\) \?/);
-  assert.match(FORM, /aria-readonly="true">ออกจากงานแล้ว/);
+  assert.match(FORM, /aria-readonly="true">\{departedLabel\(e\.status\)\}/);
   assert.match(FORM, /\{DEPARTED_HINT\}/);
   assert.match(FORM, /\{OFFBOARD_HINT\}/);
   assert.match(lib.DEPARTED_HINT, /นำกลับเข้าทำงาน/);
@@ -83,4 +83,66 @@ test("ปุ่มออกจากงานยังเป็นทางเ�
   const route = fs.readFileSync("app/api/employee/status/route.ts", "utf8");
   assert.match(route, /status: "alumni"/);
   assert.match(route, /setAccountAccess\(admin, employeeId, false/);
+});
+
+// ---- DATA-29 รอบแก้ (SNOW seq 1506) ----
+test("payload: ตัวพิมพ์ใหญ่ / ช่องว่างของสถานะออกจากงาน → ปฏิเสธด้วยข้อความชี้ไปปุ่มออกจากงาน", () => {
+  for (const orig of [undefined, "active", "probation", "intern", "freelance"]) {
+    for (const to of ["Alumni", "ALUMNI", " inactive", "inactive ", " Inactive\t", "\nalumni"]) {
+      const r = plain(lib.formStatusPayload(orig, to));
+      assert.deepEqual(r, { ok: false, message: lib.DEPARTED_BLOCKED }, `${orig} → ${JSON.stringify(to)}`);
+    }
+  }
+});
+
+test("payload: ค่าที่ไม่อยู่ในรายการของฟอร์ม → ปฏิเสธด้วยข้อความไทย ไม่ส่ง status", () => {
+  const cases = [
+    [undefined, "Active"], [undefined, " active"], [undefined, "intern"], [undefined, "candidate"], [undefined, "x"],
+    ["active", "Probation"], ["active", "probation "], ["active", "freelance"], ["active", "deleted"], ["active", "<b>"],
+    ["probation", "intern"], ["intern", "freelance"], ["freelance", "intern"], ["intern", "Intern"],
+  ];
+  for (const [orig, to] of cases) {
+    const r = plain(lib.formStatusPayload(orig, to));
+    assert.deepEqual(r, { ok: false, message: lib.STATUS_NOT_ALLOWED }, `${orig} → ${JSON.stringify(to)}`);
+    assert.match(r.message, /เลือกจากรายการ/);
+  }
+});
+
+test("payload: ทุกค่าที่รับได้ต้องอยู่ใน formStatusOptions(original) เท่านั้น", () => {
+  const origs = [undefined, null, "", "active", "probation", "intern", "freelance", "candidate"];
+  const tries = ["", "active", "probation", "intern", "freelance", "candidate", "alumni", "inactive", "Active", " x "];
+  for (const orig of origs) {
+    const allowed = lib.formStatusOptions(orig).map((o) => o.v);
+    for (const to of tries) {
+      const r = plain(lib.formStatusPayload(orig, to));
+      if (r.ok) assert.ok(allowed.includes(r.status), `${orig} → ${to} ได้ ${r.status}`);
+    }
+  }
+});
+
+test("คนที่ออกแล้วด้วยค่าสะกดต่าง (\"Alumni\", \" inactive\") ถือว่าออกแล้ว: ไม่ส่ง status และไม่มีตัวเลือกออกจากงาน", () => {
+  for (const orig of ["Alumni", " inactive", "INACTIVE "]) {
+    assert.equal(lib.isDeparted(orig), true);
+    assert.deepEqual(plain(lib.formStatusPayload(orig, "active")), { ok: true });
+    assert.deepEqual(plain(lib.formStatusOptions(orig).map((o) => o.v)), ["active", "probation"]);
+  }
+  for (const v of ["active", "probation", "intern", "freelance", "candidate", "", null, undefined]) assert.equal(lib.isDeparted(v), false, String(v));
+});
+
+test("ป้ายไทยของค่าเดิม: ฝึกงาน / ฟรีแลนซ์ / ผู้สมัคร (ไม่โชว์คำอังกฤษ)", () => {
+  const label = (cur) => lib.formStatusOptions(cur).find((o) => o.v === cur).label;
+  assert.equal(label("intern"), "ฝึกงาน");
+  assert.equal(label("freelance"), "ฟรีแลนซ์");
+  assert.equal(label("candidate"), "ผู้สมัคร");
+  assert.deepEqual(plain(lib.formStatusOptions("active")), [{ v: "active", label: "ทำงานอยู่" }, { v: "probation", label: "ทดลองงาน" }]);
+  assert.deepEqual(plain(lib.formStatusPayload("candidate", "candidate")), { ok: true, status: "candidate" });
+});
+
+test("ป้ายอ่านอย่างเดียว: alumni = ออกจากงานแล้ว (ศิษย์เก่า) · inactive = ออกจากงานแล้ว", () => {
+  assert.equal(lib.departedLabel("alumni"), "ออกจากงานแล้ว (ศิษย์เก่า)");
+  assert.equal(lib.departedLabel(" Alumni"), "ออกจากงานแล้ว (ศิษย์เก่า)");
+  assert.equal(lib.departedLabel("inactive"), "ออกจากงานแล้ว");
+  assert.equal(lib.departedLabel("INACTIVE "), "ออกจากงานแล้ว");
+  assert.match(FORM, /aria-readonly="true">\{departedLabel\(e\.status\)\}<\/div>/);
+  assert.doesNotMatch(FORM, /aria-readonly="true">ออกจากงานแล้ว \(ศิษย์เก่า\)/);
 });

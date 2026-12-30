@@ -7,7 +7,7 @@ import { Card } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { formatTHB, formatThaiDate, toCE, todayBangkok } from "@/lib/utils";
 import { WORK_MODES } from "@/lib/phase2-labels";
-import { DEPARTED_HINT, OFFBOARD_HINT, formStatusOptions, formStatusPayload, isDeparted } from "@/lib/employee-form-status";
+import { DEPARTED_HINT, OFFBOARD_HINT, departedLabel, formStatusOptions, formStatusPayload, isDeparted } from "@/lib/employee-form-status";
 
 type Opt = { id: string; name: string };
 type RoleOpt = { id: string; name: string; key: string };
@@ -291,7 +291,7 @@ export function EmployeeForm({
           {mode === "edit" && isDeparted(e.status) ? (
             <div>
               <label className="label">สถานะ</label>
-              <div className="input bg-paper text-muted" aria-readonly="true">ออกจากงานแล้ว (ศิษย์เก่า)</div>
+              <div className="input bg-paper text-muted" aria-readonly="true">{departedLabel(e.status)}</div>
               <p className="text-[11px] text-muted mt-1">{DEPARTED_HINT}</p>
             </div>
           ) : (
