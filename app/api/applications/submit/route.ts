@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { emailShell, sendEmail, emailRow } from "@/lib/email";
+import { emailShell, sendEmail, emailRow, siteUrl } from "@/lib/email";
 import { ROLE_LABEL } from "@/lib/applications";
 
 export const runtime = "nodejs";
@@ -53,7 +53,7 @@ export async function POST(req: Request) {
     const {data:file,error:fileError}=await admin.storage.from('applicant-videos').info(path);
     if(fileError||!file||Number(file.size)>40*1024*1024)return new Response("ไม่พบคลิปที่อัปโหลด กรุณาลองส่งใหม่",{status:400});
     row.id=crypto.randomUUID();row.answers={...row.answers,intro_video_path:path};
-    row.intro_video_url=`${process.env.NEXT_PUBLIC_APP_URL||'https://people.yuendeaw.com'}/api/applications/video/${row.id}`;
+    row.intro_video_url=`${siteUrl(process.env.NEXT_PUBLIC_APP_URL)}/api/applications/video/${row.id}`;
   }
 
   // รูปถ่ายผู้สมัคร (base64) → อัปโหลด storage bucket → เก็บ public URL
