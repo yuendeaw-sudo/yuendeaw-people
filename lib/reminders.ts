@@ -13,6 +13,7 @@
 import { isAlumni, isOnProbation } from "@/lib/people-groups";
 import { evalDueFromStart } from "@/lib/intern";
 import { formatThaiDate } from "@/lib/utils";
+import { siteUrl } from "@/lib/email";
 
 export const DAYS_AHEAD = 7;
 /** เลยกำหนดแล้วเตือนซ้ำทุกกี่วัน */
@@ -150,8 +151,9 @@ const DEFAULT_SITE = "https://people.yuendeaw.com";
 /** โดเมนของลิงก์ในอีเมล — ใช้ NEXT_PUBLIC_SITE_URL แบบเดียวกับ lib/email.ts ถ้าไม่ใช่ http(s) ใช้โดเมนจริง
  *  PPL-97: เก็บแค่ origin (โปรโตคอล + โดเมน + พอร์ต) ตัด path/query/ตัวอักษรแปลกออก แล้ว HTML ยัง escape อีกชั้น */
 export function digestSite(): string {
-  const raw = typeof process !== "undefined" ? process.env?.NEXT_PUBLIC_SITE_URL : undefined;
-  const s = String(raw ?? "").trim();
+  const env = typeof process !== "undefined" ? process.env : undefined;
+  // PPL-116/117: บน Vercel Preview ลิงก์ชี้ Preview ของสาขานั้น — ใช้ siteUrl ตัวเดียวกับ lib/email.ts ไม่คำนวณซ้ำ
+  const s = String(siteUrl(env?.NEXT_PUBLIC_SITE_URL) ?? "").trim();
   if (!/^https?:\/\/[^\s/]+/i.test(s)) return DEFAULT_SITE;
   try {
     const origin = new URL(s).origin;

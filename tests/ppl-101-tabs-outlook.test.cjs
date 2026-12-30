@@ -123,7 +123,7 @@ test("RAINBOW ข.: วงโฟกัสแท็บเป็น ring-gold แ�
 test("RAINBOW ก.: แถบปุ่มทุกการ์ดมี mso-padding-alt:11px 14px · ลิงก์และถ้อยคำปุ่มเดิม", () => {
   const groups = load("lib/people-groups.ts");
   const intern = load("lib/intern.ts");
-  const R = load("lib/reminders.ts", { "@/lib/people-groups": groups, "@/lib/intern": intern, "@/lib/utils": { formatThaiDate: (d) => `TH(${d})` } });
+  const R = load("lib/reminders.ts", { "@/lib/people-groups": groups, "@/lib/intern": intern, "@/lib/utils": { formatThaiDate: (d) => `TH(${d})` }, "@/lib/email": require("./site-url-dep.cjs").loadEmail() });
   const rem = (kind, link) => ({ user_id: "u-qa-owner", kind, title: "t", body: "b", link });
   const list = [
     [rem("intern_eval", "/people/qa1?eval=2026-07-02&round=1"), { type: "intern_eval", name: "QA-Nung", due: "2026-07-02", days: -178 }],

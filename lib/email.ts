@@ -1,5 +1,15 @@
 // อีเมลกลาง — ห่อ header (โลโก้น้องอ๋อย) + footer + ส่งผ่าน Resend
-const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://people.yuendeaw.com";
+// PPL-116: บน Vercel Preview ลิงก์ทุกจุดชี้ Preview ของสาขานั้นเอง ไม่ชี้เว็บจริง
+// Production / เครื่องตัวเอง = ค่าที่ตั้งไว้ หรือโดเมนจริงเหมือนเดิม
+export function siteUrl(configured?: string): string {
+  const env = typeof process !== "undefined" ? process.env : undefined;
+  if (env?.VERCEL_ENV === "preview") {
+    const host = String(env.VERCEL_BRANCH_URL || env.VERCEL_URL || "").trim();
+    if (/^[a-z0-9][a-z0-9.-]*$/i.test(host)) return `https://${host}`;
+  }
+  return configured || "https://people.yuendeaw.com";
+}
+const SITE = siteUrl(process.env.NEXT_PUBLIC_SITE_URL);
 const LOGO = `${SITE}/brand/logo.png`;
 
 export function emailShell(inner: string): string {

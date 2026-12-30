@@ -2,7 +2,7 @@ import {HOMEWORK_ENABLED, HOMEWORK_PAUSED_MESSAGE} from "@/lib/recruitment-setti
 import { getAccessContext, audit } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { sendEmail, emailShell, emailButton } from "@/lib/email";
+import { sendEmail, emailShell, emailButton, siteUrl } from "@/lib/email";
 import { CREATIVE_INTERN_SET } from "@/lib/applications";
 import { HOMEWORK_ROLE, HOMEWORK_ROLE_TITLE, HOMEWORK_TTL_MS, createHomeworkToken, tokenHash, homeworkQuestions, saveHomework } from "@/lib/intern-homework";
 export const runtime = "nodejs";
@@ -38,7 +38,7 @@ export async function POST(req: Request, {params}: {params: Promise<{id:string}>
   const h={role:HOMEWORK_ROLE,role_title:HOMEWORK_ROLE_TITLE,version:CREATIVE_INTERN_SET.version,questions:homeworkQuestions(),token_hash:tokenHash(token),invited_at:now.toISOString(),expires_at:new Date(now.getTime()+HOMEWORK_TTL_MS).toISOString(),invited_by:ctx.userId,email_delivery:"pending"};
   const saved=await saveHomework(admin,a,h,"homework_shortlisted");
   if(!saved)return new Response("ข้อมูลเปลี่ยนแล้ว กรุณาโหลดใหม่",{status:409});
-  const site=process.env.NEXT_PUBLIC_SITE_URL||"https://people.yuendeaw.com";
+  const site=siteUrl(process.env.NEXT_PUBLIC_SITE_URL);
   const url=`${site}/internship/homework/${token}`;
   const sent=await sendEmail({kind:"intern_homework",to:a.email,subject:"คุณผ่านเข้ารอบฝึกงานยืนเดี่ยว — การบ้านครีเอทีฟ",html:emailShell(`<h2>คุณผ่านเข้ารอบคัดเลือกฝึกงานแล้ว</h2><p>ทีมยืนเดี่ยวพิจารณาใบสมัครของคุณแล้ว ขอเชิญทำการบ้านหมวด ${HOMEWORK_ROLE_TITLE} จำนวน 5 ข้อ ผ่านลิงก์ส่วนตัวด้านล่าง</p>${emailButton(url,"เปิดการบ้านและส่งคำตอบ",true)}<p>ลิงก์นี้ใช้ได้ 14 วัน กรุณาเก็บลิงก์ไว้เป็นส่วนตัว เมื่อส่งคำตอบแล้วทีมจะตรวจและติดต่อแจ้งขั้นตอนถัดไป</p>`)});
   // Delivery recording must not overwrite a submission that races the email response.
