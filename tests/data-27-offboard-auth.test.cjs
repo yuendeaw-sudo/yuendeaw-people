@@ -15,7 +15,7 @@ const OWNER_CTX = { userId: "qa-owner-user", email: "qa-owner@example.test", isO
 const EMP_ID = "qa-emp-27";
 const USER_ID = "qa-user-27";
 
-function fakeAdmin({ emp = { user_id: USER_ID }, appUser = { is_owner: false }, banError = null, flagError = null, empUpdateError = null } = {}) {
+function fakeAdmin({ emp = { user_id: USER_ID }, appUser = { is_owner: false }, banError = null, flagError = null, empUpdateError = null, empReadError = null, auReadError = null } = {}) {
   const ops = [];
   const state = { banned: false, is_active: true, status: "active" };
   const admin = {
@@ -40,8 +40,9 @@ function fakeAdmin({ emp = { user_id: USER_ID }, appUser = { is_owner: false }, 
               return {
                 maybeSingle: async () => {
                   ops.push(["select", table, cols, val]);
-                  if (table === "employees") return { data: emp, error: null };
-                  if (table === "app_users") return { data: appUser, error: null };
+                  if (table === "employees") return empReadError ? { data: null, error: empReadError } : { data: emp && { ...emp, status: state.status }, error: null };
+                  if (table === "app_users") return auReadError ? { data: null, error: auReadError } : { data: appUser, error: null };
+                  if (table === "employment_types") return { data: { id: "qa-et-" + val, name: "QA " + val }, error: null };
                   return { data: null, error: null };
                 },
               };
@@ -57,7 +58,8 @@ function fakeAdmin({ emp = { user_id: USER_ID }, appUser = { is_owner: false }, 
                 state.is_active = patch.is_active;
               }
               if (table === "employees") {
-                if (empUpdateError) return { error: empUpdateError };
+                const err = typeof empUpdateError === "function" ? empUpdateError() : empUpdateError;
+                if (err) return { error: err };
                 state.status = patch.status;
               }
               return { error: null };
@@ -244,4 +246,113 @@ test("UI: error จาก route โผล่ในหน้าต่างหล
   assert.match(call, /if \(!r\.ok\) \{[\s\S]*setErr\([\s\S]*setConfirm\(null\)[\s\S]*return;/);
   assert.match(call, /catch \{[\s\S]*setErr\(/);
   assert.match(ui, /ระงับการเข้าระบบของคนนี้ทันที/);
+});
+
+// ---- รอบแก้ตามผลตรวจ SNOW (seq 1478) ----
+
+test("offboard: ระงับแล้วแต่อัปเดต employees ล้ม → ภาษาไทย + audit offboard_failed · กดซ้ำ 200 และเป็น alumni", async () => {
+  let n = 0;
+  const a = fakeAdmin({ empUpdateError: () => (n++ === 0 ? { message: "raw db error in english" } : null) });
+  const post = loadRoute(a);
+  const r1 = await post(offboard);
+  assert.equal(r1.status, 500);
+  const t1 = await r1.text();
+  assert.equal(t1, "ระงับการเข้าระบบแล้ว แต่ยังบันทึกการออกไม่สำเร็จ กดซ้ำอีกครั้ง");
+  assert.doesNotMatch(t1, /raw db error/);
+  const fail = audits(a).at(-1);
+  assert.equal(fail.action, "offboard_failed");
+  assert.equal(fail.meta.step, "employees");
+  assert.equal(a.state.banned, true);
+  assert.equal(a.state.status, "active");
+  const r2 = await post(offboard);
+  assert.equal(r2.status, 200);
+  assert.equal(a.state.status, "alumni");
+  assert.equal(a.state.banned, true);
+  assert.equal(a.state.is_active, false);
+  assert.equal(audits(a).at(-1).action, "offboard");
+});
+
+test("reactivate: ยกเลิกระงับแล้วแต่อัปเดต employees ล้ม → ภาษาไทย + audit reactivate_failed · กดซ้ำ 200 และเป็น active", async () => {
+  let n = 0;
+  const a = fakeAdmin({ empUpdateError: () => (n++ === 1 ? { message: "raw db error in english" } : null) });
+  const post = loadRoute(a);
+  assert.equal((await post(offboard)).status, 200);
+  const r1 = await post(reactivate);
+  assert.equal(r1.status, 500);
+  assert.equal(await r1.text(), "เปิดการเข้าระบบแล้ว แต่ยังคืนสถานะไม่สำเร็จ กดซ้ำอีกครั้ง");
+  const fail = audits(a).at(-1);
+  assert.equal(fail.action, "reactivate_failed");
+  assert.equal(fail.meta.step, "employees");
+  assert.equal(a.state.status, "alumni");
+  const r2 = await post(reactivate);
+  assert.equal(r2.status, 200);
+  assert.equal(a.state.status, "active");
+  assert.equal(a.state.banned, false);
+  assert.equal(a.state.is_active, true);
+  assert.equal(audits(a).at(-1).action, "reactivate");
+});
+
+test("อ่าน employees ล้ม → 500 ภาษาไทย ไม่ระงับ ไม่เปลี่ยนอะไร", async () => {
+  for (const body of [offboard, reactivate]) {
+    const a = fakeAdmin({ empReadError: { message: "read fail" } });
+    const res = await loadRoute(a)(body);
+    assert.equal(res.status, 500);
+    assert.equal(await res.text(), "อ่านข้อมูลพนักงานไม่สำเร็จ ลองใหม่อีกครั้ง");
+    assert.equal(bans(a).length, 0);
+    assert.equal(updates(a, "app_users").length + updates(a, "employees").length, 0);
+  }
+});
+
+test("อ่าน app_users ล้ม (ตอนออกจากงาน) → 500 ภาษาไทย ไม่ระงับ ไม่เปลี่ยนอะไร", async () => {
+  const a = fakeAdmin({ auReadError: { message: "read fail" } });
+  const res = await loadRoute(a)(offboard);
+  assert.equal(res.status, 500);
+  assert.equal(await res.text(), "อ่านข้อมูลบัญชีไม่สำเร็จ ลองใหม่อีกครั้ง");
+  assert.equal(bans(a).length, 0);
+  assert.equal(updates(a, "app_users").length + updates(a, "employees").length, 0);
+});
+
+test("reactivate ไม่ติดเงื่อนไขเจ้าของระบบ", async () => {
+  const a = fakeAdmin({ appUser: { is_owner: true } });
+  a.state.status = "alumni";
+  const res = await loadRoute(a)(reactivate);
+  assert.equal(res.status, 200);
+  assert.deepEqual(bans(a), [["ban", USER_ID, "none"]]);
+  assert.equal(a.state.status, "active");
+});
+
+test("reactivate ไม่ติดเงื่อนไขบัญชีตัวเอง", async () => {
+  const a = fakeAdmin({ emp: { user_id: OWNER_CTX.userId } });
+  a.state.status = "alumni";
+  const res = await loadRoute(a)(reactivate);
+  assert.equal(res.status, 200);
+  assert.deepEqual(bans(a), [["ban", OWNER_CTX.userId, "none"]]);
+  assert.equal(a.state.status, "active");
+});
+
+test("convert: คนที่เป็น alumni/inactive → 400 ไม่เปลี่ยนสถานะ", async () => {
+  for (const st of ["alumni", "inactive"]) {
+    const a = fakeAdmin();
+    a.state.status = st;
+    const res = await loadRoute(a)({ action: "convert", toKey: "full_time" });
+    assert.equal(res.status, 400);
+    assert.match(await res.text(), /นำกลับเข้าทำงาน/);
+    assert.equal(updates(a, "employees").length, 0);
+    assert.equal(a.state.status, st);
+  }
+});
+
+test("convert: คนที่ยังทำงานอยู่ (intern) → 200 ตามเดิม", async () => {
+  const a = fakeAdmin();
+  a.state.status = "intern";
+  const res = await loadRoute(a)({ action: "convert", toKey: "full_time" });
+  assert.equal(res.status, 200);
+  assert.equal(a.state.status, "active");
+  assert.equal(bans(a).length, 0);
+});
+
+test("UI: ลงวันสุดท้ายล่วงหน้า → หน้าต่างยืนยันบอกว่าระงับตั้งแต่วันนี้", () => {
+  const ui = fs.readFileSync("components/people/EmployeeStatusActions.tsx", "utf8");
+  assert.match(ui, /timeZone: "Asia\/Bangkok"/);
+  assert.match(ui, /endDate > todayTH[\s\S]*เข้าระบบไม่ได้ตั้งแต่วันนี้ ไม่ใช่วันที่ \$\{endDate\}/);
 });

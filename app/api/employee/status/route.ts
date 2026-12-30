@@ -68,7 +68,11 @@ export async function POST(req: Request) {
       .from("employees")
       .update({ status: "alumni", end_date: endDate })
       .eq("id", employeeId);
-    if (error) return new Response(error.message, { status: 500 });
+    if (error) {
+      // ระงับแล้วแต่สถานะยังไม่เปลี่ยน → แจ้ง HR เป็นภาษาไทย กดซ้ำแล้วจะเสร็จ (ระงับซ้ำไม่พัง)
+      await log("offboard_failed", { title: "บันทึกการออกไม่สำเร็จ", step: "employees", account: access.account });
+      return new Response("ระงับการเข้าระบบแล้ว แต่ยังบันทึกการออกไม่สำเร็จ กดซ้ำอีกครั้ง", { status: 500 });
+    }
     await log("offboard", { title: EXIT_REASON_LABEL[reason], reason, note, end_date: endDate, account: access.account });
     return Response.json({ ok: true });
   }
@@ -82,6 +86,12 @@ export async function POST(req: Request) {
       .eq("key", toKey)
       .maybeSingle();
     if (!et) return new Response("ไม่พบรูปแบบการจ้าง", { status: 400 });
+    // DATA-27: คนที่ออกแล้วบัญชีถูกระงับ → ห้ามแปลงเป็นสถานะทำงานตรง ๆ ต้องผ่าน "นำกลับเข้าทำงาน"
+    const { data: cur, error: curErr } = await admin.from("employees").select("status").eq("id", employeeId).maybeSingle();
+    if (curErr) return new Response("อ่านข้อมูลพนักงานไม่สำเร็จ ลองใหม่อีกครั้ง", { status: 500 });
+    if (!cur) return new Response("ไม่พบพนักงานคนนี้", { status: 404 });
+    if (cur.status === "alumni" || cur.status === "inactive")
+      return new Response("คนนี้ออกจากงานแล้ว ให้กด “นำกลับเข้าทำงาน” ก่อน แล้วค่อยปรับรูปแบบการจ้าง", { status: 400 });
     const { error } = await admin
       .from("employees")
       .update({
@@ -106,7 +116,11 @@ export async function POST(req: Request) {
       .from("employees")
       .update({ status: "active", end_date: null })
       .eq("id", employeeId);
-    if (error) return new Response(error.message, { status: 500 });
+    if (error) {
+      // เปิดบัญชีแล้วแต่สถานะยังเป็นศิษย์เก่า (หน้าเว็บยังกันอยู่) → แจ้ง HR กดซ้ำ
+      await log("reactivate_failed", { title: "คืนสถานะไม่สำเร็จ", step: "employees", account: access.account });
+      return new Response("เปิดการเข้าระบบแล้ว แต่ยังคืนสถานะไม่สำเร็จ กดซ้ำอีกครั้ง", { status: 500 });
+    }
     await log("reactivate", { title: "นำกลับเข้าทำงาน", account: access.account });
     return Response.json({ ok: true });
   }

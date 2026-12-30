@@ -69,9 +69,14 @@ export function EmployeeStatusActions({
   const convert = (toKey: string, label: string) =>
     setConfirm({ label: `ยืนยันปรับ ${name} เป็น “${label}” ?`, run: () => call({ action: "convert", toKey }, label) });
 
+  // DATA-27: ลงวันสุดท้ายล่วงหน้า → บอกชัดว่าระงับตั้งแต่วันนี้
+  const todayTH = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date());
   const offboard = () =>
     setConfirm({
-      label: `ยืนยันบันทึกการออกของ ${name} ?`,
+      label:
+        endDate && endDate > todayTH
+          ? `ยืนยันบันทึกการออกของ ${name} ? คนนี้จะเข้าระบบไม่ได้ตั้งแต่วันนี้ ไม่ใช่วันที่ ${endDate}`
+          : `ยืนยันบันทึกการออกของ ${name} ?`,
       run: () => call({ action: "offboard", reason, note, end_date: endDate || undefined }, "ออกจากงาน"),
     });
 
