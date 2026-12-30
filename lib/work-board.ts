@@ -41,20 +41,23 @@ export function queueTasks(w: Ready): BoardTask[] {
   return boardTasks(w).filter(t => ids.has(t.id)).sort(byDue);
 }
 
-/** over = "ล้นแล้ว" only (rank 0); risk = "อาจล้น" or "ล้นวัน…" (rank 1), counted apart (N4). */
+/** over = "ล้นแล้ว" or "ล้นวัน…" (rank 0, hours on days already over: the week or one day, R3-3);
+ * risk = "อาจล้น" only (rank 1, over only once pending hours count). Never both (N4). */
 export type TeamFilter = "due" | "over" | "risk" | "blocked";
 export type TeamPerson = { row: WorkspaceRow; load: LoadInfo; tasks: BoardTask[] };
 const weekEnd = (weekStart: string) => new Date(Date.parse(weekStart + "T00:00:00Z") + 6 * 86400000).toISOString().slice(0, 10);
 const open = (t: BoardTask) => t.status !== "approved" && t.status !== "done";
 export const dueThisWeek = (t: BoardTask, weekStart: string) => open(t) && t.dueDate !== null && t.dueDate >= weekStart && t.dueDate <= weekEnd(weekStart);
 
+/** Over the whole week ("ล้นแล้ว") before over on one day ("ล้นวัน…", amber badge) within rank 0 (R3-3). */
+const dayOnly = (l: LoadInfo) => (l.rank === 0 && l.tone === "warn" ? 1 : 0);
 /** People sorted "overloaded first", then by name. Never by a score (spec B4). */
 export function teamPeople(w: Ready): TeamPerson[] {
   const tasks = boardTasks(w);
   return w.rows.map(row => ({
     row, load: loadInfo(row.plannedMinutes, row.availableMinutes, row.days, row.pendingMinutes),
     tasks: tasks.filter(t => t.people.includes(row.employeeId)).sort(byDue),
-  })).sort((a, b) => a.load.rank - b.load.rank || a.row.label.localeCompare(b.row.label, "th") || a.row.employeeId.localeCompare(b.row.employeeId));
+  })).sort((a, b) => a.load.rank - b.load.rank || dayOnly(a.load) - dayOnly(b.load) || a.row.label.localeCompare(b.row.label, "th") || a.row.employeeId.localeCompare(b.row.employeeId));
 }
 export function teamCounts(w: Ready) {
   const people = teamPeople(w), tasks = boardTasks(w);

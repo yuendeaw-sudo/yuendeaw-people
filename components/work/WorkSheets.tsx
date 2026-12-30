@@ -3,7 +3,7 @@ import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Modal, ModalTitle } from "@/components/Modal";
 import { WorkTaskFacts } from "./WorkTaskOverview";
 import { LoadBadge } from "./WorkWeeklyGrid";
-import { PROJECT_ONLY, WORK_TEXT, assignWarning, dateShort, hoursText, hoursToMinutes, minutesToHours, statusActions, type StatusAction } from "@/lib/work-labels";
+import { PROJECT_ONLY, WORK_TEXT, assignWarning, dateShort, hoursText, hoursToMinutes, keepTogether, minutesToHours, statusActions, type StatusAction } from "@/lib/work-labels";
 import type { AssignCandidate, BoardTask } from "@/lib/work-board";
 import type { WorkCommandMode, WorkOperation } from "@/lib/work-commands";
 import type { WorkOption } from "@/lib/work-form-options";
@@ -220,6 +220,10 @@ export function ReportSheet({ task, today, run, onClose }: { task: BoardTask; to
 }
 
 // ---------- assign (queue) ----------
+/** R3-1: no line break inside "(เฉพาะโปรเจกต์นี้)" or between a number and "ชม.". Screen readers get the same sentence. */
+function KeepTogether({ text }: { text: string }) {
+  return <>{keepTogether(text).map((part, i) => i % 2 ? <span key={i} className="whitespace-nowrap">{part}</span> : part)}</>;
+}
 /** People with the most room first; the warning never blocks (spec B5). */
 export function AssignSheet({ task, candidates, week, run, onClose }: { task: BoardTask; candidates: readonly AssignCandidate[]; week: string; run: RunWork; onClose: () => void }) {
   const [employee, setEmployee] = useState(candidates[0]?.id ?? "");
@@ -227,8 +231,10 @@ export function AssignSheet({ task, candidates, week, run, onClose }: { task: Bo
   const [hours, setHours] = useState<string | null>(null);
   const value = hours ?? String(minutesToHours(chosen?.allocationMinutes ?? task.estimateMinutes));
   const minutes = hoursToMinutes(value);
-  const add = minutes === null ? 0 : Math.max(0, minutes - (chosen?.allocationMinutes ?? 0));
-  const warning = chosen?.row ? assignWarning(chosen.row.plannedMinutes, chosen.row.availableMinutes, chosen.row.days, add, week, chosen.row.pendingMinutes) : null;
+  // R3-4: the change from what this person holds now; negative when hours go down.
+  const add = minutes === null ? 0 : minutes - (chosen?.allocationMinutes ?? 0);
+  const cutLimit = chosen?.row?.taskHours?.[task.id]?.pendingMinutes ?? 0;
+  const warning = chosen?.row ? assignWarning(chosen.row.plannedMinutes, chosen.row.availableMinutes, chosen.row.days, add, week, chosen.row.pendingMinutes, cutLimit) : null;
   const { busy, error, setError, send } = useSend(run, onClose);
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -238,7 +244,7 @@ export function AssignSheet({ task, candidates, week, run, onClose }: { task: Bo
   }
   return <Sheet title={"ส่งให้… " + task.title} onClose={onClose}>
     <form onSubmit={submit}><fieldset disabled={busy} className="space-y-3">
-      <fieldset className="space-y-2"><legend className="mb-1 text-sm font-medium">เลือกคน · ว่างมากอยู่บน <span className="font-normal text-muted">· นับ{week} {PROJECT_ONLY}</span></legend>
+      <fieldset className="space-y-2"><legend className="mb-1 text-sm font-medium">เลือกคน · ว่างมากอยู่บน <span className="font-normal text-muted">· นับ{week} <span className="whitespace-nowrap">{PROJECT_ONLY}</span></span></legend>
         {candidates.map(c => <label key={c.id} className={"flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border p-3 " + (employee === c.id ? "border-ink bg-sand/40" : "border-sand")}>
           <input type="radio" name="employee" value={c.id} checked={employee === c.id} onChange={() => { setEmployee(c.id); setHours(null); }} className="h-5 w-5 shrink-0 accent-ink" />
           <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="break-words font-semibold">{c.label}</span><LoadBadge load={c.load} /></span>
@@ -247,7 +253,7 @@ export function AssignSheet({ task, candidates, week, run, onClose }: { task: Bo
         {!candidates.length && <p className="text-sm text-muted">ยังไม่มีคนที่รับงานนี้ได้</p>}
       </fieldset>
       <HoursInput label="ชั่วโมงที่มอบ" value={value} onChange={setHours} max={1680} hint="ค่าเริ่มต้น = ประมาณการของงาน" />
-      {warning && <p role="note" className="rounded-lg bg-amber-soft p-2 text-sm font-semibold text-amber-ink">⚠︎ {warning} · ยังมอบได้</p>}
+      {warning && <p role="note" data-assign-warning="" className="rounded-lg bg-amber-soft p-2 text-sm font-semibold text-amber-ink">⚠︎ <KeepTogether text={warning} /> · ยังมอบได้</p>}
       <Problem error={error} />
       <button type="submit" disabled={!chosen} aria-describedby={!chosen && candidates.length > 0 ? "work-assign-why" : undefined} className={primaryBtn + " w-full"}>{busy ? "กำลังบันทึก…" : "มอบงาน"}</button>
       {!chosen && candidates.length > 0 && <p id="work-assign-why" className={note}>เลือกคนก่อน จึงจะมอบงานได้</p>}

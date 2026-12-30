@@ -32,15 +32,15 @@ const rowOf=(w,e)=>w.rows.find(r=>r.employeeId===e);
 const same=(a,b,m)=>assert.deepEqual(JSON.parse(JSON.stringify(a)),b,m);
 
 // ---------- N2 ----------
-test("N2: อาจล้น when the excess comes from pending hours; จะล้น only when hours on days are over",()=>{
+test("N2: อาจล้น when the excess comes from pending hours; ล้นแล้ว (R3-5) only when hours on days are over",()=>{
  const W=" ถ้ารวมชั่วโมงที่ยังไม่ลงวัน";
  // 120 on days + 660 pending + 60 new − 600 = 4 h, but days alone are under → อาจล้น.
  assert.equal(labels.assignWarning(120,600,[],60,"สัปดาห์นี้",660),"อาจล้นสัปดาห์นี้ 4 ชม."+W+" · ครั้งนี้เพิ่ม 1 ชม. (เฉพาะโปรเจกต์นี้)");
  // A new assignment is not on any day yet, so it can only make it "อาจล้น".
  assert.equal(labels.assignWarning(500,600,[],240,"สัปดาห์หน้า"),"อาจล้นสัปดาห์หน้า 2.33 ชม."+W+" (เฉพาะโปรเจกต์นี้)");
- // Days alone are over → จะล้น, never the pending wording.
+ // Days alone are over → ล้นแล้ว like the badge (R3-5), never the pending wording.
  const sure=labels.assignWarning(700,600,[],60,"สัปดาห์นี้",120);
- assert.equal(sure,"จะล้นสัปดาห์นี้ 4.67 ชม. · ครั้งนี้เพิ่ม 1 ชม. (เฉพาะโปรเจกต์นี้)");
+ assert.equal(sure,"ล้นแล้วสัปดาห์นี้ · รวมงานนี้เกิน 4.67 ชม. · ครั้งนี้เพิ่ม 1 ชม. (เฉพาะโปรเจกต์นี้)");
  assert.doesNotMatch(sure,/อาจ|ยังไม่ลงวัน/);
  for(const [p,pend] of [[120,660],[0,700],[600,1]])assert.doesNotMatch(labels.assignWarning(p,600,[],60,"สัปดาห์นี้",pend),/จะล้น/,p+"+"+pend);
  // Badge and warning agree.
@@ -50,8 +50,8 @@ test("N2: อาจล้น when the excess comes from pending hours; จะล
 // ---------- N3 ----------
 test("N3: assigning the same hours again only counts the difference",()=>{
  const W=labels.assignWarning;
- assert.equal(W(120,600,[],0,"สัปดาห์นี้",660),"อาจล้นสัปดาห์นี้อยู่แล้ว 3 ชม. · ครั้งนี้ไม่เพิ่มชั่วโมง (เฉพาะโปรเจกต์นี้)");
- assert.equal(W(700,600,[],0,"สัปดาห์นี้"),"ล้นสัปดาห์นี้อยู่แล้ว 1.67 ชม. · ครั้งนี้ไม่เพิ่มชั่วโมง (เฉพาะโปรเจกต์นี้)");
+ assert.equal(W(120,600,[],0,"สัปดาห์นี้",660),"อาจล้นสัปดาห์นี้ อยู่แล้ว 3 ชม. · ครั้งนี้ไม่เพิ่มชั่วโมง (เฉพาะโปรเจกต์นี้)");
+ assert.equal(W(700,600,[],0,"สัปดาห์นี้"),"ล้นแล้วสัปดาห์นี้ เกิน 1.67 ชม. · ครั้งนี้ไม่เพิ่มชั่วโมง (เฉพาะโปรเจกต์นี้)");
  assert.equal(W(120,600,[],-120,"สัปดาห์นี้"),null,"less than before is never a warning by itself");
  // Real sheet: Fixture B already holds 4 h on "Fixture ready"; the default value is those same 4 h.
  const sheets=load("components/work/WorkSheets.tsx");
@@ -59,7 +59,7 @@ test("N3: assigning the same hours again only counts the difference",()=>{
  const task={id:waiting,title:"Fixture ready",estimateMinutes:600,option:{employees:{assign:[{id:staff,label:"Fixture B",planned:[],allocationMinutes:240}]}}};
  const html=h(sheets.AssignSheet,{task,candidates:board.assignCandidates(w,task),week:"สัปดาห์นี้",run:async()=>null,onClose(){}});
  assert.match(html,/value="4"/);
- assert.match(html,/อาจล้นสัปดาห์นี้อยู่แล้ว 3 ชม\. · ครั้งนี้ไม่เพิ่มชั่วโมง/);
+ assert.match(html.replace(/<[^>]+>/g,""),/อาจล้นสัปดาห์นี้ อยู่แล้ว 3 ชม\. · ครั้งนี้ไม่เพิ่มชั่วโมง/);
  assert.doesNotMatch(html,/จะล้น|ครั้งนี้เพิ่ม /);
 });
 
@@ -134,7 +134,7 @@ test("7: wrong password and a closed account get the same neutral words; raw err
 test("7: a session without access is sent to /login with a reason; the guard itself is unchanged",async()=>{
  const R="REDIRECT:";
  for(const [file,extra] of [["app/(app)/layout.tsx",{"@/components/AppShell":{AppShell:()=>null},"@/lib/supabase/server":{createClient:async()=>{throw Error("no read");}},"@/lib/permissions":{visibleNav:()=>[]},"@/lib/work-preview-gate":{workEnabled:()=>false},"@/lib/work-navigation":{withWorkShellLink:async n=>n},"@/lib/work-project-read-server":{loadSessionWorkDirectory:async()=>null}}],["app/pending/page.tsx",{"@/components/SignOutButton":{SignOutButton:()=>null}}]]){
-  const go=ctx=>createLoader({"next/navigation":{redirect:u=>{throw Error(R+u);}},"@/lib/auth":{getAccessContext:async()=>ctx},...extra})(file).default({children:null});
+  const go=ctx=>createLoader({"next/navigation":{redirect:u=>{throw Error(R+u);}},"@/lib/auth":{getAccessResult:async()=>({ctx,unavailable:false})},...extra})(file).default({children:null});
   await assert.rejects(go(null),new RegExp(R+"/login\\?error=access$"),file);
   if(file.includes("pending"))await assert.rejects(go({isOwner:true,employeeId:null}),new RegExp(R+"/dashboard$"));
   else await assert.rejects(go({isOwner:false,employeeId:null}),new RegExp(R+"/pending$"));

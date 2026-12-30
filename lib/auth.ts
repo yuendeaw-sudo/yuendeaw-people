@@ -12,7 +12,20 @@ import { isCurrentStaff } from "@/lib/office-policy";
  * re-running the whole query chain each time. Independent queries also run in
  * parallel to cut round-trips.
  */
-export const getAccessContext = cache(async (): Promise<AccessContext | null> => {
+export const getAccessContext = cache(async (): Promise<AccessContext | null> => (await getAccessResult()).ctx);
+
+/**
+ * Same check as getAccessContext, plus whether reading the account failed (a temporary error).
+ * ctx stays null in that case, so a failed read never gets past the guard; it only lets the
+ * caller show "ระบบขัดข้อง ลองใหม่" instead of "บัญชีอาจถูกปิด".
+ */
+export const getAccessResult = cache(async (): Promise<{ ctx: AccessContext | null; unavailable: boolean }> => {
+  const ctx = await readAccess();
+  return ctx === UNAVAILABLE ? { ctx: null, unavailable: true } : { ctx, unavailable: false };
+});
+
+const UNAVAILABLE = Symbol("unavailable");
+async function readAccess(): Promise<AccessContext | null | typeof UNAVAILABLE> {
   const supabase = await createClient();
   const {
     data: { user },
@@ -20,11 +33,12 @@ export const getAccessContext = cache(async (): Promise<AccessContext | null> =>
   if (!user) return null;
 
   // app_users + employee are independent (both keyed on user.id) → fetch together
-  const [{ data: appUser }, { data: employee }] = await Promise.all([
+  const [{ data: appUser, error: appUserError }, { data: employee, error: employeeError }] = await Promise.all([
     supabase.from("app_users").select("is_owner, is_active, full_name, email").eq("id", user.id).maybeSingle(),
     supabase.from("employees").select("id, user_id, status, employment_types(key)").eq("user_id", user.id).maybeSingle(),
   ]);
 
+  if (appUserError || employeeError) return UNAVAILABLE;
   if (appUser?.is_active !== true) return null;
   if (!isCurrentStaff(employee as unknown as Parameters<typeof isCurrentStaff>[0], user.id)) return null;
 
@@ -74,7 +88,7 @@ export const getAccessContext = cache(async (): Promise<AccessContext | null> =>
     employeeId,
     perms,
   };
-});
+}
 
 /** Write an audit log row. Best-effort; never throws. */
 export async function audit(

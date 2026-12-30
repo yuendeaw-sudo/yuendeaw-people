@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from "react";
 import { StatusBadge } from "./WorkTaskOverview";
 import { COMPANY_HOLIDAYS } from "@/lib/company-calendar";
-import { PROJECT_ONLY, dayShort, dueWords, hoursText, minutesToHours, type LoadInfo } from "@/lib/work-labels";
+import { PROJECT_ONLY, dayShort, dueLabel, hoursText, minutesToHours, type LoadInfo } from "@/lib/work-labels";
 import type { BoardTask, TeamPerson } from "@/lib/work-board";
 import type { WorkspaceDay } from "@/lib/work-workspace";
 
@@ -15,7 +15,7 @@ const STRIPE: Record<LoadInfo["tone"], string> = { over: "text-red-600/50", warn
 /** "รับเพิ่มได้" and "กำลังดี" could be wrong once other projects count, so they say so (A3, path 2). */
 export function LoadBadge({ load }: { load: LoadInfo }) {
   const scoped = load.tone === "ok" || load.tone === "good";
-  return <span className={"inline-flex shrink-0 flex-wrap items-center gap-x-1 rounded-full px-2 py-0.5 text-xs font-semibold " + TONE[load.tone]}>{load.label}{scoped && <span className="font-normal">{PROJECT_ONLY}</span>}</span>;
+  return <span className={"inline-flex shrink-0 flex-wrap items-center gap-x-1 rounded-full px-2 py-0.5 text-xs font-semibold " + TONE[load.tone]}>{load.label}{scoped && <span className="whitespace-nowrap font-normal">{PROJECT_ONLY}</span>}</span>;
 }
 /** Solid = hours on days; diagonal stripes = assigned hours not on a day yet. */
 export function LoadBar({ load }: { load: LoadInfo }) {
@@ -58,9 +58,10 @@ function TaskHoursText({ person, taskId }: { person: TeamPerson; taskId: string 
     {week === 0 && pending === 0 && own && <span>มอบ {hoursText(own.assignedMinutes)}</span>}</span>;
 }
 function TaskButton({ task, minutes, hours, today, onOpen }: { task: BoardTask; minutes?: number; hours?: ReactNode; today: string; onOpen?: (t: BoardTask) => void }) {
-  const due = dueWords(task.dueDate, today, task.status === "approved" || task.status === "done");
+  // R3-2: "ส่ง …" so a due date is not read as a day the hours sit on.
+  const due = dueLabel(task.dueDate, today, task.status === "approved" || task.status === "done");
   const body = <><span className="line-clamp-2 break-words text-left text-xs font-semibold">{task.title}</span>
-    <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[12px] text-muted"><StatusBadge status={task.status} />{minutes !== undefined && <span>{hoursText(minutes)}</span>}{hours}<span className={due.overdue ? "text-red-700" : ""}>{due.text}</span></span></>;
+    <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[12px] text-muted"><StatusBadge status={task.status} />{minutes !== undefined && <span>{hoursText(minutes)}</span>}{hours}<span data-task-due="" className={due.overdue ? "text-red-700" : ""}>{due.text}</span></span></>;
   return onOpen ? <button type="button" onClick={() => onOpen(task)} className="block min-h-11 w-full rounded-lg border border-sand bg-surface p-1.5 text-left hover:bg-sand/40">{body}</button>
     : <div className="rounded-lg border border-sand p-1.5">{body}</div>;
 }
@@ -81,7 +82,7 @@ export function WorkWeeklyGrid({ people, weekStart, week = "สัปดาห�
     <h2 id="work-team-heading" className="sr-only">ตารางงานรายสัปดาห์</h2>
     <div className="hidden lg:block"><table className="w-full table-fixed border-collapse text-left text-sm">
       <caption className="sr-only">ตารางงานรายสัปดาห์ แต่ละช่องคือ แผน / พร้อม (ชั่วโมง)</caption>
-      <thead><tr><th scope="col" className="w-48 border-b border-sand p-2 text-xs font-semibold text-muted">คน · แผน / พร้อม (ชม.) <span className="block font-normal">{PROJECT_ONLY}</span></th>
+      <thead><tr><th scope="col" className="w-48 border-b border-sand p-2 text-xs font-semibold text-muted">คน · แผน / พร้อม (ชม.) <span className="block whitespace-nowrap font-normal">{PROJECT_ONLY}</span></th>
         {days.map(d => <th scope="col" key={d.date} className="border-b border-sand p-2 text-xs font-semibold">{dayShort(d.date)} {Number(d.date.slice(8, 10))}{closed.has(d.date) && <span className="ml-1 font-normal text-muted">หยุด</span>}</th>)}</tr></thead>
       <tbody>{people.map(p => <tr key={p.row.employeeId} className="align-top">
         <th scope="row" className="border-b border-sand p-2 font-normal"><Summary person={p} holidays={closed.size} /><Unscheduled person={p} week={week} today={today} onOpen={onOpen} /></th>

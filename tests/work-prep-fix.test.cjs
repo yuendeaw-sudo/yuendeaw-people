@@ -130,6 +130,6 @@ test("A3: reassuring load words, headers and warnings say (เฉพาะโป
  const w=read();
  const html=h(WorkTeam,{people:board.teamPeople(w),counts:board.teamCounts(w),weekStart:week,week:"สัปดาห์นี้",today:"2026-12-10",onOpen(){},onQueue(){}});
  assert.match(html,/data-work-scope="" class="font-semibold text-ink">ภาระงาน \(เฉพาะโปรเจกต์นี้\) · ยังไม่รวมงานจากโปรเจกต์อื่น/);
- assert.match(html,/แผน \/ พร้อม \(ชม\.\) <span class="block font-normal">\(เฉพาะโปรเจกต์นี้\)/);
+ assert.match(html,/แผน \/ พร้อม \(ชม\.\) <span class="block whitespace-nowrap font-normal">\(เฉพาะโปรเจกต์นี้\)/);
  assert.match(labels.assignWarning(0,60,[{date:"2026-12-10",overloaded:true}],0,"สัปดาห์นี้"),/^ล้นวันพฤ\. อยู่แล้ว \(เฉพาะโปรเจกต์นี้\)$/);
 });
