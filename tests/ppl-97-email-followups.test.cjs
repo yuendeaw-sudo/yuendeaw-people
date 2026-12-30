@@ -23,7 +23,7 @@ function load(file, deps = {}, extra = {}) {
 }
 const groups = load("lib/people-groups.ts");
 const intern = load("lib/intern.ts");
-const deps = { "@/lib/people-groups": groups, "@/lib/intern": intern, "@/lib/utils": { formatThaiDate: (d) => `TH(${d})` } };
+const deps = { "@/lib/people-groups": groups, "@/lib/intern": intern, "@/lib/utils": { formatThaiDate: (d) => `TH(${d})` }, "@/lib/email": require("./site-url-dep.cjs").loadEmail() };
 const R = load("lib/reminders.ts", deps);
 const F = load("lib/reminder-focus.ts", deps);
 const read = (f) => fs.readFileSync(f, "utf8");
