@@ -50,12 +50,17 @@ export function EmployeeStatusActions({
         body: JSON.stringify({ employeeId, ...payload }),
       });
       if (!r.ok) {
-        setErr((await r.text()) || "ทำรายการไม่สำเร็จ");
+        // DATA-27: ปิดหน้าต่างยืนยัน ให้ข้อความ error โผล่ในหน้าต่างหลักที่ HR เห็น
+        setErr((await r.text().catch(() => "")) || "ทำรายการไม่สำเร็จ");
+        setConfirm(null);
         return;
       }
       setOpen(false);
       setConfirm(null);
       router.refresh();
+    } catch {
+      setErr("เชื่อมต่อไม่สำเร็จ ยังไม่ได้บันทึก ลองใหม่อีกครั้ง");
+      setConfirm(null);
     } finally {
       setBusy(false);
     }
@@ -152,6 +157,9 @@ export function EmployeeStatusActions({
                     </button>
                     <p className="text-[11px] text-muted">
                       ไม่ลบข้อมูลทิ้ง — ย้ายไปกลุ่ม “ศิษย์เก่า / ออกแล้ว” เก็บประวัติ เอกสาร และเงินเดือนไว้ครบ
+                    </p>
+                    <p className="text-[11px] text-muted">
+                      กดแล้วจะระงับการเข้าระบบของคนนี้ทันที (แม้ลงวันสุดท้ายล่วงหน้า) · นำกลับเข้าทำงานแล้วจะเข้าระบบได้อีกครั้ง
                     </p>
                   </div>
                 </div>
