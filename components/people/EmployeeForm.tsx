@@ -7,15 +7,10 @@ import { Card } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { formatTHB, formatThaiDate, toCE, todayBangkok } from "@/lib/utils";
 import { WORK_MODES } from "@/lib/phase2-labels";
+import { DEPARTED_HINT, OFFBOARD_HINT, formStatusOptions, formStatusPayload, isDeparted } from "@/lib/employee-form-status";
 
 type Opt = { id: string; name: string };
 type RoleOpt = { id: string; name: string; key: string };
-
-const STATUS: { v: string; label: string }[] = [
-  { v: "active", label: "ทำงานอยู่" },
-  { v: "probation", label: "ทดลองงาน" },
-  { v: "inactive", label: "ไม่ได้ทำงานแล้ว" },
-];
 
 // 10 ธนาคารหลักของไทย (เก็บชื่อไทยลงคอลัมน์ bank_name)
 const THAI_BANKS = [
@@ -134,6 +129,12 @@ export function EmployeeForm({
       setError("กรุณากรอกชื่อ");
       return;
     }
+    // DATA-29: ฟอร์มนี้ตั้ง "ออกจากงาน" ไม่ได้ · คนที่ออกแล้วไม่ส่ง status (คงค่าเดิม)
+    const st = formStatusPayload(mode === "edit" ? e.status : undefined, f.status);
+    if (!st.ok) {
+      setError(st.message);
+      return;
+    }
     setLoading(true);
     setError(null);
     const supabase = createClient();
@@ -154,7 +155,7 @@ export function EmployeeForm({
       stipend_daily_rate: f.stipend_daily_rate === "" ? 200 : Number(f.stipend_daily_rate),
       start_date: toCE(f.start_date) || null,
       probation_end_date: toCE(f.probation_end_date) || null,
-      status: f.status,
+      ...(st.status ? { status: st.status } : {}),
       first_name_en: f.first_name_en || null,
       last_name_en: f.last_name_en || null,
       nickname_en: f.nickname_en || null,
@@ -287,7 +288,18 @@ export function EmployeeForm({
       <Section title="การจ้างงาน" icon="BriefcaseBusiness">
         <div className="grid sm:grid-cols-2 gap-4">
           <Select label="รูปแบบการจ้างงาน" value={f.employment_type_id} onChange={(v) => set("employment_type_id", v)} options={options.employmentTypes} placeholder="— เลือก —" />
-          <Select label="สถานะ" value={f.status} onChange={(v) => set("status", v)} options={STATUS.map((s) => ({ id: s.v, name: s.label }))} />
+          {mode === "edit" && isDeparted(e.status) ? (
+            <div>
+              <label className="label">สถานะ</label>
+              <div className="input bg-paper text-muted" aria-readonly="true">ออกจากงานแล้ว (ศิษย์เก่า)</div>
+              <p className="text-[11px] text-muted mt-1">{DEPARTED_HINT}</p>
+            </div>
+          ) : (
+            <div>
+              <Select label="สถานะ" value={f.status} onChange={(v) => set("status", v)} options={formStatusOptions(mode === "edit" ? e.status : undefined).map((s) => ({ id: s.v, name: s.label }))} />
+              <p className="text-[11px] text-muted mt-1">{OFFBOARD_HINT}</p>
+            </div>
+          )}
           <Input label="ตำแหน่ง" value={f.position_title} onChange={(v) => set("position_title", v)} />
           <Select label="รูปแบบการทำงาน" value={f.work_mode} onChange={(v) => set("work_mode", v)} options={WORK_MODES.map((s) => ({ id: s.v, name: s.label }))} placeholder="— เลือก —" />
           <Select label="ทีม" value={f.team_id} onChange={(v) => set("team_id", v)} options={options.teams} placeholder="— เลือก —" />
