@@ -1,6 +1,7 @@
 import { getAccessContext } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { todayBangkok } from "@/lib/utils";
+import { setAccountAccess } from "@/lib/account-access";
 
 export const runtime = "nodejs";
 
@@ -55,13 +56,24 @@ export async function POST(req: Request) {
     if (!(reason in EXIT_REASON_LABEL)) return new Response("เหตุผลไม่ถูกต้อง", { status: 400 });
     const note = body.note ? String(body.note).trim() : null;
     const endDate = body.end_date || today;
+    // DATA-27: ปิดการเข้าระบบทันทีที่กดบันทึกการออก (รวมกรณีลงวันสุดท้ายล่วงหน้า)
+    // ปิดไม่สำเร็จ → หยุด ไม่บันทึกการออก และแจ้ง HR ให้กดซ้ำ
+    const access = await setAccountAccess(admin, employeeId, false, ctx.userId);
+    if (!access.ok) {
+      await log("offboard_access_failed", { title: "ระงับการเข้าระบบไม่สำเร็จ", step: access.step });
+      return new Response(access.message, { status: access.status });
+    }
     // เก็บเหตุผล/หมายเหตุไว้ใน audit log (ด้านล่าง) — ไม่ต้องพึ่งคอลัมน์เพิ่ม
     const { error } = await admin
       .from("employees")
       .update({ status: "alumni", end_date: endDate })
       .eq("id", employeeId);
-    if (error) return new Response(error.message, { status: 500 });
-    await log("offboard", { title: EXIT_REASON_LABEL[reason], reason, note, end_date: endDate });
+    if (error) {
+      // ระงับแล้วแต่สถานะยังไม่เปลี่ยน → แจ้ง HR เป็นภาษาไทย กดซ้ำแล้วจะเสร็จ (ระงับซ้ำไม่พัง)
+      await log("offboard_failed", { title: "บันทึกการออกไม่สำเร็จ", step: "employees", account: access.account });
+      return new Response("ระงับการเข้าระบบแล้ว แต่ยังบันทึกการออกไม่สำเร็จ กดซ้ำอีกครั้ง", { status: 500 });
+    }
+    await log("offboard", { title: EXIT_REASON_LABEL[reason], reason, note, end_date: endDate, account: access.account });
     return Response.json({ ok: true });
   }
 
@@ -74,6 +86,12 @@ export async function POST(req: Request) {
       .eq("key", toKey)
       .maybeSingle();
     if (!et) return new Response("ไม่พบรูปแบบการจ้าง", { status: 400 });
+    // DATA-27: คนที่ออกแล้วบัญชีถูกระงับ → ห้ามแปลงเป็นสถานะทำงานตรง ๆ ต้องผ่าน "นำกลับเข้าทำงาน"
+    const { data: cur, error: curErr } = await admin.from("employees").select("status").eq("id", employeeId).maybeSingle();
+    if (curErr) return new Response("อ่านข้อมูลพนักงานไม่สำเร็จ ลองใหม่อีกครั้ง", { status: 500 });
+    if (!cur) return new Response("ไม่พบพนักงานคนนี้", { status: 404 });
+    if (cur.status === "alumni" || cur.status === "inactive")
+      return new Response("คนนี้ออกจากงานแล้ว ให้กด “นำกลับเข้าทำงาน” ก่อน แล้วค่อยปรับรูปแบบการจ้าง", { status: 400 });
     const { error } = await admin
       .from("employees")
       .update({
@@ -88,12 +106,22 @@ export async function POST(req: Request) {
   }
 
   if (action === "reactivate") {
+    // DATA-27: เปิดการเข้าระบบคืนก่อน แล้วค่อยคืนสถานะ · ไม่สำเร็จ → หยุดและแจ้ง HR
+    const access = await setAccountAccess(admin, employeeId, true, ctx.userId);
+    if (!access.ok) {
+      await log("reactivate_access_failed", { title: "เปิดการเข้าระบบคืนไม่สำเร็จ", step: access.step });
+      return new Response(access.message, { status: access.status });
+    }
     const { error } = await admin
       .from("employees")
       .update({ status: "active", end_date: null })
       .eq("id", employeeId);
-    if (error) return new Response(error.message, { status: 500 });
-    await log("reactivate", { title: "นำกลับเข้าทำงาน" });
+    if (error) {
+      // เปิดบัญชีแล้วแต่สถานะยังเป็นศิษย์เก่า (หน้าเว็บยังกันอยู่) → แจ้ง HR กดซ้ำ
+      await log("reactivate_failed", { title: "คืนสถานะไม่สำเร็จ", step: "employees", account: access.account });
+      return new Response("เปิดการเข้าระบบแล้ว แต่ยังคืนสถานะไม่สำเร็จ กดซ้ำอีกครั้ง", { status: 500 });
+    }
+    await log("reactivate", { title: "นำกลับเข้าทำงาน", account: access.account });
     return Response.json({ ok: true });
   }
 
