@@ -1,10 +1,14 @@
 "use client";
-import { useRef,useState } from "react";
+import { useId,useRef,useState,type ReactNode } from "react";
 import { confirmOwnerRoleWrite,confirmOwnerProjectWrite,acceptOwnerScheduleSnapshot,parseScheduleFields,validScheduleWeek,type OwnerWeekSchedule,type OwnerScheduleResult,type ScheduleMinutes,normalizeWorkProjectName,type CreateProjectResult,canChangeProjectRole,type EnrollmentRoster,type EnrollmentResult,type OwnerRoster,type OwnerRoleResult,type ProjectRole } from "@/lib/work-owner-roles";
 type Props={initial:OwnerRoster;submit:(employeeId:string,role:ProjectRole,previous:ProjectRole|null)=>Promise<OwnerRoleResult>};
 const label=(r:ProjectRole|null)=>r==="pm"?"หัวหน้าโปรเจกต์":r==="member"?"พนักงาน":"ยังไม่เป็นสมาชิก";
 /** Why a submit button is greyed out (display only; the rules themselves live in lib/work-owner-roles). */
-const Hint=({text}:{text:string|null})=>text?<p className="text-xs text-muted">{text}</p>:null;
+/** The button and its reason share one column, and the reason is read out with the button (N1). */
+function Action({hint,className="",children}:{hint:string|null;className?:string;children:(describedBy:string|undefined)=>ReactNode}){
+ const id=useId();
+ return <div data-work-action="" className={"min-w-0 space-y-1 "+className}>{children(hint?id:undefined)}{hint&&<p id={id} className="text-xs text-muted">{hint}</p>}</div>;
+}
 export function WorkOwnerRoles({initial,submit}:Props){
  const [roster,setRoster]=useState<OwnerRoster|null>(initial);
  const [employee,setEmployee]=useState("");
@@ -32,8 +36,7 @@ export function WorkOwnerRoles({initial,submit}:Props){
    <label className="min-w-0 space-y-1 text-sm"><span>สมาชิกสำหรับกำหนดสิทธิ์</span><select name="roleEmployee" className="block w-full rounded-lg border border-sand p-2" value={employee} disabled={pending} onChange={e=>{setEmployee(e.target.value);setRole("member");}}><option value="">เลือกพนักงาน</option>{roster.rows.map(r=><option key={r.employeeId} value={r.employeeId}>{r.label} · {label(r.role)} · {r.active?"พร้อม":"ระงับ"} · {r.employeeId.slice(-6)}</option>)}</select></label>
    <label className="space-y-1 text-sm"><span>สิทธิ์ใหม่ในโปรเจกต์</span><select name="projectRole" className="block w-full rounded-lg border border-sand p-2" value={role} disabled={pending} onChange={e=>setRole(e.target.value==="pm"?"pm":"member")}><option value="member">พนักงาน</option><option value="pm">หัวหน้าโปรเจกต์</option></select></label>
    {row&&<p className="text-sm sm:col-span-2">สิทธิ์ปัจจุบัน: {label(row.role)}{!row.active?" · บัญชีระงับ: ลดสิทธิ์หัวหน้าโปรเจกต์ได้เท่านั้น":""}</p>}
-   <button type="submit" disabled={pending||!allowed} className="rounded-lg border border-sand px-4 py-2 disabled:opacity-50">{pending?"กำลังบันทึก…":"บันทึกสิทธิ์โปรเจกต์"}</button>
-   <Hint text={why}/>
+   <Action hint={why}>{d=><button type="submit" aria-describedby={d} disabled={pending||!allowed} className="rounded-lg border border-sand px-4 py-2 disabled:opacity-50">{pending?"กำลังบันทึก…":"บันทึกสิทธิ์โปรเจกต์"}</button>}</Action>
   </form>}
   {message&&<p role="status" className="text-sm">{message}</p>}
  </section>;
@@ -58,8 +61,7 @@ export function WorkOwnerEnrollment({initial,submit}:EnrollmentProps){
    finally{setEmployee("");setFinished(true);setPending(false);busy.current=false;}
   }}>
    <label className="min-w-0 space-y-1 text-sm"><span>พนักงานที่รอเปิดสิทธิ์</span><select name="enrollmentEmployee" className="block w-full rounded-lg border border-sand p-2" value={employee} disabled={pending} onChange={e=>setEmployee(e.target.value)}><option value="">เลือกพนักงาน</option>{initial.rows.map(r=><option key={r.employeeId} value={r.employeeId}>{r.label} · {r.employeeId.slice(-6)}</option>)}</select></label>
-   <button type="submit" disabled={pending||!row} className="self-end rounded-lg border border-sand px-4 py-2 disabled:opacity-50">{pending?"กำลังบันทึก…":"เปิดสิทธิ์พนักงาน"}</button>
-   <Hint text={pending||row?null:"เลือกพนักงานก่อน จึงจะเปิดสิทธิ์ได้"}/>
+   <Action hint={pending||row?null:"เลือกพนักงานก่อน จึงจะเปิดสิทธิ์ได้"} className="sm:mt-6">{d=><button type="submit" aria-describedby={d} disabled={pending||!row} className="rounded-lg border border-sand px-4 py-2 disabled:opacity-50">{pending?"กำลังบันทึก…":"เปิดสิทธิ์พนักงาน"}</button>}</Action>
   </form>}
   {message&&<p role="status" className="text-sm">{message}</p>}
  </section>;
@@ -86,8 +88,7 @@ export function WorkOwnerProjectCreate({submit}:{submit:(name:string,requestId:s
    finally{setPending(false);busy.current=false;}
   }}>
    <label className="min-w-0 space-y-1 text-sm"><span>ชื่อโปรเจกต์</span><input name="workProjectName" className="block w-full rounded-lg border border-sand p-2" value={name} onChange={e=>setName(e.target.value)} maxLength={160} required disabled={pending||requestId!==null}/></label>
-   <button type="submit" className="self-end rounded-lg border border-sand px-4 py-2 disabled:opacity-50" disabled={pending||!normalizeWorkProjectName(name)}>{pending?"กำลังสร้าง…":requestId?"ลองสร้างโปรเจกต์อีกครั้ง":"สร้างโปรเจกต์"}</button>
-   <Hint text={pending||normalizeWorkProjectName(name)?null:"ใส่ชื่อโปรเจกต์ก่อน จึงจะสร้างได้"}/>
+   <Action hint={pending||normalizeWorkProjectName(name)?null:"ใส่ชื่อโปรเจกต์ก่อน จึงจะสร้างได้"} className="sm:mt-6">{d=><button type="submit" aria-describedby={d} className="rounded-lg border border-sand px-4 py-2 disabled:opacity-50" disabled={pending||!normalizeWorkProjectName(name)}>{pending?"กำลังสร้าง…":requestId?"ลองสร้างโปรเจกต์อีกครั้ง":"สร้างโปรเจกต์"}</button>}</Action>
   </form>}
   {result&&<p role="status" className="text-sm">{result.message}</p>}
   {result&&!result.ok&&<p className="text-sm text-muted">ระบบจะใช้คำขอเดิมเมื่อกดลองอีกครั้ง เพื่อป้องกันโปรเจกต์ซ้ำ</p>}
@@ -128,8 +129,7 @@ export function WorkOwnerSchedule({initial,initialWeek,load,submit}:ScheduleProp
     <label className="min-w-0 space-y-1 text-sm"><span>วันจันทร์ต้นสัปดาห์</span><input name="scheduleWeek" type="date" className="block w-full rounded-lg border border-sand p-2" value={week} disabled={pending} min="1900-01-01" max="9998-12-25" onChange={e=>{setWeek(e.target.value);reset();}}/></label>
    </div>
    {week&&!validScheduleWeek(week)&&<p className="text-sm">กรุณาเลือกวันที่เป็นวันจันทร์</p>}
-   <button type="button" disabled={pending||!employee||!validScheduleWeek(week)} className="rounded-lg border border-sand px-4 py-2 disabled:opacity-50" onClick={read}>โหลดตารางเวลาทำงาน</button>
-   <Hint text={pending||(employee&&validScheduleWeek(week))?null:!employee?"เลือกพนักงานก่อน จึงจะโหลดตารางได้":"เลือกวันจันทร์ต้นสัปดาห์ก่อน จึงจะโหลดตารางได้"}/>
+   <Action hint={pending||(employee&&validScheduleWeek(week))?null:!employee?"เลือกพนักงานก่อน จึงจะโหลดตารางได้":"เลือกวันจันทร์ต้นสัปดาห์ก่อน จึงจะโหลดตารางได้"}>{d=><button type="button" aria-describedby={d} disabled={pending||!employee||!validScheduleWeek(week)} className="rounded-lg border border-sand px-4 py-2 disabled:opacity-50" onClick={read}>โหลดตารางเวลาทำงาน</button>}</Action>
    {snapshot&&<form className="space-y-3" onSubmit={async e=>{
     e.preventDefault();if(busy.current||!values||!changed)return;
     busy.current=true;setPending(true);setMessage("");setSaved(false);
@@ -144,8 +144,7 @@ export function WorkOwnerSchedule({initial,initialWeek,load,submit}:ScheduleProp
     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">{dayNames.map((name,i)=><label className="min-w-0 space-y-1 text-sm" key={name}><span>{name} · {new Date(Date.parse(snapshot.weekStart+"T00:00:00Z")+i*86400000).toISOString().slice(0,10)}</span><input aria-label={name+" (นาที)"} name={"scheduleDay"+i} type="number" min={0} max={1440} step={1} placeholder="ไม่ทราบ" className="block w-full rounded-lg border border-sand p-2" value={fields[i]??""} disabled={pending} onChange={e=>{const value=e.target.value;setFields(old=>old.map((v,j)=>j===i?value:v));setSaved(false);setMessage("");}}/></label>)}</div>
     <p className="text-sm text-muted">หน่วยนาทีต่อวัน (เช่น 480 นาที = 8 ชั่วโมง) บันทึกเฉพาะค่าที่คุณยืนยัน</p>
     {values===null&&<p role="alert" className="text-sm">กรุณากรอกจำนวนนาทีเต็ม 0–1440 หรือเว้นว่าง</p>}
-    <button type="submit" disabled={pending||!changed} className="rounded-lg border border-sand px-4 py-2 disabled:opacity-50">{pending?"กำลังบันทึก…":"บันทึกตารางเวลาทำงาน"}</button>
-    <Hint text={pending||changed||values===null?null:"แก้ตัวเลขอย่างน้อยหนึ่งวันก่อน จึงจะบันทึกได้"}/>
+    <Action hint={pending||changed||values===null?null:"แก้ตัวเลขอย่างน้อยหนึ่งวันก่อน จึงจะบันทึกได้"}>{d=><button type="submit" aria-describedby={d} disabled={pending||!changed} className="rounded-lg border border-sand px-4 py-2 disabled:opacity-50">{pending?"กำลังบันทึก…":"บันทึกตารางเวลาทำงาน"}</button>}</Action>
    </form>}
   </>}
   {message&&<p role="status" className="text-sm">{message}</p>}

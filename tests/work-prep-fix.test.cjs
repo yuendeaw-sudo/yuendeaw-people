@@ -83,7 +83,7 @@ test("A1: load words, team order and assign order count planned + pending",()=>{
  const w=read();
  const ppl=board.teamPeople(w);
  assert.equal(ppl[0].row.employeeId,staff);assert.equal(ppl[0].load.label,"อาจล้น");
- assert.equal(board.teamCounts(w).over,1);
+ assert.equal(board.teamCounts(w).over,0);assert.equal(board.teamCounts(w).risk,1);
  // Same planned hours, different pending: the one with less pending is offered first.
  const r=rowOf(w,staff),other=rowOf(w,actor);
  const fake={...w,rows:[{...r,employeeId:id(8),label:"Fixture C",pendingMinutes:400},{...r,employeeId:id(9),label:"Fixture D",pendingMinutes:0}]};
@@ -92,7 +92,7 @@ test("A1: load words, team order and assign order count planned + pending",()=>{
  assert.deepEqual(board.assignCandidates(fake,task).map(c=>c.label),["Fixture D","Fixture C"]);
  assert.equal(other.pendingMinutes,0);
  // Warning counts pending too: 120 planned + 660 pending + 60 new - 600 = 4 h over.
- assert.equal(labels.assignWarning(120,600,[],60,"สัปดาห์นี้",660),"จะล้นสัปดาห์นี้ 4 ชม. (เฉพาะโปรเจกต์นี้)");
+ assert.equal(labels.assignWarning(120,600,[],60,"สัปดาห์นี้",660),"อาจล้นสัปดาห์นี้ 4 ชม. ถ้ารวมชั่วโมงที่ยังไม่ลงวัน · ครั้งนี้เพิ่ม 1 ชม. (เฉพาะโปรเจกต์นี้)");
  assert.equal(labels.assignWarning(120,600,[],60,"สัปดาห์นี้"),null);
 });
 test("A1: grid and team show +N ค้างยังไม่ลงวัน with a striped bar",()=>{
@@ -110,12 +110,12 @@ test("A2: warnings and chips name the viewed week, not a fixed สัปดา�
  assert.equal(labels.weekPhrase("2027-01-04","2026-12-28"),"สัปดาห์หน้า");
  assert.equal(labels.weekPhrase("2026-12-28","2026-12-28"),"สัปดาห์นี้");
  assert.equal(labels.weekPhrase("2027-01-11","2026-12-28"),"สัปดาห์ 11–17 ม.ค. 2570");
- assert.equal(labels.assignWarning(2300,2400,[],240,"สัปดาห์หน้า"),"จะล้นสัปดาห์หน้า 2.33 ชม. (เฉพาะโปรเจกต์นี้)");
+ assert.equal(labels.assignWarning(2300,2400,[],240,"สัปดาห์หน้า"),"อาจล้นสัปดาห์หน้า 2.33 ชม. ถ้ารวมชั่วโมงที่ยังไม่ลงวัน (เฉพาะโปรเจกต์นี้)");
  const sheets=load("components/work/WorkSheets.tsx");
  const w=read("2026-12-14");
  const task={id:waiting,title:"Fixture ready",estimateMinutes:600,option:{employees:{assign:[{id:staff,label:"Fixture B",planned:[]}]}}};
  const html=h(sheets.AssignSheet,{task,candidates:board.assignCandidates(w,task),week:"สัปดาห์หน้า",run:async()=>null,onClose(){}});
- assert.match(html,/จะล้นสัปดาห์หน้า/);assert.doesNotMatch(html,/สัปดาห์นี้/);
+ assert.match(html,/ล้นสัปดาห์หน้า/);assert.doesNotMatch(html,/สัปดาห์นี้/);
  const {WorkTeam}=load("components/work/WorkTeam.tsx");
  const team=h(WorkTeam,{people:board.teamPeople(w),counts:board.teamCounts(w),weekStart:"2026-12-14",week:"สัปดาห์หน้า",today:"2026-12-10",onOpen(){},onQueue(){}});
  assert.match(team,/ส่งสัปดาห์หน้า \d/);assert.match(team,/จัดลงวันในสัปดาห์หน้า/);

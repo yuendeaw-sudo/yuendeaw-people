@@ -8,7 +8,7 @@ import { SignOutButton } from "@/components/SignOutButton";
 // They need an invite from HR. Friendly holding page — not a dead end.
 export default async function PendingPage() {
   const ctx = await getAccessContext();
-  if (!ctx) redirect("/login");
+  if (!ctx) redirect("/login?error=access");
   if (ctx.isOwner || ctx.employeeId) redirect("/dashboard");
 
   return (

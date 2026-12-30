@@ -41,7 +41,8 @@ export function queueTasks(w: Ready): BoardTask[] {
   return boardTasks(w).filter(t => ids.has(t.id)).sort(byDue);
 }
 
-export type TeamFilter = "due" | "over" | "blocked";
+/** over = "ล้นแล้ว" only (rank 0); risk = "อาจล้น" or "ล้นวัน…" (rank 1), counted apart (N4). */
+export type TeamFilter = "due" | "over" | "risk" | "blocked";
 export type TeamPerson = { row: WorkspaceRow; load: LoadInfo; tasks: BoardTask[] };
 const weekEnd = (weekStart: string) => new Date(Date.parse(weekStart + "T00:00:00Z") + 6 * 86400000).toISOString().slice(0, 10);
 const open = (t: BoardTask) => t.status !== "approved" && t.status !== "done";
@@ -59,13 +60,15 @@ export function teamCounts(w: Ready) {
   const people = teamPeople(w), tasks = boardTasks(w);
   return {
     due: w.model.dueThisWeek,
-    over: people.filter(p => p.load.rank <= 1).length,
+    over: people.filter(p => p.load.rank === 0).length,
+    risk: people.filter(p => p.load.rank === 1).length,
     blocked: tasks.filter(t => t.status === "blocked").length,
     waiting: w.model.unassigned.length,
   };
 }
 export function filterTeam(people: readonly TeamPerson[], filter: TeamFilter | null, weekStart: string): TeamPerson[] {
-  if (filter === "over") return people.filter(p => p.load.rank <= 1);
+  if (filter === "over") return people.filter(p => p.load.rank === 0);
+  if (filter === "risk") return people.filter(p => p.load.rank === 1);
   if (filter === "blocked") return people.filter(p => p.tasks.some(t => t.status === "blocked"));
   if (filter === "due") return people.filter(p => p.tasks.some(t => dueThisWeek(t, weekStart)));
   return [...people];

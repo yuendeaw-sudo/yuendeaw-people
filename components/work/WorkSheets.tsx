@@ -249,8 +249,8 @@ export function AssignSheet({ task, candidates, week, run, onClose }: { task: Bo
       <HoursInput label="ชั่วโมงที่มอบ" value={value} onChange={setHours} max={1680} hint="ค่าเริ่มต้น = ประมาณการของงาน" />
       {warning && <p role="note" className="rounded-lg bg-amber-soft p-2 text-sm font-semibold text-amber-ink">⚠︎ {warning} · ยังมอบได้</p>}
       <Problem error={error} />
-      <button type="submit" disabled={!chosen} className={primaryBtn + " w-full"}>{busy ? "กำลังบันทึก…" : "มอบงาน"}</button>
-      {!chosen && candidates.length > 0 && <p className={note}>เลือกคนก่อน จึงจะมอบงานได้</p>}
+      <button type="submit" disabled={!chosen} aria-describedby={!chosen && candidates.length > 0 ? "work-assign-why" : undefined} className={primaryBtn + " w-full"}>{busy ? "กำลังบันทึก…" : "มอบงาน"}</button>
+      {!chosen && candidates.length > 0 && <p id="work-assign-why" className={note}>เลือกคนก่อน จึงจะมอบงานได้</p>}
     </fieldset></form>
   </Sheet>;
 }

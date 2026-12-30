@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { StatusBadge } from "./WorkTaskOverview";
 import { COMPANY_HOLIDAYS } from "@/lib/company-calendar";
 import { PROJECT_ONLY, dayShort, dueWords, hoursText, minutesToHours, type LoadInfo } from "@/lib/work-labels";
@@ -45,22 +45,34 @@ function Summary({ person, holidays }: { person: TeamPerson; holidays: number })
       {holidays > 0 && <span className="font-semibold text-ink">หยุดบริษัท {holidays} วัน</span>}</span>
   </span>;
 }
-function TaskButton({ task, minutes, today, onOpen }: { task: BoardTask; minutes?: number; today: string; onOpen?: (t: BoardTask) => void }) {
+/** N5: one person's hours on one task, in the same words as the summary line:
+ * "ลงวัน N ชม." = on days in the viewed week · "ค้าง N ชม." = assigned, not on any day yet ·
+ * "มอบ N ชม." when neither (days sit in another week, or the task is closed). */
+function TaskHoursText({ person, taskId }: { person: TeamPerson; taskId: string }) {
+  const own = person.row.taskHours?.[taskId];
+  const week = person.row.days.reduce((s, d) => s + d.blocks.filter(b => b.id === taskId).reduce((x, b) => x + b.minutes, 0), 0);
+  const pending = own?.pendingMinutes ?? 0;
+  if (week === 0 && pending === 0 && !own) return null;
+  return <span data-task-hours="">{week > 0 && <span>ลงวัน {hoursText(week)}</span>}{week > 0 && pending > 0 && " · "}
+    {pending > 0 && <span className="font-semibold text-amber-ink">ค้าง {hoursText(pending)}</span>}
+    {week === 0 && pending === 0 && own && <span>มอบ {hoursText(own.assignedMinutes)}</span>}</span>;
+}
+function TaskButton({ task, minutes, hours, today, onOpen }: { task: BoardTask; minutes?: number; hours?: ReactNode; today: string; onOpen?: (t: BoardTask) => void }) {
   const due = dueWords(task.dueDate, today, task.status === "approved" || task.status === "done");
   const body = <><span className="line-clamp-2 break-words text-left text-xs font-semibold">{task.title}</span>
-    <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[12px] text-muted"><StatusBadge status={task.status} />{minutes !== undefined && <span>{hoursText(minutes)}</span>}<span className={due.overdue ? "text-red-700" : ""}>{due.text}</span></span></>;
+    <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[12px] text-muted"><StatusBadge status={task.status} />{minutes !== undefined && <span>{hoursText(minutes)}</span>}{hours}<span className={due.overdue ? "text-red-700" : ""}>{due.text}</span></span></>;
   return onOpen ? <button type="button" onClick={() => onOpen(task)} className="block min-h-11 w-full rounded-lg border border-sand bg-surface p-1.5 text-left hover:bg-sand/40">{body}</button>
     : <div className="rounded-lg border border-sand p-1.5">{body}</div>;
 }
 
 /** Assigned work with no day planned this week, so it can still be opened from the desktop grid. */
-function Unscheduled({ person, today, onOpen }: { person: TeamPerson; today: string; onOpen?: (t: BoardTask) => void }) {
+function Unscheduled({ person, week, today, onOpen }: { person: TeamPerson; week: string; today: string; onOpen?: (t: BoardTask) => void }) {
   const loose = person.tasks.filter(t => !person.row.days.some(d => d.blocks.some(b => b.id === t.id)));
   if (!loose.length) return null;
-  return <div className="mt-2 space-y-1"><p className="text-xs text-muted">ยังไม่ลงวัน</p>{loose.map(t => <TaskButton key={t.id} task={t} today={today} onOpen={onOpen} />)}</div>;
+  return <div className="mt-2 space-y-1"><p className="text-xs text-muted">งานที่ไม่มีวันใน{week}</p>{loose.map(t => <TaskButton key={t.id} task={t} hours={<TaskHoursText person={person} taskId={t.id} />} today={today} onOpen={onOpen} />)}</div>;
 }
 /** Team week (spec B4): compact grid ≥1024px, per-person cards below. Order comes from teamPeople (overloaded first). */
-export function WorkWeeklyGrid({ people, weekStart, today, onOpen }: { people: readonly TeamPerson[]; weekStart: string; today: string; onOpen?: (t: BoardTask) => void }) {
+export function WorkWeeklyGrid({ people, weekStart, week = "สัปดาห์นี้", today, onOpen }: { people: readonly TeamPerson[]; weekStart: string; week?: string; today: string; onOpen?: (t: BoardTask) => void }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const days = people[0]?.row.days ?? Array.from({ length: 7 }, (_, i) => ({ date: new Date(Date.parse(weekStart + "T00:00:00Z") + i * 86400000).toISOString().slice(0, 10) }));
   const closed = new Set(holidaysIn(days));
@@ -72,7 +84,7 @@ export function WorkWeeklyGrid({ people, weekStart, today, onOpen }: { people: r
       <thead><tr><th scope="col" className="w-48 border-b border-sand p-2 text-xs font-semibold text-muted">คน · แผน / พร้อม (ชม.) <span className="block font-normal">{PROJECT_ONLY}</span></th>
         {days.map(d => <th scope="col" key={d.date} className="border-b border-sand p-2 text-xs font-semibold">{dayShort(d.date)} {Number(d.date.slice(8, 10))}{closed.has(d.date) && <span className="ml-1 font-normal text-muted">หยุด</span>}</th>)}</tr></thead>
       <tbody>{people.map(p => <tr key={p.row.employeeId} className="align-top">
-        <th scope="row" className="border-b border-sand p-2 font-normal"><Summary person={p} holidays={closed.size} /><Unscheduled person={p} today={today} onOpen={onOpen} /></th>
+        <th scope="row" className="border-b border-sand p-2 font-normal"><Summary person={p} holidays={closed.size} /><Unscheduled person={p} week={week} today={today} onOpen={onOpen} /></th>
         {p.row.days.map(day => <td key={day.date} className={"border-b border-sand p-1.5 " + (day.overloaded === true ? "bg-rose-soft/60" : "")}>
           <div className="mb-1 text-xs tabular-nums"><DayFigure day={day} />{day.overloaded === true && <span className="ml-1 font-semibold text-red-700">ล้น</span>}</div>
           <div className="space-y-1">{day.blocks.map(b => { const t = p.tasks.find(x => x.id === b.id); return t ? <TaskButton key={b.id} task={t} minutes={b.minutes} today={today} onOpen={onOpen} /> : null; })}</div>
@@ -92,7 +104,8 @@ export function WorkWeeklyGrid({ people, weekStart, today, onOpen }: { people: r
             <span className="block font-semibold tabular-nums">{closed.has(day.date) ? "หยุด" : num(day.plannedMinutes)}</span>
             <span className="sr-only">แผน {hoursText(day.plannedMinutes)} / พร้อม {hoursText(day.availableMinutes)}{day.overloaded === true ? " ล้น" : ""}</span>
           </li>)}</ol>
-          {p.tasks.length ? <ul className="space-y-1.5">{p.tasks.map(t => <li key={t.id}><TaskButton task={t} minutes={p.row.days.reduce((s, d) => s + d.blocks.filter(b => b.id === t.id).reduce((x, b) => x + b.minutes, 0), 0)} today={today} onOpen={onOpen} /></li>)}</ul>
+          {p.tasks.length ? <div className="space-y-1"><p className="text-xs text-muted">งานที่มอบ · ลงวัน = ชั่วโมงใน{week} · ค้าง = ยังไม่ลงวัน</p>
+            <ul className="space-y-1.5">{p.tasks.map(t => <li key={t.id}><TaskButton task={t} hours={<TaskHoursText person={p} taskId={t.id} />} today={today} onOpen={onOpen} /></li>)}</ul></div>
             : <p className="text-sm text-muted">ยังไม่มีงานในโปรเจกต์นี้</p>}
         </div>
       </article></li>;

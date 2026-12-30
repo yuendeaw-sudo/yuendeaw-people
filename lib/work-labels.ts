@@ -135,11 +135,19 @@ export function loadInfo(planned: number | null, available: number | null, days:
 }
 /** Warning text before assigning; warns but never blocks (spec B5).
  * week is the viewed week in words (weekPhrase), never a fixed "สัปดาห์นี้" (A2).
- * Counts planned + pending + the hours about to be added (A1). */
+ * Counts planned + pending + the hours about to be added (A1). addMinutes is only the
+ * difference from this person's current allocation, never the whole allocation (N3).
+ * "จะล้น" only when hours already on days are over; otherwise the overflow comes from
+ * hours not on a day yet (pending or these new hours), so it is "อาจล้น" like the badge (N2). */
 export function assignWarning(planned: number | null, available: number | null, days: readonly LoadDay[], addMinutes: number, week: string, pending = 0): string | null {
   if (planned === null || available === null) return null;
-  const over = planned + pending + addMinutes - available;
-  if (over > 0) return "จะล้น" + week + " " + hoursText(over) + " " + PROJECT_ONLY;
+  const add = Math.max(0, addMinutes), before = planned + pending - available, after = before + add;
+  const sure = planned > available;
+  if (after > 0) {
+    if (add === 0) return (sure ? "ล้น" : "อาจล้น") + week + "อยู่แล้ว " + hoursText(after) + " · ครั้งนี้ไม่เพิ่มชั่วโมง " + PROJECT_ONLY;
+    const head = sure ? "จะล้น" + week + " " + hoursText(after) : "อาจล้น" + week + " " + hoursText(after) + " ถ้ารวมชั่วโมงที่ยังไม่ลงวัน";
+    return head + (before > 0 ? " · ครั้งนี้เพิ่ม " + hoursText(add) : "") + " " + PROJECT_ONLY;
+  }
   const day = days.find(d => d.overloaded === true);
   return day ? "ล้นวัน" + dayShort(day.date) + " อยู่แล้ว " + PROJECT_ONLY : null;
 }

@@ -9,7 +9,8 @@ import { loadSessionWorkDirectory } from "@/lib/work-project-read-server";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const ctx = await getAccessContext();
-  if (!ctx) redirect("/login");
+  // ไม่มีสิทธิ์ (เช่นบัญชีถูกปิด) → บอกเหตุแบบกลาง ๆ บนหน้าเข้าสู่ระบบ เงื่อนไขการกันเหมือนเดิม
+  if (!ctx) redirect("/login?error=access");
   // Allowlist: only the owner or someone linked to an employee record gets in.
   // Anyone else (e.g. a Google login that isn't on the team) waits for an invite.
   if (!ctx.isOwner && !ctx.employeeId) redirect("/pending");
