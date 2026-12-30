@@ -24,6 +24,7 @@ export default async function NewEmployeePage() {
         options={options}
         canSensitive={can(ctx, "people", "sensitive_view")}
         canAssignRoles={can(ctx, "admin_settings", "edit")}
+        canManageStatus={ctx.isOwner}
       />
     </div>
   );

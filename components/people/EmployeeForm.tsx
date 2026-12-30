@@ -7,7 +7,7 @@ import { Card } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { formatTHB, formatThaiDate, toCE, todayBangkok } from "@/lib/utils";
 import { WORK_MODES } from "@/lib/phase2-labels";
-import { DEPARTED_HINT, OFFBOARD_HINT, departedLabel, formStatusOptions, formStatusPayload, isDeparted } from "@/lib/employee-form-status";
+import { departedLabel, formStatusOptions, formStatusPayload, isDeparted, statusHints } from "@/lib/employee-form-status";
 
 type Opt = { id: string; name: string };
 type RoleOpt = { id: string; name: string; key: string };
@@ -59,6 +59,7 @@ export function EmployeeForm({
   compHistory = [],
   canSensitive,
   canAssignRoles,
+  canManageStatus = false,
 }: {
   mode: "create" | "edit";
   employee?: any;
@@ -67,6 +68,8 @@ export function EmployeeForm({
   compHistory?: any[];
   canSensitive: boolean;
   canAssignRoles: boolean;
+  // DATA-29 R1: ปุ่ม “จัดการสถานะ” เห็นเฉพาะเจ้าของ · ไม่ใช่เจ้าของ → ข้อความไม่ชี้ไปปุ่มนั้น
+  canManageStatus?: boolean;
 }) {
   const router = useRouter();
   const e = employee ?? {};
@@ -112,6 +115,7 @@ export function EmployeeForm({
   const [comp, setComp] = useState({ comp_type: "monthly_salary", amount: "", effective_date: "" });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const hints = statusHints(canManageStatus);
 
   // is the currently-selected employment type an intern? → show stipend field
   const isIntern = (options.employmentTypes.find((t) => t.id === f.employment_type_id) as any)?.key === "intern";
@@ -130,7 +134,7 @@ export function EmployeeForm({
       return;
     }
     // DATA-29: ฟอร์มนี้ตั้ง "ออกจากงาน" ไม่ได้ · คนที่ออกแล้วไม่ส่ง status (คงค่าเดิม)
-    const st = formStatusPayload(mode === "edit" ? e.status : undefined, f.status);
+    const st = formStatusPayload(mode === "edit" ? e.status : undefined, f.status, canManageStatus);
     if (!st.ok) {
       setError(st.message);
       return;
@@ -292,12 +296,12 @@ export function EmployeeForm({
             <div>
               <label className="label">สถานะ</label>
               <div className="input bg-paper text-muted" aria-readonly="true">{departedLabel(e.status)}</div>
-              <p className="text-[11px] text-muted mt-1">{DEPARTED_HINT}</p>
+              <p className="text-[11px] text-muted mt-1">{hints.departed}</p>
             </div>
           ) : (
             <div>
               <Select label="สถานะ" value={f.status} onChange={(v) => set("status", v)} options={formStatusOptions(mode === "edit" ? e.status : undefined).map((s) => ({ id: s.v, name: s.label }))} />
-              <p className="text-[11px] text-muted mt-1">{OFFBOARD_HINT}</p>
+              <p className="text-[11px] text-muted mt-1">{hints.offboard}</p>
             </div>
           )}
           <Input label="ตำแหน่ง" value={f.position_title} onChange={(v) => set("position_title", v)} />

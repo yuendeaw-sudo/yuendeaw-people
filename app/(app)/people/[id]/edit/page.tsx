@@ -49,6 +49,7 @@ export default async function EditEmployeePage({ params }: { params: Promise<{ i
         compHistory={compHistory}
         canSensitive={canSensitive}
         canAssignRoles={can(ctx, "admin_settings", "edit")}
+        canManageStatus={ctx.isOwner}
       />
     </div>
   );

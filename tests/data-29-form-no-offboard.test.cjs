@@ -29,9 +29,9 @@ test("สถานะอื่นที่มีอยู่แล้ว (intern
 test("payload: คนที่ยังทำงาน เปลี่ยนเป็น inactive / alumni → ปฏิเสธพร้อมข้อความไทยชี้ไปปุ่มออกจากงาน", () => {
   for (const orig of [undefined, "active", "probation", "intern"]) {
     for (const to of ["inactive", "alumni"]) {
-      const r = plain(lib.formStatusPayload(orig, to));
+      const r = plain(lib.formStatusPayload(orig, to, true));
       assert.equal(r.ok, false);
-      assert.match(r.message, /จัดการสถานะ → ออกจากงาน/);
+      assert.match(r.message, /จัดการสถานะ → บันทึกการออกจากงาน/);
     }
   }
 });
@@ -67,14 +67,14 @@ test("ฟอร์ม: ตรวจ status ก่อนเขียนฐาน 
   assert.match(submit, /if \(!st\.ok\) \{\s*setError\(st\.message\);\s*return;/);
   assert.match(submit, /\.\.\.\(st\.status \? \{ status: st\.status \} : \{\}\)/);
   assert.doesNotMatch(submit, /status: f\.status/);
-  assert.match(submit, /formStatusPayload\(mode === "edit" \? e\.status : undefined, f\.status\)/);
+  assert.match(submit, /formStatusPayload\(mode === "edit" \? e\.status : undefined, f\.status, canManageStatus\)/);
 });
 
 test("ฟอร์ม: คนที่ออกแล้วเห็นสถานะแบบอ่านอย่างเดียว พร้อมข้อความชี้ไปปุ่มจัดการสถานะ", () => {
   assert.match(FORM, /mode === "edit" && isDeparted\(e\.status\) \?/);
   assert.match(FORM, /aria-readonly="true">\{departedLabel\(e\.status\)\}/);
-  assert.match(FORM, /\{DEPARTED_HINT\}/);
-  assert.match(FORM, /\{OFFBOARD_HINT\}/);
+  assert.match(FORM, /\{hints\.departed\}/);
+  assert.match(FORM, /\{hints\.offboard\}/);
   assert.match(lib.DEPARTED_HINT, /นำกลับเข้าทำงาน/);
   assert.match(lib.OFFBOARD_HINT, /ระงับการเข้าระบบ/);
 });
@@ -89,8 +89,10 @@ test("ปุ่มออกจากงานยังเป็นทางเ�
 test("payload: ตัวพิมพ์ใหญ่ / ช่องว่างของสถานะออกจากงาน → ปฏิเสธด้วยข้อความชี้ไปปุ่มออกจากงาน", () => {
   for (const orig of [undefined, "active", "probation", "intern", "freelance"]) {
     for (const to of ["Alumni", "ALUMNI", " inactive", "inactive ", " Inactive\t", "\nalumni"]) {
-      const r = plain(lib.formStatusPayload(orig, to));
+      const r = plain(lib.formStatusPayload(orig, to, true));
       assert.deepEqual(r, { ok: false, message: lib.DEPARTED_BLOCKED }, `${orig} → ${JSON.stringify(to)}`);
+      const n = plain(lib.formStatusPayload(orig, to));
+      assert.deepEqual(n, { ok: false, message: lib.DEPARTED_BLOCKED_NON_OWNER }, `ไม่ใช่เจ้าของ ${orig} → ${JSON.stringify(to)}`);
     }
   }
 });
@@ -145,4 +147,72 @@ test("ป้ายอ่านอย่างเดียว: alumni = ออก
   assert.equal(lib.departedLabel("INACTIVE "), "ออกจากงานแล้ว");
   assert.match(FORM, /aria-readonly="true">\{departedLabel\(e\.status\)\}<\/div>/);
   assert.doesNotMatch(FORM, /aria-readonly="true">ออกจากงานแล้ว \(ศิษย์เก่า\)/);
+});
+
+// ---- DATA-29 รอบข้อความ (RAINBOW seq 1544 R1 + R5) ----
+const STATUS_UI = fs.readFileSync("components/people/EmployeeStatusActions.tsx", "utf8");
+const DETAIL = fs.readFileSync("app/(app)/people/[id]/page.tsx", "utf8");
+const EDIT_PAGE = fs.readFileSync("app/(app)/people/[id]/edit/page.tsx", "utf8");
+const NEW_PAGE = fs.readFileSync("app/(app)/people/new/page.tsx", "utf8");
+const ALL_TEXT = ["OFFBOARD_HINT", "DEPARTED_HINT", "DEPARTED_BLOCKED", "OFFBOARD_OWNER_ONLY", "DEPARTED_HINT_NON_OWNER", "DEPARTED_BLOCKED_NON_OWNER"];
+
+test("R1 เจ้าของ: ข้อความชี้ไปปุ่มจัดการสถานะ (ทั้งใต้ช่องและข้อความปฏิเสธ)", () => {
+  const h = plain(lib.statusHints(true));
+  assert.deepEqual(h, { offboard: lib.OFFBOARD_HINT, departed: lib.DEPARTED_HINT, blocked: lib.DEPARTED_BLOCKED });
+  for (const t of Object.values(h)) assert.match(t, /ปุ่ม “จัดการสถานะ → /);
+  assert.match(h.offboard, /ระงับการเข้าระบบ/);
+  for (const orig of [undefined, "active", "probation", "intern"]) {
+    for (const to of ["inactive", "alumni", "Alumni"]) {
+      assert.deepEqual(plain(lib.formStatusPayload(orig, to, true)), { ok: false, message: lib.DEPARTED_BLOCKED });
+    }
+  }
+});
+
+test("R1 ไม่ใช่เจ้าของ: ไม่มีข้อความไหนชี้ไปปุ่มจัดการสถานะ และบอกว่าทำได้เฉพาะเจ้าของ", () => {
+  for (const h of [plain(lib.statusHints(false)), plain(lib.statusHints())]) {
+    assert.deepEqual(h, { offboard: lib.OFFBOARD_OWNER_ONLY, departed: lib.DEPARTED_HINT_NON_OWNER, blocked: lib.DEPARTED_BLOCKED_NON_OWNER });
+    for (const t of Object.values(h)) {
+      assert.doesNotMatch(t, /จัดการสถานะ/);
+      assert.match(t, /เฉพาะเจ้าของระบบ/);
+    }
+  }
+  assert.equal(lib.OFFBOARD_OWNER_ONLY, "การบันทึกออกจากงานทำได้เฉพาะเจ้าของระบบ เพราะต้องระงับการเข้าระบบด้วย");
+  assert.match(lib.DEPARTED_BLOCKED_NON_OWNER, /เฉพาะเจ้าของระบบ เพราะต้องระงับการเข้าระบบด้วย$/);
+  for (const orig of [undefined, "active", "probation", "intern", "freelance"]) {
+    for (const to of ["inactive", "alumni", " Inactive"]) {
+      for (const r of [plain(lib.formStatusPayload(orig, to)), plain(lib.formStatusPayload(orig, to, false))]) {
+        assert.deepEqual(r, { ok: false, message: lib.DEPARTED_BLOCKED_NON_OWNER }, `${orig} → ${JSON.stringify(to)}`);
+      }
+    }
+  }
+});
+
+test("R1 สิทธิ์ไม่เปลี่ยนผลบันทึก: เจ้าของกับไม่ใช่เจ้าของได้ payload เหมือนกันเมื่อค่าถูกต้อง", () => {
+  const cases = [["active", "probation"], ["probation", "active"], ["intern", "intern"], [undefined, ""], ["alumni", "active"], ["inactive", "inactive"], ["active", "x"]];
+  for (const [orig, to] of cases) {
+    assert.deepEqual(plain(lib.formStatusPayload(orig, to, true)), plain(lib.formStatusPayload(orig, to, false)), `${orig} → ${to}`);
+  }
+});
+
+test("R1 ฟอร์มและหน้า: ส่ง canManageStatus={ctx.isOwner} ตรงกับเงื่อนไขที่ปุ่มจัดการสถานะแสดง", () => {
+  assert.match(DETAIL, /\{ctx\.isOwner && \(\s*<div[^>]*>\s*<EmployeeStatusActions/);
+  assert.match(EDIT_PAGE, /<EmployeeForm[\s\S]*canManageStatus=\{ctx\.isOwner\}[\s\S]*\/>/);
+  assert.match(NEW_PAGE, /<EmployeeForm[\s\S]*canManageStatus=\{ctx\.isOwner\}[\s\S]*\/>/);
+  assert.match(FORM, /canManageStatus = false,/);
+  assert.match(FORM, /const hints = statusHints\(canManageStatus\);/);
+  assert.match(FORM, /formStatusPayload\(mode === "edit" \? e\.status : undefined, f\.status, canManageStatus\)/);
+  assert.doesNotMatch(FORM, /\{(OFFBOARD_HINT|DEPARTED_HINT|DEPARTED_BLOCKED)\}/);
+});
+
+test("R5 ชื่อปุ่มในทุกข้อความตรงกับที่หน้าจอจัดการสถานะแสดงจริง", () => {
+  const shown = new Set([...STATUS_UI.matchAll(/(?:\/>|>)\s*([^<>{}\n]+?)\s*(?=<\/)/g)].map((m) => m[1].trim()));
+  for (const name of ["จัดการสถานะ", "บันทึกการออกจากงาน", "นำกลับเข้าทำงาน"]) assert.ok(shown.has(name), `หน้าจอไม่มี “${name}”`);
+  for (const k of ALL_TEXT) {
+    const t = lib[k];
+    assert.equal(typeof t, "string", k);
+    for (const m of t.matchAll(/“([^”]+)”/g)) {
+      for (const part of m[1].split(" → ")) assert.ok(shown.has(part), `${k}: “${part}” ไม่ตรงชื่อบนหน้าจอ`);
+    }
+  }
+  for (const k of ALL_TEXT) assert.doesNotMatch(lib[k], /จัดการสถานะ → ออกจากงาน/, k);
 });
