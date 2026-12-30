@@ -39,6 +39,7 @@ on:
       - 'supabase/migrations/**'
       - 'db/people-work/**'
       - 'lib/auth.ts'
+      - 'lib/account-access.ts'
       - 'lib/office-policy.ts'
       - 'lib/supabase/**'
       - 'app/api/profile/**'
