@@ -145,3 +145,39 @@ test("ไม่เหลือลิงก์ People แบบพิมพ์ต
     assert.match(s, /import \{ siteUrl \} from "@\/lib\/email";/, f);
   }
 });
+
+// ---- PPL-117 ข้อเสนอ SNOW seq 1546: ข้อความโดเมนบนการ์ด People ตรงกับลิงก์ ----
+const cardDomain = (html) => {
+  const i = html.indexOf("/dashboard\"");
+  assert.ok(i > 0, "ไม่มีการ์ด People");
+  const m = html.slice(i).match(/>((?:[a-z0-9-]+\.)+[a-z0-9-]+)</i);
+  return m && m[1];
+};
+
+test("การ์ด People: Production / development / ไม่มีค่า แสดง people.yuendeaw.com เหมือนเดิม", async () => {
+  for (const env of NON_PREVIEW) {
+    for (const extra of [{}, { NEXT_PUBLIC_SITE_URL: QA_SITE }]) {
+      const staff = await officeHtml({ ...env, ...extra }, { host: "www.yuendeaw.com", staff: true });
+      assert.equal(cardDomain(staff), "people.yuendeaw.com", JSON.stringify(env));
+    }
+  }
+});
+
+test("การ์ด People บน Preview: ข้อความโดเมนเป็น host ของ Preview ตรงกับลิงก์ · host แปลกกลับเป็นโดเมนจริง", async () => {
+  const s1 = await officeHtml({ VERCEL_ENV: "preview", VERCEL_BRANCH_URL: BRANCH, VERCEL_URL: DEPLOY }, { staff: true });
+  assert.equal(cardDomain(s1), BRANCH);
+  assert.ok(s1.includes(`href="https://${BRANCH}/dashboard"`));
+  assert.ok(!s1.includes(">people.yuendeaw.com<"));
+  const s2 = await officeHtml({ VERCEL_ENV: "preview", VERCEL_URL: DEPLOY }, { staff: true });
+  assert.equal(cardDomain(s2), DEPLOY);
+  const s3 = await officeHtml({ VERCEL_ENV: "preview", VERCEL_URL: "bad host/x" }, { staff: true });
+  assert.equal(cardDomain(s3), "people.yuendeaw.com");
+  assert.ok(s3.includes(`href="${PROD}/dashboard"`));
+});
+
+test("การ์ด People: โค้ดใช้ host จาก siteUrl() ไม่พิมพ์โดเมนตรงใน domain", () => {
+  const s = fs.readFileSync("app/office/page.tsx", "utf8");
+  assert.match(s, /href: `\$\{PEOPLE\}\/dashboard`, domain: PEOPLE_HOST,/);
+  assert.match(s, /new URL\(PEOPLE\)\.host/);
+  assert.doesNotMatch(s, /domain: "people\.yuendeaw\.com"/);
+});

@@ -19,8 +19,16 @@ export const metadata: Metadata = {
 
 // PPL-117: ลิงก์ไป People ใช้ siteUrl() — Production = โดเมนจริงเหมือนเดิม · Preview = Preview ของสาขานั้น
 const PEOPLE = siteUrl();
+// ข้อความโดเมนบนการ์ด People ใช้ host เดียวกับลิงก์ · Production ยังเป็น people.yuendeaw.com ทุกตัวอักษร
+const PEOPLE_HOST = (() => {
+  try {
+    return new URL(PEOPLE).host || "people.yuendeaw.com";
+  } catch {
+    return "people.yuendeaw.com";
+  }
+})();
 const rooms = [
-  { name: "People", title: "ดูแลคนของเรา", description: "วันลา ปฏิทินทีม ข้อมูลพนักงาน และการเติบโตในการทำงาน", href: `${PEOPLE}/dashboard`, domain: "people.yuendeaw.com", icon: Users, color: "people" },
+  { name: "People", title: "ดูแลคนของเรา", description: "วันลา ปฏิทินทีม ข้อมูลพนักงาน และการเติบโตในการทำงาน", href: `${PEOPLE}/dashboard`, domain: PEOPLE_HOST, icon: Users, color: "people" },
   { name: "AI Office", title: "ทำงานไปกับ AI", description: "เข้าสู่ออฟฟิศ AI ดูงานของผู้ช่วย และติดตามภารกิจที่กำลังเดินหน้า", href: "https://aioffice.yuendeaw.com", domain: "aioffice.yuendeaw.com", icon: Sparkles, color: "ai" },
   { name: "Ads", title: "พางานของเราไปไกลขึ้น", description: "ทางเข้าสำหรับงานโฆษณา แคมเปญ และการติดตามผลการตลาด", href: "https://ads.yuendeaw.com", domain: "ads.yuendeaw.com", icon: Megaphone, color: "ads" },
 ];
