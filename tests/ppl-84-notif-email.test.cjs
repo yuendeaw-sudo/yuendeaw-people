@@ -26,7 +26,8 @@ function load(file, deps = {}, extra = {}) {
 const groups = load("lib/people-groups.ts");
 const intern = load("lib/intern.ts");
 const utils = { formatThaiDate: (d) => `TH(${d})` };
-const deps = { "@/lib/people-groups": groups, "@/lib/intern": intern, "@/lib/utils": utils };
+const { loadEmail } = require("./site-url-dep.cjs"); // PPL-117: reminders.ts เรียก siteUrl จาก lib/email.ts
+const deps = { "@/lib/people-groups": groups, "@/lib/intern": intern, "@/lib/utils": utils, "@/lib/email": loadEmail() };
 const R = load("lib/reminders.ts", deps);
 const F = load("lib/reminder-focus.ts", deps);
 const read = (f) => fs.readFileSync(f, "utf8");

@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getOfficeIdentity } from "@/lib/office-client";
 import { employeeForUser } from "@/lib/office-employee";
 import { headers } from "next/headers";
+import { siteUrl } from "@/lib/email";
 import styles from "./portal.module.css";
 
 export const dynamic = "force-dynamic";
@@ -16,8 +17,18 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+// PPL-117: ลิงก์ไป People ใช้ siteUrl() — Production = โดเมนจริงเหมือนเดิม · Preview = Preview ของสาขานั้น
+const PEOPLE = siteUrl();
+// ข้อความโดเมนบนการ์ด People ใช้ host เดียวกับลิงก์ · Production ยังเป็น people.yuendeaw.com ทุกตัวอักษร
+const PEOPLE_HOST = (() => {
+  try {
+    return new URL(PEOPLE).host || "people.yuendeaw.com";
+  } catch {
+    return "people.yuendeaw.com";
+  }
+})();
 const rooms = [
-  { name: "People", title: "ดูแลคนของเรา", description: "วันลา ปฏิทินทีม ข้อมูลพนักงาน และการเติบโตในการทำงาน", href: "https://people.yuendeaw.com/dashboard", domain: "people.yuendeaw.com", icon: Users, color: "people" },
+  { name: "People", title: "ดูแลคนของเรา", description: "วันลา ปฏิทินทีม ข้อมูลพนักงาน และการเติบโตในการทำงาน", href: `${PEOPLE}/dashboard`, domain: PEOPLE_HOST, icon: Users, color: "people" },
   { name: "AI Office", title: "ทำงานไปกับ AI", description: "เข้าสู่ออฟฟิศ AI ดูงานของผู้ช่วย และติดตามภารกิจที่กำลังเดินหน้า", href: "https://aioffice.yuendeaw.com", domain: "aioffice.yuendeaw.com", icon: Sparkles, color: "ai" },
   { name: "Ads", title: "พางานของเราไปไกลขึ้น", description: "ทางเข้าสำหรับงานโฆษณา แคมเปญ และการติดตามผลการตลาด", href: "https://ads.yuendeaw.com", domain: "ads.yuendeaw.com", icon: Megaphone, color: "ads" },
 ];
@@ -34,7 +45,7 @@ export default async function OfficePage() {
     }
   } catch { user = null; }
   const mainHost = (await headers()).get("host") === "www.yuendeaw.com";
-  const loginHref = mainHost ? "/auth/office/start" : "https://people.yuendeaw.com/login?next=%2Foffice";
+  const loginHref = mainHost ? "/auth/office/start" : `${PEOPLE}/login?next=%2Foffice`;
   return (
     <div className={styles.portal}>
       <header className={styles.header}>
@@ -77,7 +88,7 @@ export default async function OfficePage() {
 
         <section id="join" className={styles.join} aria-labelledby="join-title">
           <div className={styles.joinIntro}><Compass size={26} aria-hidden="true" /><div><h2 id="join-title">มีที่ว่างให้คนที่อยากเดินทางไปด้วยกัน</h2><p>มารู้จักทีม และค้นหาจุดเริ่มต้นของคุณที่ยืนเดี่ยว</p></div></div>
-          <div className={styles.joinLinks}><a href="https://people.yuendeaw.com/internship">ฝึกงานกับเรา</a><a href="https://people.yuendeaw.com/apply/team">ร่วมงานกับเรา</a></div>
+          <div className={styles.joinLinks}><a href={`${PEOPLE}/internship`}>ฝึกงานกับเรา</a><a href={`${PEOPLE}/apply/team`}>ร่วมงานกับเรา</a></div>
         </section>
       </main>
       <footer className={styles.footer}><span>ยืนเดี่ยว · THE COMEDY HUB</span><span>คนหลายความถนัด บนเส้นทางเดียวกัน</span></footer>

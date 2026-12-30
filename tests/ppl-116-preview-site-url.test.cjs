@@ -50,7 +50,7 @@ test("digestSite (อีเมลสรุปเช้า) บน Preview ชี
   const groups = load("lib/people-groups.ts", {});
   const intern = load("lib/intern.ts", {});
   const deps = { "@/lib/people-groups": groups, "@/lib/intern": intern, "@/lib/utils": { formatThaiDate: (d) => d } };
-  const R = (env) => load("lib/reminders.ts", env, deps);
+  const R = (env) => load("lib/reminders.ts", env, { ...deps, "@/lib/email": load("lib/email.ts", env) });
   assert.equal(R({ VERCEL_ENV: "preview", VERCEL_BRANCH_URL: BRANCH }).digestSite(), `https://${BRANCH}`);
   assert.equal(R({ VERCEL_ENV: "production", VERCEL_URL: DEPLOY }).digestSite(), PROD);
   assert.equal(R({ VERCEL_ENV: "preview", VERCEL_URL: "bad host/x" }).digestSite(), PROD);
