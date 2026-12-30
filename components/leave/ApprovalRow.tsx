@@ -3,33 +3,34 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { Avatar } from "@/components/ui";
+import { Avatar, Badge } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { formatThaiDate } from "@/lib/utils";
 import { notifyEmployee } from "@/lib/notify";
+import { decideLeaveRequest } from "@/lib/leave-approval";
+import { DecisionButtons } from "@/components/leave/DecisionButtons";
+import { announceSuccess } from "@/components/StatusToast";
 
-export function ApprovalRow({ req }: { req: any }) {
+export function ApprovalRow({ req, overdue = false }: { req: any; overdue?: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
 
   async function decide(status: "approved" | "rejected") {
     setBusy(status);
-    const supabase = createClient();
-    const { data: au } = await supabase.auth.getUser();
-    await supabase
-      .from("leave_requests")
-      .update({ status, decided_by: au.user?.id ?? null, decided_at: new Date().toISOString() })
-      .eq("id", req.id);
-    if (req.employee_id) {
-      await notifyEmployee(req.employee_id, {
-        title: status === "approved" ? "อนุมัติการลาแล้ว ✅" : "คำขอลาไม่ได้รับอนุมัติ",
-        body: `${req.leave_types?.name} · ${formatThaiDate(req.start_date)}`,
-        link: "/time-leave",
-        kind: "leave",
-      });
+    setErr(null);
+    // A2 / DATA-11: the notification is sent only after the database saved the decision.
+    const failure = await decideLeaveRequest(createClient(), req, status, notifyEmployee, formatThaiDate);
+    if (failure) {
+      setErr(failure);
+      setBusy(null);
+      return;
     }
+    const who = req.employees?.nickname || req.employees?.first_name || "พนักงาน";
+    announceSuccess(status === "approved" ? `อนุมัติคำขอของ ${who} แล้ว` : `ไม่อนุมัติคำขอของ ${who} แล้ว`); // B2
+    // Saved: keep the buttons off until the refreshed list drops this row (no double decision).
+    setBusy("done");
     router.refresh();
-    setBusy(null);
   }
 
   const emp = req.employees;
@@ -37,8 +38,11 @@ export function ApprovalRow({ req }: { req: any }) {
     <div className="flex flex-wrap items-center gap-3 rounded-xl bg-sand/40 px-3 py-3">
       <Avatar name={emp?.nickname || emp?.first_name} size={38} />
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-semibold">
-          {emp?.first_name} {emp?.nickname && `(${emp.nickname})`}
+        <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+          <span>
+            {emp?.first_name} {emp?.nickname && `(${emp.nickname})`}
+          </span>
+          {overdue && <Badge tone="rose">เลยวันลาแล้ว</Badge>}
         </div>
         <div className="text-xs text-muted">
           {req.leave_types?.name} · {formatThaiDate(req.start_date)} – {formatThaiDate(req.end_date)} ·{" "}
@@ -55,14 +59,17 @@ export function ApprovalRow({ req }: { req: any }) {
           </a>
         )}
       </div>
-      <div className="flex gap-2">
-        <button onClick={() => decide("approved")} disabled={!!busy} className="btn bg-mint text-white text-xs px-3 py-1.5">
-          <Icon name="Check" className="size-3.5" /> อนุมัติ
-        </button>
-        <button onClick={() => decide("rejected")} disabled={!!busy} className="btn bg-rose-soft text-rose text-xs px-3 py-1.5">
-          <Icon name="X" className="size-3.5" /> ปฏิเสธ
-        </button>
-      </div>
+      <DecisionButtons
+        name={emp?.nickname || emp?.first_name || "พนักงาน"}
+        busy={busy}
+        onApprove={() => decide("approved")}
+        onReject={() => decide("rejected")}
+      />
+      {err && (
+        <p role="alert" className="w-full text-sm text-rose">
+          {err}
+        </p>
+      )}
     </div>
   );
 }

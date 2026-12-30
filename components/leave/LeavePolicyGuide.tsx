@@ -87,7 +87,7 @@ export async function LeavePolicyGuide() {
           {/* absence */}
           <div className="rounded-xl2 border border-amber-soft bg-amber-soft/40 p-4">
             <div className="font-semibold mb-1.5 flex items-center gap-1.5">
-              <Icon name="Hand" className="size-4 text-[#9a6b06]" /> การแจ้งเหตุและบันทึกการลา
+              <Icon name="Hand" className="size-4 text-amber-ink" /> การแจ้งเหตุและบันทึกการลา
             </div>
             <ul className="space-y-1 text-ink/85">
               <li>• หากไม่สามารถมาทำงานได้ ให้แจ้งหัวหน้าหรือ HR เพื่อบันทึกเหตุและจัดการงานแทน</li>

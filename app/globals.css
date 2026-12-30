@@ -33,7 +33,7 @@ body {
     @apply btn border border-sand bg-surface text-ink hover:bg-sand/40;
   }
   .input {
-    @apply w-full rounded-xl border border-sand bg-surface px-3.5 py-2.5 text-sm outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/20 placeholder:text-muted/60;
+    @apply w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm outline-none transition focus:border-gold focus:ring-2 focus:ring-brand/45 placeholder:text-muted;
   }
   .label {
     @apply block text-sm font-medium text-ink mb-1.5;
@@ -56,4 +56,20 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .work-confetti, .work-pop { animation: none; display: none; }
   .work-undo-bar { animation: none; }
+}
+
+/* C2: upload hint. Touch screens or under 640px say "แตะ" (tap); desktop keeps the drag-and-drop text. */
+.upload-hint-touch { display: none; }
+@media (max-width: 639.98px), (pointer: coarse) {
+  .upload-hint-touch { display: inline; }
+  .upload-hint-desktop { display: none; }
+}
+
+/* PPL-84: จุดที่ต้องทำเมื่อเปิดจากอีเมลสรุปเช้า / กระดิ่ง — กรอบเหลืองแบรนด์ + กะพริบ 2 ครั้ง (ปิดเมื่อลดการเคลื่อนไหว) */
+/* PPL-97: เส้น gold #8A6800 ซ้อนด้านใน (5.17:1 บนพื้นขาว) เพราะเหลือง #F7BE00 บนขาวได้แค่ 1.70 · คีย์เฟรมใส่เส้นนี้ไว้ด้วย ไม่ให้หายตอนกะพริบ */
+.reminder-target { border-radius: 1rem; outline: 2px solid #F7BE00; outline-offset: 4px; box-shadow: 0 0 0 2px #8A6800; }
+@keyframes reminder-glow { 0% { box-shadow: 0 0 0 2px #8A6800, 0 0 0 2px rgba(247, 190, 0, 0.65); } 100% { box-shadow: 0 0 0 2px #8A6800, 0 0 0 14px rgba(247, 190, 0, 0); } }
+.reminder-glow { animation: reminder-glow 1.4s ease-out 2; }
+@media (prefers-reduced-motion: reduce) {
+  .reminder-glow { animation: none; }
 }

@@ -1,6 +1,7 @@
 import { getAccessContext } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { todayBangkok } from "@/lib/utils";
 
 export const runtime = "nodejs";
 
@@ -31,7 +32,7 @@ export async function POST(req: Request) {
     return new Response("forbidden", { status: 403 });
   }
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayBangkok();
   // วันเริ่มรับเบี้ย — ตั้งย้อนหลังได้ (เช่น วันที่น้องครบ 1 เดือน) ถ้าประเมินช้า
   const effective =
     typeof body.stipend_start_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.stipend_start_date)

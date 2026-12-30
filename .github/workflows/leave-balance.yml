@@ -1,0 +1,28 @@
+name: Leave balance single source (DATA-05)
+on:
+  pull_request:
+    paths:
+      - 'lib/leave.ts'
+      - 'app/(app)/dashboard/page.tsx'
+      - 'app/(app)/time-leave/**'
+      - 'components/leave/**'
+      - 'tests/leave-balance.test.cjs'
+      - '.github/workflows/leave-balance.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-fund
+      - run: node --test tests/leave-balance.test.cjs
+      - run: npx tsc --noEmit
+      - run: git diff --check

@@ -41,13 +41,14 @@ export default async function KnowledgePage() {
         />
       )}
 
-      <div className="space-y-6">
+      {/* PPL-89 (PPL-77 L6): leave room under the empty box so the first category heading does not stick to it */}
+      <div className={documents.length === 0 ? "mt-6 space-y-6" : "space-y-6"}>
         {categories.map((c) => {
           const items = byCat(c.id);
           return (
             <div key={c.id}>
               <h2 className="text-sm font-semibold text-muted mb-2 flex items-center gap-2">
-                <Icon name="Folder" className="size-4 text-brand" /> {c.name}
+                <Icon name="Folder" className="size-4 text-gold" /> {c.name}
                 <span className="text-xs font-normal">({items.length})</span>
               </h2>
               {items.length ? (

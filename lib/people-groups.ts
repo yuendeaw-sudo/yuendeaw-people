@@ -47,3 +47,8 @@ export function countPeopleGroups(list: PeopleGroupInput[]): PeopleCounts {
   }
   return counts;
 }
+
+/** อยู่ระหว่างทดลองงาน — นิยามเดียวกับการ์ดหน้าหลัก / Owner Room / people (ไม่รวมศิษย์เก่า) ใช้กับตัวเตือนประจำวันด้วย */
+export function isOnProbation(e: PeopleGroupInput): boolean {
+  return !isAlumni(e) && peopleGroupOf(e) === "probation";
+}

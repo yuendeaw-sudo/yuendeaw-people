@@ -238,7 +238,7 @@ function Field({
   return (
     <div>
       <label className="label">
-        {label} {required && <span className="text-brand">*</span>}
+        {label} {required && <span className="text-gold">*</span>}
       </label>
       <input
         className="input"

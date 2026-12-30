@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/Icon";
 import { Badge, statusBadge } from "@/components/ui";
@@ -13,6 +13,10 @@ import { CompDayOffGrant } from "@/components/leave/CompDayOffGrant";
 import { otRate, DEFAULT_OT_RATE } from "@/lib/ot";
 import { EmployeeDocuments } from "@/components/people/EmployeeDocuments";
 import { InternEvaluation } from "@/components/intern/InternEvaluation";
+import { LogWarning } from "@/components/intern/LogWarning";
+import { FOCUS_EVENT } from "@/components/people/ReminderFocusBanner";
+import { FOCUS_TARGET } from "@/lib/reminder-focus";
+import { handleTabKey } from "@/lib/employee-tabs";
 
 type Tab = { key: string; label: string; icon: string };
 
@@ -22,7 +26,7 @@ function Row({ label, value }: { label: string; value?: React.ReactNode }) {
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-0.5 py-2 border-b border-sand/50 last:border-0">
       <span className="text-sm text-muted w-44 shrink-0">{label}</span>
-      <span className="text-sm font-medium">{value || <span className="text-muted/60">—</span>}</span>
+      <span className="text-sm font-medium">{value || <span className="text-muted">—</span>}</span>
     </div>
   );
 }
@@ -81,6 +85,8 @@ export function EmployeeTabs({
   intern = null,
   isOwner = false,
   compDays = [],
+  initialTab = "personal",
+  highlight = null,
 }: {
   e: any;
   comp: any[] | null;
@@ -91,8 +97,33 @@ export function EmployeeTabs({
   intern?: any;
   isOwner?: boolean;
   compDays?: any[];
+  /** PPL-84: เปิดจากอีเมล/กระดิ่ง → เปิดแท็บที่ต้องทำให้เอง (?eval= → ฝึกงาน · ?probation= → การจ้างงาน) */
+  initialTab?: string;
+  /** PPL-84: จุดที่ใส่กรอบเหลืองกะพริบ (เฉพาะเรื่องที่ยังต้องทำ) */
+  highlight?: "eval" | "employment" | null;
 }) {
-  const [tab, setTab] = useState("personal");
+  const [tab, setTab] = useState(initialTab);
+  const barRef = useRef<HTMLDivElement>(null);
+  const activeRef = useRef<HTMLButtonElement>(null);
+
+  // มือถือ: เลื่อนแถบแท็บให้แท็บที่เปิดให้เองอยู่ในจอ (เลื่อนแนวนอนอย่างเดียว ไม่ดึงหน้าลง)
+  useEffect(() => {
+    const bar = barRef.current;
+    const btn = activeRef.current;
+    if (!bar || !btn || initialTab === "personal") return;
+    bar.scrollLeft = Math.max(0, btn.offsetLeft - (bar.clientWidth - btn.clientWidth) / 2);
+  }, [initialTab]);
+
+  // ปุ่มในแถบแจ้งด้านบนสั่งเปิดแท็บกลับมา ถ้าผู้ใช้สลับแท็บไปแล้ว
+  useEffect(() => {
+    const onFocus = (ev: Event) => {
+      const t = (ev as CustomEvent<string>).detail;
+      if (typeof t === "string") setTab(t);
+    };
+    window.addEventListener(FOCUS_EVENT, onFocus);
+    return () => window.removeEventListener(FOCUS_EVENT, onFocus);
+  }, []);
+  const mark = (key: "eval" | "employment") => (highlight === key ? "reminder-target reminder-glow" : undefined);
   const [reveal, setReveal] = useState(false);
 
   const ec = e.emergency_contact ?? {};
@@ -109,17 +140,30 @@ export function EmployeeTabs({
     { key: "history", label: "ประวัติ", icon: "History" },
   ];
 
-  const sens = (v: any) => (canSensitive ? v : <span className="text-muted/60 italic text-xs">เฉพาะผู้มีสิทธิ์</span>);
+  // PPL-101: คำนวณปุ่มลูกศรใน lib/employee-tabs.ts (ฟังก์ชันบริสุทธิ์ มีเทสต์พฤติกรรม)
+  const onTabKey = (ev: KeyboardEvent<HTMLDivElement>) => {
+    handleTabKey(ev, TABS.map((t) => t.key), tab, setTab, (id) => document.getElementById(id)?.focus());
+  };
+
+  const sens = (v: any) => (canSensitive ? v : <span className="text-muted italic text-xs">เฉพาะผู้มีสิทธิ์</span>);
 
   return (
     <div className="card overflow-hidden">
       {/* tab bar */}
-      <div className="flex gap-1 overflow-x-auto border-b border-sand/70 px-2 pt-2">
+      {/* PPL-97: แท็บแบบ ARIA ครบ (tablist/tab/tabpanel + aria-selected) · ลูกศรซ้าย/ขวา Home End สลับแท็บ */}
+      <div ref={barRef} role="tablist" aria-label="ข้อมูลพนักงาน" onKeyDown={onTabKey} className="flex gap-1 overflow-x-auto border-b border-sand/70 px-2 pt-2">
         {TABS.map((t) => (
           <button
             key={t.key}
+            type="button"
+            ref={tab === t.key ? activeRef : undefined}
+            id={`employee-tab-${t.key}`}
+            role="tab"
+            aria-selected={tab === t.key}
+            aria-controls="employee-tabpanel"
+            tabIndex={tab === t.key ? 0 : -1}
             onClick={() => setTab(t.key)}
-            className={`flex items-center gap-1.5 px-3.5 py-2.5 text-sm font-medium rounded-t-xl whitespace-nowrap transition ${
+            className={`flex items-center gap-1.5 px-3.5 py-2.5 text-sm font-medium rounded-t-xl whitespace-nowrap transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-gold ${
               tab === t.key ? "bg-brand-soft text-gold" : "text-muted hover:text-ink hover:bg-sand/40"
             }`}
           >
@@ -128,7 +172,7 @@ export function EmployeeTabs({
         ))}
       </div>
 
-      <div className="p-5">
+      <div className="p-5" id="employee-tabpanel" role="tabpanel" aria-labelledby={`employee-tab-${tab}`}>
         {/* PERSONAL */}
         {tab === "personal" && (
           <>
@@ -156,6 +200,7 @@ export function EmployeeTabs({
 
         {/* EMPLOYMENT */}
         {tab === "employment" && (
+          <div id={FOCUS_TARGET.employment} className={mark("employment")}>
           <Block title="ข้อมูลการจ้างงาน" icon="BriefcaseBusiness" editHref={editHref ?? undefined}>
             <Row label="วันที่เริ่มงาน" value={formatThaiDate(e.start_date)} />
             <Row label="รูปแบบการจ้างงาน" value={e.employment_types?.name} />
@@ -173,6 +218,7 @@ export function EmployeeTabs({
             <Row label="รูปแบบการทำงาน" value={workModeLabel(e.work_mode)} />
             <Row label="สิ้นสุดทดลองงาน" value={e.probation_end_date ? formatThaiDate(e.probation_end_date) : null} />
           </Block>
+          </div>
         )}
 
         {/* COMP */}
@@ -348,14 +394,17 @@ export function EmployeeTabs({
         {/* INTERN */}
         {tab === "intern" && intern && (
           <Block title="ฝึกงาน — ความคืบหน้า & เบี้ยฝึก" icon="GraduationCap">
-            <div className="rounded-xl2 bg-sand/40 p-4 mb-4 grid sm:grid-cols-2 gap-3 text-sm">
+            <div
+              id={intern.canEvaluate ? undefined : FOCUS_TARGET.eval}
+              className={`rounded-xl2 bg-sand/40 p-4 mb-4 grid sm:grid-cols-2 gap-3 text-sm ${intern.canEvaluate ? "" : mark("eval") ?? ""}`}
+            >
               <div>
                 <div className="text-xs text-muted">สถานะประเมิน</div>
                 <div className="font-semibold">
                   {intern.stage === "passed" ? (
                     <span className="text-mint">ผ่านสมบูรณ์</span>
                   ) : intern.stage === "mentor_passed" ? (
-                    <span className="text-amber-700">พี่เลี้ยงผ่านแล้ว · รอเจ้าของอนุมัติ</span>
+                    <span className="text-amber-ink">พี่เลี้ยงผ่านแล้ว · รอเจ้าของอนุมัติ</span>
                   ) : intern.stage === "failed" ? (
                     <span className="text-rose">ไม่ผ่าน</span>
                   ) : (
@@ -375,11 +424,14 @@ export function EmployeeTabs({
                 <div className="text-xs text-muted">
                   รวม {intern.stipend.totalDays} วัน · {formatTHB(intern.stipend.totalEarned)}
                 </div>
+                {intern.stipend.warning && (
+                  <LogWarning className="mt-1">{intern.stipend.warning}</LogWarning>
+                )}
               </div>
             </div>
 
             {intern.canEvaluate ? (
-              <div className="mb-5">
+              <div id={FOCUS_TARGET.eval} className={`mb-5 ${mark("eval") ?? ""}`}>
                 <InternEvaluation employeeId={intern.employeeId} defaultStipendStart={intern.dueDate} label={intern.evalLabel} />
               </div>
             ) : intern.stage !== "passed" && !intern.mentorPassed ? (
@@ -388,7 +440,10 @@ export function EmployeeTabs({
               </p>
             ) : null}
 
-            <h4 className="text-sm font-semibold text-muted mb-2">บันทึกประจำวัน ({intern.logs.length})</h4>
+            <h4 className="text-sm font-semibold text-muted mb-2">บันทึกประจำวัน ({(intern.logTotal ?? intern.logs.length).toLocaleString("th-TH")})</h4>
+            {intern.logsWarning && (
+              <LogWarning testId="intern-logs-warning" className="mb-2">{intern.logsWarning}</LogWarning>
+            )}
             {intern.logs.length ? (
               <div className="space-y-2">
                 {intern.logs.map((l: any) => (
@@ -397,8 +452,11 @@ export function EmployeeTabs({
                     <div className="text-sm whitespace-pre-wrap">{l.content}</div>
                   </div>
                 ))}
+                {(intern.logTotal ?? 0) > intern.logs.length && (
+                  <p className="text-xs text-muted px-1">แสดง {intern.logs.length.toLocaleString("th-TH")} รายการล่าสุด จากทั้งหมด {intern.logTotal.toLocaleString("th-TH")} รายการ</p>
+                )}
               </div>
-            ) : (
+            ) : intern.logsWarning ? null /* RAINBOW I6: โหลดไม่สำเร็จ ≠ ยังไม่มีบันทึก (กล่องเตือนบอกแล้ว) */ : (
               <p className="text-sm text-muted">ยังไม่มีบันทึกประจำวัน</p>
             )}
           </Block>

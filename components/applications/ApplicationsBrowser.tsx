@@ -7,7 +7,8 @@ import { Icon } from "@/components/Icon";
 import { formatThaiDate } from "@/lib/utils";
 import { APP_STATUS, statusOf, ROLE_LABEL, INTERESTED_ROLES, HR_RECOMMENDATION, DEFAULT_TAGS } from "@/lib/applications";
 
-export function ApplicationsBrowser({ apps }: { apps: any[] }) {
+// paged = ใบสมัครมีหลายหน้า → ตัวเลข/ข้อความในนี้ใช้กับใบในหน้านี้เท่านั้น (DATA-14 N1 แก้แค่ข้อความ ไม่แตะตัวกรอง/สิทธิ์)
+export function ApplicationsBrowser({ apps, paged = false }: { apps: any[]; paged?: boolean }) {
   const [q, setQ] = useState("");
   const [type, setType] = useState("");
   const [role, setRole] = useState("");
@@ -50,7 +51,7 @@ export function ApplicationsBrowser({ apps }: { apps: any[] }) {
   });
 
   const STAT_CARDS = [
-    { label: "ทั้งหมด", v: stats.all, tone: "brand" },
+    { label: paged ? "ในหน้านี้" : "ทั้งหมด", v: stats.all, tone: "brand" },
     { label: "ใหม่", v: stats.new, tone: "grape" },
     { label: "รอ HR คัดกรอง", v: stats.hr, tone: "amber" },
     { label: "รอ Owner", v: stats.owner, tone: "brand" },
@@ -144,7 +145,9 @@ export function ApplicationsBrowser({ apps }: { apps: any[] }) {
           })}
         </div>
       ) : (
-        <div className="card p-10 text-center text-muted">ไม่พบใบสมัครตามเงื่อนไข</div>
+        <div className="card p-10 text-center text-muted">
+          ไม่พบใบสมัครตามเงื่อนไข{paged ? "ในหน้านี้ ลองดูหน้าอื่น" : ""}
+        </div>
       )}
     </div>
   );

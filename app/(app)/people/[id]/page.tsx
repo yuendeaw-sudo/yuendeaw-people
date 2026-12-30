@@ -12,24 +12,25 @@ import { InviteButton } from "@/components/people/InviteButton";
 import { EmployeeStatusActions } from "@/components/people/EmployeeStatusActions";
 import { JobDescriptionCard } from "@/components/people/JobDescriptionCard";
 import { stipendDays, stipendAmount, evalDueFromStart, internEvalState, DEFAULT_STIPEND } from "@/lib/intern";
+import { loadInternLogSummary } from "@/lib/intern-logs";
 import { platformOf } from "@/lib/social";
 import { EmployeeLeaveSummary } from "@/components/leave/EmployeeLeaveSummary";
+import { tenureLabel, todayBangkok } from "@/lib/utils";
+import { parseReminderFocus, reminderFocusBanner, reminderFocusTab, FOCUS_TARGET } from "@/lib/reminder-focus";
+import { ReminderFocusBanner } from "@/components/people/ReminderFocusBanner";
 
-function tenure(start?: string | null) {
-  if (!start) return null;
-  const s = new Date(start);
-  if (isNaN(s.getTime())) return null;
-  const now = new Date();
-  let months = (now.getFullYear() - s.getFullYear()) * 12 + (now.getMonth() - s.getMonth());
-  if (now.getDate() < s.getDate()) months -= 1;
-  if (months < 0) months = 0;
-  const y = Math.floor(months / 12);
-  const m = months % 12;
-  return `${y > 0 ? `${y} ปี ` : ""}${m} เดือน`.trim();
-}
+const tenure = tenureLabel; // อายุงานตามวันที่ไทย (DATA-09)
 
-export default async function EmployeeDetail({ params }: { params: Promise<{ id: string }> }) {
+export default async function EmployeeDetail({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { id } = await params;
+  // PPL-84: เปิดจากอีเมลสรุปเช้า / กระดิ่ง (?eval= / ?probation= [&from=email])
+  const focus = parseReminderFocus(await searchParams);
   const ctx = (await getAccessContext())!;
   if (!can(ctx, "people", "view")) redirect("/dashboard");
   const supabase = await createClient();
@@ -110,14 +111,14 @@ export default async function EmployeeDetail({ params }: { params: Promise<{ id:
   let intern: any = null;
   if (et?.key === "intern") {
     const admin = createAdminClient();
-    const today = new Date().toISOString().slice(0, 10);
-    const [{ data: logs }, { data: evals }] = await Promise.all([
-      admin.from("intern_logs").select("log_date, content").eq("intern_id", id).order("log_date", { ascending: false }),
+    const today = todayBangkok();
+    const stipendStart = (emp as any).stipend_start_date ?? null;
+    // DATA-14: 30 รายการล่าสุด + ยอดรวมจาก count + วันที่ในช่วงคำนวณเบี้ยแบบแบ่งหน้า (ไม่ถูกตัดที่ 1,000 แถว)
+    const [logSum, { data: evals }] = await Promise.all([
+      loadInternLogSummary(admin, id, { stipendStart, today, recent: 30 }),
       admin.from("intern_evaluations").select("evaluator_id, status, score, comment, evaluated_at").eq("intern_id", id).order("created_at", { ascending: false }),
     ]);
-    const allLogs = logs ?? [];
-    const logDates = allLogs.map((l) => l.log_date);
-    const stipendStart = (emp as any).stipend_start_date ?? null;
+    const logDates = logSum.countDates;
     const rate = Number((emp as any).stipend_daily_rate) || DEFAULT_STIPEND;
     const monthStart = today.slice(0, 7) + "-01";
     const totalDays = stipendDays(logDates, stipendStart, today);
@@ -132,7 +133,9 @@ export default async function EmployeeDetail({ params }: { params: Promise<{ id:
     });
     intern = {
       employeeId: id,
-      logs: allLogs.slice(0, 30),
+      logs: logSum.recent,
+      logTotal: logSum.total,
+      logsWarning: logSum.listWarning,
       evals: evals ?? [],
       stage: evState.stage,
       dueDate: evalDueFromStart((emp as any).start_date),
@@ -147,9 +150,18 @@ export default async function EmployeeDetail({ params }: { params: Promise<{ id:
         monthEarned: stipendAmount(monthDays, rate),
         totalDays,
         totalEarned: stipendAmount(totalDays, rate),
+        warning: logSum.warning,
       },
     };
   }
+
+  // PPL-84: แถบแจ้งด้านบน + แท็บที่เปิดให้เอง + จุดที่ใส่กรอบเหลือง
+  const canManageStatus = !!editHref && ctx.isOwner;
+  const banner = reminderFocusBanner(focus, { todayYmd: todayBangkok(), employee: emp, intern, canManageStatus });
+  const initialTab = banner ? banner.tab : reminderFocusTab(focus, !!intern);
+  const highlight =
+    banner?.tone === "todo" && banner.targetId === FOCUS_TARGET.eval ? "eval" : banner?.tone === "todo" && banner.targetId === FOCUS_TARGET.employment ? "employment" : null;
+  const highlightStatus = banner?.tone === "todo" && banner.targetId === FOCUS_TARGET.probation;
 
   // Job Description: owner / people:edit / หัวหน้างานของคนนี้ แก้ได้ · owner ส่งต่อได้
   const canEditJD = ctx.isOwner || can(ctx, "people", "edit") || (emp as any).manager_id === ctx.employeeId;
@@ -201,17 +213,21 @@ export default async function EmployeeDetail({ params }: { params: Promise<{ id:
                 invitedAt={emp.invited_at ?? null}
               />
               {ctx.isOwner && (
-                <EmployeeStatusActions
-                  employeeId={emp.id}
-                  isIntern={et?.key === "intern"}
-                  status={emp.status}
-                  name={emp.nickname || emp.first_name}
-                />
+                <div id={FOCUS_TARGET.probation} className={highlightStatus ? "reminder-target reminder-glow" : undefined}>
+                  <EmployeeStatusActions
+                    employeeId={emp.id}
+                    isIntern={et?.key === "intern"}
+                    status={emp.status}
+                    name={emp.nickname || emp.first_name}
+                  />
+                </div>
               )}
             </div>
           )}
         </div>
       </div>
+
+      {banner && <ReminderFocusBanner banner={banner} />}
 
       <EmployeeLeaveSummary employeeId={id} startDate={emp.start_date} employmentTypeKey={et?.key} />
 
@@ -230,7 +246,7 @@ export default async function EmployeeDetail({ params }: { params: Promise<{ id:
       {ctx.isOwner && socialAccess.length > 0 && (
         <div className="card p-5 mb-5 border-amber-soft">
           <h2 className="font-semibold text-base mb-1 flex items-center gap-2">
-            <Icon name="ShieldAlert" className="size-4 text-amber" /> สิทธิ์บัญชีโซเชียลที่ถืออยู่
+            <Icon name="ShieldAlert" className="size-4 text-amber-ink" /> สิทธิ์บัญชีโซเชียลที่ถืออยู่
           </h2>
           <p className="text-sm text-muted mb-3">เช็กตอนพนักงานออก — ต้องถอนสิทธิ์/เปลี่ยนรหัสบัญชีเหล่านี้</p>
           <div className="flex flex-wrap gap-2">
@@ -247,7 +263,7 @@ export default async function EmployeeDetail({ params }: { params: Promise<{ id:
         </div>
       )}
 
-      <EmployeeTabs e={emp} comp={comp} documents={docs ?? []} canSensitive={canSensitive} editHref={editHref} auditLogs={auditLogs} intern={intern} isOwner={ctx.isOwner} compDays={compDays} />
+      <EmployeeTabs e={emp} comp={comp} documents={docs ?? []} canSensitive={canSensitive} editHref={editHref} auditLogs={auditLogs} intern={intern} isOwner={ctx.isOwner} compDays={compDays} initialTab={initialTab} highlight={highlight} />
     </div>
   );
 }

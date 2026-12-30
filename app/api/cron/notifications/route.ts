@@ -1,15 +1,8 @@
 import { getAccessContext } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { formatThaiDate } from "@/lib/utils";
-import { evalDueFromStart } from "@/lib/intern";
+import { runDailyReminders } from "@/lib/reminders";
 
 export const runtime = "nodejs";
-
-const DAYS_AHEAD = 7;
-
-function ymd(d: Date) {
-  return d.toISOString().slice(0, 10);
-}
 
 async function authorize(req: Request) {
   const secret = process.env.CRON_SECRET;
@@ -23,121 +16,96 @@ async function authorize(req: Request) {
   return !!ctx?.isOwner;
 }
 
-// optional email digest via Resend (no-op unless configured)
-async function sendEmail(to: string, subject: string, html: string) {
+// PPL-106: ผลการส่งอีเมลของรอบนี้ เก็บแยกต่อรอบ (Fluid compute อาจรันหลายรอบพร้อมกันในเครื่องเดียว)
+// เก็บแค่ตัวเลข รหัสสถานะ HTTP และประเภท error ของ Resend ไม่เก็บผู้รับ หัวเรื่อง เนื้อหา ข้อความ error หรือคีย์
+type MailStats = { sent: number; failed: number; skipped: number; status: Record<string, number>; types: Record<string, number> };
+// PPL-108: ตัวนับไม่มี prototype → ชื่ออย่าง constructor / __proto__ นับเป็นตัวเลขปกติ ไม่ชนคุณสมบัติในตัวของ object
+const counter = () => Object.create(null) as Record<string, number>;
+const newMailStats = (): MailStats => ({ sent: 0, failed: 0, skipped: 0, status: counter(), types: counter() });
+const bump = (m: Record<string, number>, k: string) => { m[k] = (m[k] ?? 0) + 1; };
+const httpCode = (n: number) => (Number.isInteger(n) && n >= 100 && n <= 599 ? String(n) : "other");
+// ประเภท error ของ Resend เช่น validation_error · อะไรที่ไม่ใช่ a-z/_ (อาจมีอีเมลหรือข้อความ) กลายเป็น "other"
+const errorType = (v: unknown) => (typeof v === "string" && /^[a-z_]{1,40}$/.test(v) ? v : "other");
+
+// optional email digest via Resend (no-op unless configured) · ส่งครั้งเดียวต่อฉบับเหมือนเดิม ไม่ retry
+async function sendEmail(to: string, subject: string, html: string, stats: MailStats) {
   const key = process.env.RESEND_API_KEY;
   const from = process.env.RESEND_FROM;
-  if (!key || !from) return;
+  if (!key || !from) {
+    stats.skipped++;
+    return;
+  }
   try {
-    await fetch("https://api.resend.com/emails", {
+    const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({ from, to, subject, html }),
     });
+    if (res.ok) {
+      stats.sent++;
+      return;
+    }
+    stats.failed++;
+    bump(stats.status, httpCode(res.status));
+    let name: unknown;
+    try {
+      name = ((await res.json()) as { name?: unknown } | null)?.name;
+    } catch {
+      /* body อ่านไม่ได้ → other */
+    }
+    bump(stats.types, errorType(name));
   } catch {
-    /* best-effort */
+    /* best-effort: เครือข่ายล้ม ไม่ throw ออกไปเหมือนเดิม */
+    stats.failed++;
+    bump(stats.status, "network");
+    bump(stats.types, "network_error");
   }
+}
+
+// PPL-81: เลือกเฉพาะ key ตัวเลขที่กำหนด ค่าที่ไม่ใช่ตัวเลขกลายเป็น 0 กัน field อื่นหลุดลง log
+// PPL-91: มี ok (รอบนี้จบโดยไม่มี error) และถ้ารอบล้มก่อนได้ผล ตัวเลขที่ไม่รู้เป็น null
+type Counts = { created?: unknown; scanned?: unknown; digests?: unknown };
+function countSummary(r: Counts | null, ms: number, ok: boolean, mail: MailStats) {
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const count = (v: unknown) => (r ? num(v) : null);
+  return {
+    ok,
+    created: count(r?.created),
+    scanned: count(r?.scanned),
+    digests: count(r?.digests),
+    // PPL-106: digests = ครั้งที่พยายามส่ง · sent = Resend ตอบ 2xx · failed = Resend ปฏิเสธหรือเครือข่ายล้ม · skipped = ไม่ได้ตั้ง RESEND_*
+    digests_sent: mail.sent,
+    digests_failed: mail.failed,
+    digests_skipped: mail.skipped,
+    fail_status: mail.status,
+    fail_types: mail.types,
+    ms: Math.max(0, Math.round(num(ms))),
+  };
 }
 
 export async function GET(req: Request) {
   if (!(await authorize(req))) return new Response("forbidden", { status: 403 });
 
-  const admin = createAdminClient();
-  const today = new Date();
-  const until = new Date(today.getTime() + DAYS_AHEAD * 86400000);
-
-  const [{ data: owners }, { data: probation }, { data: subs }, { data: interns }] = await Promise.all([
-    admin.from("app_users").select("id, email").eq("is_owner", true),
-    admin
-      .from("employees")
-      .select("id, first_name, nickname, probation_end_date")
-      .gte("probation_end_date", ymd(today))
-      .lte("probation_end_date", ymd(until))
-      .in("status", ["active", "probation"]),
-    admin
-      .from("subscriptions")
-      .select("id, service_name, renewal_date")
-      .gte("renewal_date", ymd(today))
-      .lte("renewal_date", ymd(until))
-      .neq("status", "cancelled"),
-    // น้องฝึกที่ยังไม่ผ่านประเมิน (stipend ยังไม่เริ่ม) — เตือนพี่เลี้ยง
-    admin
-      .from("employees")
-      .select("id, first_name, nickname, start_date, manager:manager_id(user_id), employment_types!inner(key)")
-      .eq("employment_types.key", "intern")
-      .is("stipend_start_date", null)
-      .in("status", ["active", "probation", "intern"]),
-  ]);
-
-  const ownerList = owners ?? [];
-  type N = { user_id: string; title: string; body: string; link: string; kind: string };
-  const candidates: N[] = [];
-
-  for (const e of probation ?? []) {
-    const name = (e as any).nickname || (e as any).first_name;
-    for (const o of ownerList)
-      candidates.push({
-        user_id: o.id,
-        title: `ทดลองงานใกล้ครบ: ${name}`,
-        body: `ครบกำหนด ${formatThaiDate((e as any).probation_end_date)}`,
-        link: `/people/${(e as any).id}`,
-        kind: "probation",
-      });
-  }
-  for (const s of subs ?? []) {
-    for (const o of ownerList)
-      candidates.push({
-        user_id: o.id,
-        title: `Subscription ใกล้ต่ออายุ: ${(s as any).service_name}`,
-        body: `ต่ออายุ ${formatThaiDate((s as any).renewal_date)}`,
-        link: `/subscriptions`,
-        kind: "subscription",
-      });
-  }
-  // เตือนพี่เลี้ยง + เจ้าของ ให้ประเมินน้องฝึกที่ถึง/ใกล้กำหนด
-  for (const e of interns ?? []) {
-    const due = evalDueFromStart((e as any).start_date);
-    if (!due || due > ymd(until)) continue; // ยังไม่ถึงกำหนด/ใกล้กำหนด
-    const name = (e as any).nickname || (e as any).first_name;
-    const overdue = due < ymd(today);
-    const note: Omit<N, "user_id"> = {
-      title: `${overdue ? "เลยกำหนด" : "ใกล้กำหนด"}ประเมินน้องฝึก: ${name}`,
-      body: `กำหนดประเมิน ${formatThaiDate(due)} — กรุณาประเมินในระบบ`,
-      link: `/people/${(e as any).id}`,
-      kind: "intern_eval",
-    };
-    const mentorUid = (e as any).manager?.user_id;
-    if (mentorUid) candidates.push({ user_id: mentorUid, ...note });
-    for (const o of ownerList) candidates.push({ user_id: o.id, ...note });
-  }
-
-  if (!candidates.length) return Response.json({ created: 0 });
-
-  // dedup against notifications created in the last 30 days with the same user+link+kind
-  const since = new Date(today.getTime() - 30 * 86400000).toISOString();
-  const links = Array.from(new Set(candidates.map((c) => c.link)));
-  const { data: existing } = await admin
-    .from("notifications")
-    .select("user_id, link, kind")
-    .in("link", links)
-    .gte("created_at", since);
-  const seen = new Set((existing ?? []).map((x: any) => `${x.user_id}|${x.link}|${x.kind}`));
-  const fresh = candidates.filter((c) => !seen.has(`${c.user_id}|${c.link}|${c.kind}`));
-
-  if (fresh.length) {
-    await admin.from("notifications").insert(fresh);
-
-    // email digest per owner (only if Resend configured)
-    for (const o of ownerList) {
-      if (!o.email) continue;
-      const mine = fresh.filter((f) => f.user_id === o.id);
-      if (!mine.length) continue;
-      const html = `<h3>YuenDeaw People OS — แจ้งเตือน</h3><ul>${mine
-        .map((m) => `<li><b>${m.title}</b><br/>${m.body}</li>`)
-        .join("")}</ul>`;
-      await sendEmail(o.email, `มี ${mine.length} เรื่องต้องดู — YuenDeaw People OS`, html);
+  // DATA-04: ตรรกะทั้งหมดอยู่ใน lib/reminders.ts (กันซ้ำรายรายการ + รอบครบกำหนด, ทดลองงานเลยกำหนดเตือนซ้ำ)
+  const startedAt = Date.now();
+  let result: Awaited<ReturnType<typeof runDailyReminders>> | null = null;
+  const mail = newMailStats();
+  try {
+    result = await runDailyReminders({
+      admin: createAdminClient(),
+      today: new Date(),
+      send: (to, subject, html) => sendEmail(to, subject, html, mail),
+    });
+  } finally {
+    // PPL-81: log 1 บรรทัดต่อรอบ มีแค่ตัวเลข ไม่มีชื่อ อีเมล id หรือข้อความแจ้งเตือน (error ยัง log ใน lib/reminders.ts เหมือนเดิม)
+    // PPL-91: อยู่ใน finally จึงพิมพ์ทุกรอบ แม้รอบนี้ throw · ไม่ catch error จึงหลุดออกไปให้ Vercel บันทึกและตอบ 500 เหมือนเดิม
+    const ok = result !== null && !("error" in result && result.error);
+    console.info("[reminders] summary", JSON.stringify(countSummary(result, Date.now() - startedAt, ok, mail)));
+    // PPL-106: มีฉบับที่ส่งไม่ออก → เพิ่มบรรทัดระดับ warning ให้กรองใน Vercel ได้ · มีแค่จำนวน รหัส HTTP และประเภท error
+    if (mail.failed > 0) {
+      console.warn("[reminders-email] send failed", JSON.stringify({ failed: mail.failed, fail_status: mail.status, fail_types: mail.types }));
     }
   }
-
-  return Response.json({ created: fresh.length, scanned: candidates.length });
+  if ("error" in result && result.error) return Response.json(result, { status: 500 });
+  return Response.json(result);
 }

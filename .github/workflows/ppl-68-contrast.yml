@@ -1,0 +1,29 @@
+name: PPL-68 colour contrast
+on:
+  pull_request:
+    paths:
+      - 'tailwind.config.ts'
+      - 'app/globals.css'
+      - 'components/applications/StageSelect.tsx'
+      - 'tests/ppl-68-contrast.test.cjs'
+      - 'tests/ppl-59-polish.test.cjs'
+      - '.github/workflows/ppl-68-contrast.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-fund
+      - run: node --test tests/ppl-68-contrast.test.cjs tests/ppl-59-polish.test.cjs
+      - run: npx eslint components/applications/StageSelect.tsx tailwind.config.ts
+      - run: npx tsc --noEmit
+      - run: git diff --check

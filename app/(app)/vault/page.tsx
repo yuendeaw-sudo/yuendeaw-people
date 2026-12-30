@@ -43,7 +43,7 @@ export default async function VaultPage() {
       {!configured ? (
         <Card>
           <h2 className="font-semibold text-base mb-2 flex items-center gap-2">
-            <Icon name="Settings" className="size-4 text-amber" /> ต้องตั้งค่ากุญแจก่อนใช้งาน
+            <Icon name="Settings" className="size-4 text-amber-ink" /> ต้องตั้งค่ากุญแจก่อนใช้งาน
           </h2>
           <p className="text-sm text-muted mb-3">
             เพิ่ม environment variable <code className="bg-sand px-1.5 py-0.5 rounded">CREDENTIAL_ENC_KEY</code> (hex 64 ตัว)

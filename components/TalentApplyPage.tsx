@@ -187,12 +187,12 @@ function ApplyForm({ type, onBack, onDone }: { type: "full_time" | "internship";
 
   return (
     <form onSubmit={submit} className="space-y-6">
-      <button type="button" onClick={onBack} className="text-sm text-muted hover:text-ink inline-flex items-center gap-1">
+      <button type="button" onClick={onBack} className="min-h-[44px] px-3 -ml-3 text-sm text-muted hover:text-ink inline-flex items-center gap-1">
         <Icon name="ChevronLeft" className="size-4" /> กลับ
       </button>
       <div>
         <span className="chip bg-brand-soft text-gold">{type === "internship" ? "🌱 สมัครเด็กฝึกงาน" : "💼 สมัครพนักงานประจำ"}</span>
-        <h2 className="text-2xl font-bold mt-2">กรอกใบสมัคร</h2>
+        <h1 className="text-2xl font-bold mt-2">กรอกใบสมัคร</h1>
       </div>
 
       {/* ข้อมูลพื้นฐาน */}

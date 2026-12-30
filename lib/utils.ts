@@ -6,13 +6,34 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 // เวลา/วันที่ตามเขตเวลาไทย — server (Vercel) รันเป็น UTC ต้องแปลงก่อนใช้
-export function todayBangkok(): string {
+// ทุกหน้าที่ต้องรู้ "วันนี้ / เดือนนี้ / ปีนี้" ใช้ฟังก์ชันชุดนี้ ห้ามใช้ new Date().toISOString().slice(...) หรือ getFullYear()
+// (ช่วง 00:00–07:00 น. เวลาไทย ค่าแบบ UTC ยังเป็นเมื่อวาน) — DATA-09
+export function todayBangkok(now: Date = new Date()): string {
   // en-CA → รูปแบบ YYYY-MM-DD
-  return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
+  return now.toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
 }
-export function hourBangkok(): number {
+/** ปี/เดือน (1–12) ตามเวลาไทย */
+export function bangkokYearMonth(now: Date = new Date()): { year: number; month: number } {
+  const t = todayBangkok(now);
+  return { year: Number(t.slice(0, 4)), month: Number(t.slice(5, 7)) };
+}
+/** YYYY-MM-DD บวก n วัน (นับตามปฏิทิน ไม่ขึ้นกับเขตเวลาเครื่อง) */
+export function addDaysYmd(ymd: string, n: number): string {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+/** จำนวนเดือนเต็มจากวันเริ่ม (YYYY-MM-DD) ถึง today (YYYY-MM-DD) — ไม่ติดลบ */
+export function fullMonthsBetween(start: string, today: string): number {
+  const [sy, sm, sd] = start.slice(0, 10).split("-").map(Number);
+  const [ty, tm, td] = today.split("-").map(Number);
+  let months = (ty - sy) * 12 + (tm - sm);
+  if (td < sd) months -= 1;
+  return Math.max(0, months);
+}
+export function hourBangkok(now: Date = new Date()): number {
   return Number(
-    new Date().toLocaleString("en-US", {
+    now.toLocaleString("en-US", {
       timeZone: "Asia/Bangkok",
       hour: "2-digit",
       hour12: false,
@@ -47,12 +68,8 @@ export function toCE(d: string | null | undefined): string {
 /** อายุงานนับจากวันเริ่มงาน → "2 ปี 3 เดือน" (หรือ null ถ้าไม่มีวันเริ่ม). */
 export function tenureLabel(start?: string | null): string | null {
   if (!start) return null;
-  const s = new Date(start);
-  if (isNaN(s.getTime())) return null;
-  const now = new Date();
-  let months = (now.getFullYear() - s.getFullYear()) * 12 + (now.getMonth() - s.getMonth());
-  if (now.getDate() < s.getDate()) months -= 1;
-  if (months < 0) months = 0;
+  if (!/^\d{4}-\d{2}-\d{2}/.test(start)) return null;
+  const months = fullMonthsBetween(start, todayBangkok());
   const y = Math.floor(months / 12);
   const m = months % 12;
   return `${y > 0 ? `${y} ปี ` : ""}${m} เดือน`.trim();
@@ -78,8 +95,16 @@ export function formatThaiDate(d: string | Date | null | undefined) {
   return `${date.getDate()} ${TH_MONTHS[date.getMonth()]} ${date.getFullYear() + 543}`;
 }
 
+// PPL-05 D2: ชื่อไทยที่ขึ้นต้นด้วยสระหน้า (เ แ โ ใ ไ) หรือมีวรรณยุกต์ ต้องได้พยัญชนะตัวแรก
+// เช่น "เอชอาร์" → "อ" (เดิมได้ "เ") · ภาษาอังกฤษใช้ตัวพิมพ์ใหญ่ของสองคำแรก
 export function initials(name?: string | null) {
   if (!name) return "?";
-  const parts = name.trim().split(/\s+/);
-  return (parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "");
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const letters = parts
+    .map((p) => p.match(/[ก-ฮA-Za-z]/)?.[0])
+    .filter((c): c is string => Boolean(c))
+    .slice(0, 2)
+    .map((c) => c.toUpperCase());
+  if (letters.length) return letters.join("");
+  return parts[0]?.[0] ?? "?";
 }

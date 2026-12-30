@@ -6,8 +6,10 @@ import { PageHeader, StatCard, EmptyState } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { QuestForm } from "@/components/quests/QuestForm";
 import { QuestCard } from "@/components/quests/QuestCard";
+import { ListPager, PageOutOfRange } from "@/components/ListPager";
+import { parsePage, pageRange, LIST_PAGE_SIZE } from "@/lib/long-lists";
 
-export default async function QuestsPage() {
+export default async function QuestsPage({ searchParams }: { searchParams: Promise<{ page?: string | string[] }> }) {
   const ctx = (await getAccessContext())!;
   const supabase = await createClient();
   const canApprove = ctx.isOwner || can(ctx, "growth", "approve") || can(ctx, "growth", "view");
@@ -21,14 +23,33 @@ export default async function QuestsPage() {
     );
   }
 
-  const [{ data: quests }, { data: myBadges }] = await Promise.all([
-    supabase.from("quests").select("*").eq("employee_id", ctx.employeeId).order("created_at", { ascending: false }),
+  // DATA-14: แบ่งหน้าละ 50 ภารกิจ + ตัวเลข "กำลังทำ/สำเร็จแล้ว" นับจากฐาน (ไม่ขึ้นกับหน้าที่แสดง)
+  const page = parsePage((await searchParams).page);
+  const { from, to } = pageRange(page);
+  const countStatus = (status: string) =>
+    supabase.from("quests").select("id", { count: "exact", head: true }).eq("employee_id", ctx.employeeId).eq("status", status);
+  const [{ data: quests, count: totalCount }, { data: myBadges }, { count: inProgressCount }, { count: completedCount }] = await Promise.all([
+    supabase
+      .from("quests")
+      .select("*", { count: "exact" })
+      .eq("employee_id", ctx.employeeId)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, to),
     supabase.from("employee_badges").select("points").eq("employee_id", ctx.employeeId),
+    countStatus("in_progress"),
+    countStatus("completed"),
   ]);
 
   const list = quests ?? [];
-  const inProgress = list.filter((q) => q.status === "in_progress").length;
-  const completed = list.filter((q) => q.status === "completed").length;
+  let total = totalCount ?? list.length;
+  // DATA-14 N3: เปิดหน้าเกินแถวสุดท้าย ฐานตอบช่วงว่าง (ไม่มี count) → นับแยกด้วยเงื่อนไขเดียวกัน ให้ยอดรวม/จำนวนหน้าไม่เป็น 0
+  if (!list.length && page > 1) {
+    const { count: all } = await supabase.from("quests").select("id", { count: "exact", head: true }).eq("employee_id", ctx.employeeId);
+    total = all ?? 0;
+  }
+  const inProgress = inProgressCount ?? list.filter((q) => q.status === "in_progress").length;
+  const completed = completedCount ?? list.filter((q) => q.status === "completed").length;
   const points = (myBadges ?? []).reduce((s, b) => s + Number(b.points || 0), 0);
   const badgeCount = (myBadges ?? []).length;
 
@@ -66,6 +87,8 @@ export default async function QuestsPage() {
             <QuestCard key={q.id} q={q} />
           ))}
         </div>
+      ) : page > 1 ? (
+        <PageOutOfRange basePath="/quests" page={page} total={total} pageSize={LIST_PAGE_SIZE} />
       ) : (
         <EmptyState
           icon="Target"
@@ -73,6 +96,7 @@ export default async function QuestsPage() {
           subtitle="ตั้งภารกิจแรกของคุณ แล้วเริ่มสะสม Badge กับคะแนน Performance 🚀"
         />
       )}
+      <ListPager basePath="/quests" page={page} total={total} pageSize={LIST_PAGE_SIZE} unit="ภารกิจ" />
     </div>
   );
 }

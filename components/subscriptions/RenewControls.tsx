@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Icon } from "@/components/Icon";
+import { todayBangkok } from "@/lib/utils";
 
 // เลื่อนวันที่ไปอีก n รอบ (รายเดือน +n เดือน, รายปี +n ปี)
 function addPeriods(ymd: string, cycle: string, n: number): string {
@@ -31,7 +32,7 @@ export function RenewControls({
 
   async function renew() {
     setBusy("renew");
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayBangkok();
     // เลื่อนไปข้างหน้าจนกว่าจะเป็นวันในอนาคต (เผื่อค้างหลายรอบ)
     let n = 1;
     let next = addPeriods(renewalDate, cycle, n);
@@ -56,7 +57,7 @@ export function RenewControls({
 
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-      <span className={`chip text-[11px] ${overdue ? "bg-rose-soft text-rose" : "bg-amber-soft text-[#9a6b06]"}`}>
+      <span className={`chip text-[11px] ${overdue ? "bg-rose-soft text-rose" : "bg-amber-soft text-amber-ink"}`}>
         <Icon name="Clock" className="size-3" /> {overdue ? "เลยกำหนดต่ออายุ" : "ใกล้ครบกำหนด"}
       </span>
       <button onClick={renew} disabled={!!busy} className="btn bg-mint text-white text-[11px] px-2 py-1">

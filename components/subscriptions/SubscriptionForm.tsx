@@ -248,7 +248,7 @@ export function SubscriptionForm({
                     <input className="input" inputMode="numeric" maxLength={4} value={newPm.last4} onChange={(ev) => setNewPm((s) => ({ ...s, last4: ev.target.value.replace(/\D/g, "").slice(0, 4) }))} placeholder="1234" />
                   </div>
                   <I label="ประเภทบัตร" v={newPm.brand} on={(v) => setNewPm((s) => ({ ...s, brand: v }))} ph="Visa / Mastercard" />
-                  <p className="sm:col-span-2 text-[11px] text-amber flex items-start gap-1.5">
+                  <p className="sm:col-span-2 text-[11px] text-amber-ink flex items-start gap-1.5">
                     <Icon name="ShieldAlert" className="size-3.5 shrink-0 mt-0.5" />
                     เพื่อความปลอดภัย เก็บแค่ชื่อบัตร + 4 ตัวท้าย — ห้ามกรอกเลขบัตรเต็ม
                   </p>
@@ -271,7 +271,7 @@ export function SubscriptionForm({
               <label className="label">หมายเหตุ</label>
               <textarea className="input" rows={2} value={f.note} onChange={(ev) => set("note", ev.target.value)} />
             </div>
-            <p className="text-xs text-muted mt-2"><Icon name="ShieldAlert" className="size-3.5 inline text-amber" /> ห้ามเก็บรหัสผ่าน/เลขบัตรเต็ม — ใส่แค่ลิงก์/อ้างอิง password manager และ 4 ตัวท้ายบัตร</p>
+            <p className="text-xs text-muted mt-2"><Icon name="ShieldAlert" className="size-3.5 inline text-amber-ink" /> ห้ามเก็บรหัสผ่าน/เลขบัตรเต็ม — ใส่แค่ลิงก์/อ้างอิง password manager และ 4 ตัวท้ายบัตร</p>
             {error && <p className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2 mt-3">{error}</p>}
             <div className="flex gap-2 mt-4">
               <button type="submit" disabled={busy} className="btn-brand flex-1">{busy ? "…" : "บันทึก"}</button>

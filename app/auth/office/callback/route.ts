@@ -4,11 +4,12 @@ import { officeConfig, cookieOptions, FLOW_COOKIE, SESSION_COOKIE } from "@/lib/
 import { seal, unseal } from "@/lib/office-crypto";
 import { employeeForToken } from "@/lib/office-employee";
 import { localReturnPath } from "@/lib/office-policy";
+import { siteUrl } from "@/lib/email";
 export const runtime = "nodejs";
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const fail = () => {
-    const response = NextResponse.redirect(new URL("https://people.yuendeaw.com/login?error=employee"));
+    const response = NextResponse.redirect(new URL("/login?error=employee", siteUrl()));
     response.cookies.set(FLOW_COOKIE, "", { ...cookieOptions, maxAge: 0 });
     response.cookies.set(SESSION_COOKIE, "", { ...cookieOptions, maxAge: 0 });
     response.headers.set("Cache-Control", "private, no-store"); return response;

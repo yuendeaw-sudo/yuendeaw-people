@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/Icon";
 import { Modal, ModalTitle } from "@/components/Modal";
+import { friendlyError, responseFailure } from "@/lib/friendly-error";
+import { announceSuccess } from "@/components/StatusToast";
 
 export function CompDayOffGrant({
   employees = [],
@@ -14,6 +16,7 @@ export function CompDayOffGrant({
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const uid = useId(); // C5: ผูก label กับช่อง
   const [f, setF] = useState({ employeeId: fixedEmployee?.id ?? "", days: "1", hours: "", workDate: "", note: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -37,10 +40,19 @@ export function CompDayOffGrant({
           note: f.note,
         }),
       });
-      if (!r.ok) return setErr((await r.text()) || "บันทึกไม่สำเร็จ");
+      if (!r.ok) {
+        const failure = await responseFailure(r);
+        console.error("comp day grant failed", failure);
+        return setErr(friendlyError(failure, "บันทึกไม่สำเร็จ ลองอีกครั้ง"));
+      }
+      const who = fixedEmployee?.name ?? employees.find((e) => e.id === f.employeeId)?.name ?? "พนักงาน";
+      announceSuccess(`ให้วันหยุดสะสม ${who} แล้ว`); // B2
       setOpen(false);
       setF({ employeeId: fixedEmployee?.id ?? "", days: "1", hours: "", workDate: "", note: "" });
       router.refresh();
+    } catch (e) {
+      console.error("comp day grant failed", e);
+      setErr(friendlyError(e, "บันทึกไม่สำเร็จ ลองอีกครั้ง"));
     } finally {
       setBusy(false);
     }
@@ -70,13 +82,13 @@ export function CompDayOffGrant({
             <div className="space-y-4">
               {fixedEmployee ? (
                 <div>
-                  <label className="label">พนักงาน</label>
+                  <span className="label">พนักงาน</span>
                   <div className="input bg-sand/40 flex items-center">{fixedEmployee.name}</div>
                 </div>
               ) : (
                 <div>
-                  <label className="label">พนักงาน</label>
-                  <select className="input" value={f.employeeId} onChange={(e) => set("employeeId", e.target.value)} required>
+                  <label htmlFor={`${uid}-emp`} className="label">พนักงาน</label>
+                  <select id={`${uid}-emp`} className="input" value={f.employeeId} onChange={(e) => set("employeeId", e.target.value)} required>
                     <option value="">— เลือก —</option>
                     {employees.map((e) => (
                       <option key={e.id} value={e.id}>{e.name}</option>
@@ -86,8 +98,8 @@ export function CompDayOffGrant({
               )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="label">จำนวนวัน</label>
-                  <select className="input" value={f.days} onChange={(e) => set("days", e.target.value)}>
+                  <label htmlFor={`${uid}-days`} className="label">จำนวนวัน</label>
+                  <select id={`${uid}-days`} className="input" value={f.days} onChange={(e) => set("days", e.target.value)}>
                     <option value="0.5">ครึ่งวัน</option>
                     <option value="1">1 วัน</option>
                     <option value="1.5">1.5 วัน</option>
@@ -95,23 +107,23 @@ export function CompDayOffGrant({
                   </select>
                 </div>
                 <div>
-                  <label className="label">ชั่วโมงที่ทำ (ไม่บังคับ)</label>
-                  <input type="number" className="input" placeholder="เช่น 10" value={f.hours} onChange={(e) => set("hours", e.target.value)} />
+                  <label htmlFor={`${uid}-hours`} className="label">ชั่วโมงที่ทำ (ไม่บังคับ)</label>
+                  <input id={`${uid}-hours`} type="number" className="input" placeholder="เช่น 10" value={f.hours} onChange={(e) => set("hours", e.target.value)} />
                 </div>
               </div>
               <div>
-                <label className="label">วันที่มาทำงาน (ไม่บังคับ)</label>
-                <input type="date" className="input" value={f.workDate} onChange={(e) => set("workDate", e.target.value)} />
+                <label htmlFor={`${uid}-work`} className="label">วันที่มาทำงาน (ไม่บังคับ)</label>
+                <input id={`${uid}-work`} type="date" className="input" value={f.workDate} onChange={(e) => set("workDate", e.target.value)} />
               </div>
               <div>
-                <label className="label">โน้ตถึงน้อง (ไม่บังคับ)</label>
-                <input className="input" placeholder="เช่น ขอบคุณที่มาช่วยอีเวนต์ทั้งวัน" value={f.note} onChange={(e) => set("note", e.target.value)} />
+                <label htmlFor={`${uid}-note`} className="label">โน้ตถึงน้อง (ไม่บังคับ)</label>
+                <input id={`${uid}-note`} className="input" placeholder="เช่น ขอบคุณที่มาช่วยอีเวนต์ทั้งวัน" value={f.note} onChange={(e) => set("note", e.target.value)} />
               </div>
               <p className="text-[11px] text-muted bg-sand/50 rounded-lg px-3 py-2 flex gap-1.5">
                 <Icon name="Heart" className="size-3.5 shrink-0 mt-0.5 text-rose" />
                 มาช่วยงาน 3–4 ชม. ถือเป็นงานปกติ — ให้วันสะสมเมื่อทุ่มเทเต็มวัน (ตื่นเช้า–เลิกดึก)
               </p>
-              {err && <p className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{err}</p>}
+              {err && <p role="alert" className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{err}</p>}
               <button type="submit" disabled={busy} className="btn-brand w-full">
                 {busy ? "กำลังบันทึก…" : "ให้วันหยุดสะสม"}
               </button>

@@ -1,0 +1,34 @@
+name: PPL-75 status colours
+on:
+  pull_request:
+    paths:
+      - 'tailwind.config.ts'
+      - 'app/**'
+      - 'components/**'
+      - 'tests/ppl-75-status-colors.test.cjs'
+      - 'tests/ppl-68-contrast.test.cjs'
+      - 'tests/ppl-64-polish.test.cjs'
+      - 'tests/ppl-59-polish.test.cjs'
+      - 'tests/data-14-long-lists.test.cjs'
+      - 'tests/ux-set-b.test.cjs'
+      - 'tests/ppl-89-toast-knowledge.test.cjs'
+      - '.github/workflows/ppl-75-status-colors.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-fund
+      - run: node --test tests/ppl-75-status-colors.test.cjs tests/ppl-68-contrast.test.cjs tests/ppl-64-polish.test.cjs tests/ppl-59-polish.test.cjs tests/data-14-long-lists.test.cjs tests/ux-set-b.test.cjs tests/ppl-89-toast-knowledge.test.cjs
+      - run: npx eslint tailwind.config.ts components/StatusToast.tsx components/intern/InternDailyLog.tsx components/leave/OTApprovalRow.tsx components/ui.tsx "app/(app)/knowledge/page.tsx"
+      - run: npx tsc --noEmit
+      - run: git diff --check

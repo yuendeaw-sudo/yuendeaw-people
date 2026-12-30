@@ -53,12 +53,13 @@ export function OrgManager({ departments, teams }: { departments: Dept[]; teams:
         <form onSubmit={addTeam} className="flex flex-wrap gap-2 mb-3">
           <input
             className="input flex-1 min-w-48"
+            aria-label="ชื่อทีมใหม่"
             placeholder="ชื่อทีมใหม่ เช่น Content, Production, Creative"
             value={teamName}
             onChange={(e) => setTeamName(e.target.value)}
           />
           {showDept && departments.length > 0 && (
-            <select className="input w-44" value={teamDept} onChange={(e) => setTeamDept(e.target.value)}>
+            <select className="input w-44" aria-label="เลือกแผนกของทีมใหม่" value={teamDept} onChange={(e) => setTeamDept(e.target.value)}>
               <option value="">— ไม่ผูกแผนก —</option>
               {departments.map((d) => (
                 <option key={d.id} value={d.id}>
@@ -78,11 +79,14 @@ export function OrgManager({ departments, teams }: { departments: Dept[]; teams:
                 <Icon name="Users" className="size-3.5" /> {t.name}
                 {t.department_id && <span className="text-muted">· {deptOf(t.department_id)}</span>}
                 <button
+                  type="button"
                   onClick={() => removeTeam(t.id)}
-                  className="text-muted hover:text-rose ml-1"
-                  title="ลบทีม"
+                  disabled={busy}
+                  className="inline-grid place-items-center size-11 lg:size-8 -my-3 -mr-2 rounded-lg text-muted hover:text-rose hover:bg-rose-soft/60 disabled:opacity-50"
+                  aria-label={`ลบทีม ${t.name}`}
+                  title={`ลบทีม ${t.name}`}
                 >
-                  <Icon name="X" className="size-3" />
+                  <Icon name="X" className="size-3.5" aria-hidden="true" />
                 </button>
               </span>
             ))
@@ -95,8 +99,10 @@ export function OrgManager({ departments, teams }: { departments: Dept[]; teams:
       {/* Departments — optional, for orgs that group teams under departments */}
       <div className="border-t border-sand/60 pt-4">
         <button
+          type="button"
           onClick={() => setShowDept((v) => !v)}
-          className="text-xs text-muted hover:text-ink flex items-center gap-1"
+          aria-expanded={showDept}
+          className="text-xs text-muted hover:text-ink flex items-center gap-1 min-h-[44px] lg:min-h-8"
         >
           <Icon name={showDept ? "ChevronUp" : "ChevronDown"} className="size-3.5" />
           ใช้แผนก (Department) ด้วย — สำหรับองค์กรที่จัดทีมเป็นกลุ่มแผนก
@@ -106,12 +112,13 @@ export function OrgManager({ departments, teams }: { departments: Dept[]; teams:
             <form onSubmit={addDept} className="flex gap-2 mb-3">
               <input
                 className="input"
+                aria-label="ชื่อแผนกใหม่"
                 placeholder="ชื่อแผนกใหม่"
                 value={deptName}
                 onChange={(e) => setDeptName(e.target.value)}
               />
-              <button disabled={busy} className="btn-outline shrink-0">
-                <Icon name="Plus" className="size-4" />
+              <button disabled={busy} className="btn-outline shrink-0 min-w-[44px] min-h-[44px] lg:min-h-0" aria-label="เพิ่มแผนก">
+                <Icon name="Plus" className="size-4" aria-hidden="true" />
               </button>
             </form>
             <div className="flex flex-wrap gap-2">

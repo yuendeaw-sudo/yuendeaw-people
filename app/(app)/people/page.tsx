@@ -64,7 +64,7 @@ export default async function PeoplePage() {
               <h2 className="text-sm font-semibold text-muted mb-3 flex items-center gap-2">
                 <Icon name={sec.icon} className="size-4 text-gold" />
                 {sec.label}
-                <span className="text-muted/70 font-normal">({sec.people.length})</span>
+                <span className="text-muted font-normal">({sec.people.length})</span>
               </h2>
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {sec.people.map((e: any) => {

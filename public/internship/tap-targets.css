@@ -1,0 +1,6 @@
+/* PPL-05 E3: tap targets at least 44px tall on phones (padding only, same font size); desktop unchanged */
+@media(max-width:800px){
+  /* the underline stays 6px under the text; the extra tap area is above it */
+  .role-copy .textlink{display:inline-flex;align-items:flex-end;min-height:44px}
+  footer a{display:inline-flex;align-items:center;min-height:44px}
+}

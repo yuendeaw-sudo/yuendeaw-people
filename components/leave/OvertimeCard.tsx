@@ -1,14 +1,14 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { Card, Badge, statusBadge } from "@/components/ui";
 import { Icon } from "@/components/Icon";
-import { formatThaiDate } from "@/lib/utils";
+import { formatThaiDate, bangkokYearMonth } from "@/lib/utils";
 import { OT_TYPE_LABEL, OT_TYPES, OT_NOT_ELIGIBLE } from "@/lib/ot";
 import { OvertimeForm } from "@/components/leave/OvertimeForm";
 
 // การ์ด "ทำงานล่วงเวลา (OT)" — ของพนักงานคนปัจจุบัน
 export async function OvertimeCard({ employeeId }: { employeeId: string }) {
   const admin = createAdminClient();
-  const year = new Date().getFullYear();
+  const { year } = bangkokYearMonth();
   const { data: rows } = await admin
     .from("ot_requests")
     .select("id, work_date, ot_type, amount, hours, reason, status, reviewer_comment, created_at")

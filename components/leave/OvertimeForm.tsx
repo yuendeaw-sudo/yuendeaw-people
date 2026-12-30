@@ -1,14 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/Icon";
 import { OT_TYPES, OT_NOT_ELIGIBLE } from "@/lib/ot";
 import { Modal, ModalTitle } from "@/components/Modal";
+import { friendlyError, responseFailure } from "@/lib/friendly-error";
+import { announceSuccess } from "@/components/StatusToast";
+import { useOpenFormRequest } from "@/lib/open-form";
 
 export function OvertimeForm() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  useOpenFormRequest("ot", () => setOpen(true)); // C1
+  const uid = useId();
   const [otType, setOtType] = useState(OT_TYPES[0].key);
   const [date, setDate] = useState("");
   const [hours, setHours] = useState("");
@@ -29,12 +34,20 @@ export function OvertimeForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ workDate: date, otType, hours: Number(hours), reason }),
       });
-      if (!r.ok) return setErr((await r.text()) || "ส่งคำขอไม่สำเร็จ");
+      if (!r.ok) {
+        const failure = await responseFailure(r);
+        console.error("OT request failed", failure);
+        return setErr(friendlyError(failure, "ส่งคำขอ OT ไม่สำเร็จ ลองอีกครั้ง"));
+      }
+      announceSuccess("ส่งคำขอ OT แล้ว รอหัวหน้าอนุมัติ"); // B2
       setOpen(false);
       setDate("");
       setHours("");
       setReason("");
       router.refresh();
+    } catch (e) {
+      console.error("OT request failed", e);
+      setErr(friendlyError(e, "ส่งคำขอ OT ไม่สำเร็จ ลองอีกครั้ง"));
     } finally {
       setBusy(false);
     }
@@ -81,22 +94,22 @@ export function OvertimeForm() {
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="label">วันที่ทำงาน</label>
-                  <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} required />
+                  <label htmlFor={`${uid}-date`} className="label">วันที่ทำงาน</label>
+                  <input id={`${uid}-date`} type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} required />
                 </div>
                 <div>
-                  <label className="label">จำนวนชั่วโมง</label>
-                  <input type="number" step="0.5" min="0" className="input" placeholder="เช่น 4" value={hours} onChange={(e) => setHours(e.target.value)} required />
+                  <label htmlFor={`${uid}-hours`} className="label">จำนวนชั่วโมง</label>
+                  <input id={`${uid}-hours`} type="number" step="0.5" min="0" className="input" placeholder="เช่น 4" value={hours} onChange={(e) => setHours(e.target.value)} required />
                 </div>
               </div>
               <div>
-                <label className="label">รายละเอียดงาน <span className="text-rose">*</span></label>
-                <textarea className="input min-h-[64px]" placeholder="เป็นงานตัวไหน ทำอะไรบ้าง เช่น มาช่วยถ่ายคอนเทนต์ลง TikTok / ออกกองที่เชียงใหม่" value={reason} onChange={(e) => setReason(e.target.value)} required />
+                <label htmlFor={`${uid}-reason`} className="label">รายละเอียดงาน <span className="text-rose">*</span></label>
+                <textarea id={`${uid}-reason`} className="input min-h-[64px]" placeholder="เป็นงานตัวไหน ทำอะไรบ้าง เช่น มาช่วยถ่ายคอนเทนต์ลง TikTok / ออกกองที่เชียงใหม่" value={reason} onChange={(e) => setReason(e.target.value)} required />
               </div>
               <p className="text-[11px] text-muted bg-sand/50 rounded-lg px-3 py-2 flex gap-1.5">
                 <Icon name="Info" className="size-3.5 shrink-0 mt-0.5" /> {OT_NOT_ELIGIBLE}
               </p>
-              {err && <p className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{err}</p>}
+              {err && <p role="alert" className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2">{err}</p>}
               <button type="submit" disabled={busy} className="btn-brand w-full">
                 {busy ? "กำลังส่ง…" : "ส่งคำขอเบิก OT"}
               </button>
