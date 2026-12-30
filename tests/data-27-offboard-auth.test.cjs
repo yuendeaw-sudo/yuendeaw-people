@@ -351,6 +351,42 @@ test("convert: คนที่ยังทำงานอยู่ (intern) → 
   assert.equal(bans(a).length, 0);
 });
 
+test("convert: อ่าน employees ล้ม → 500 ภาษาไทย ไม่เปลี่ยนรูปแบบการจ้าง ไม่บันทึก audit ไม่แตะ Auth", async () => {
+  for (const toKey of ["full_time", "freelance", "intern"]) {
+    const a = fakeAdmin({ empReadError: { message: "read fail" } });
+    a.state.status = "intern";
+    const res = await loadRoute(a)({ action: "convert", toKey });
+    assert.equal(res.status, 500);
+    assert.equal(await res.text(), "อ่านข้อมูลพนักงานไม่สำเร็จ ลองใหม่อีกครั้ง");
+    assert.equal(updates(a, "employees").length, 0);
+    assert.equal(updates(a, "app_users").length, 0);
+    assert.equal(audits(a).length, 0);
+    assert.equal(bans(a).length, 0);
+    assert.equal(a.state.status, "intern");
+  }
+});
+
+test("convert: ไม่พบพนักงาน → 404 ภาษาไทย (เดิมตอบ 200 ทั้งที่ไม่มีแถวให้แก้) ไม่เปลี่ยน ไม่บันทึก audit", async () => {
+  for (const toKey of ["full_time", "freelance", "intern"]) {
+    const a = fakeAdmin({ emp: null });
+    const res = await loadRoute(a)({ action: "convert", toKey });
+    assert.equal(res.status, 404);
+    assert.equal(await res.text(), "ไม่พบพนักงานคนนี้");
+    assert.equal(updates(a, "employees").length, 0);
+    assert.equal(audits(a).length, 0);
+    assert.equal(bans(a).length, 0);
+  }
+});
+
+test("convert: ตรวจรูปแบบการจ้างก่อนอ่านพนักงาน · toKey ผิด → 400 ไม่อ่าน employees", async () => {
+  const a = fakeAdmin({ empReadError: { message: "read fail" } });
+  const res = await loadRoute(a)({ action: "convert", toKey: "owner" });
+  assert.equal(res.status, 400);
+  assert.equal(await res.text(), "ประเภทไม่ถูกต้อง");
+  assert.equal(a.ops.filter((o) => o[0] === "select" && o[1] === "employees").length, 0);
+  assert.equal(updates(a, "employees").length, 0);
+});
+
 test("UI: ลงวันสุดท้ายล่วงหน้า → หน้าต่างยืนยันบอกว่าระงับตั้งแต่วันนี้", () => {
   const ui = fs.readFileSync("components/people/EmployeeStatusActions.tsx", "utf8");
   assert.match(ui, /timeZone: "Asia\/Bangkok"/);
