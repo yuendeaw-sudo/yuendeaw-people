@@ -150,7 +150,10 @@ const DEFAULT_SITE = "https://people.yuendeaw.com";
 /** โดเมนของลิงก์ในอีเมล — ใช้ NEXT_PUBLIC_SITE_URL แบบเดียวกับ lib/email.ts ถ้าไม่ใช่ http(s) ใช้โดเมนจริง
  *  PPL-97: เก็บแค่ origin (โปรโตคอล + โดเมน + พอร์ต) ตัด path/query/ตัวอักษรแปลกออก แล้ว HTML ยัง escape อีกชั้น */
 export function digestSite(): string {
-  const raw = typeof process !== "undefined" ? process.env?.NEXT_PUBLIC_SITE_URL : undefined;
+  const env = typeof process !== "undefined" ? process.env : undefined;
+  // PPL-116: บน Vercel Preview ลิงก์ชี้ Preview ของสาขานั้น (แบบเดียวกับ siteUrl ใน lib/email.ts)
+  const preview = env?.VERCEL_ENV === "preview" ? String(env.VERCEL_BRANCH_URL || env.VERCEL_URL || "").trim() : "";
+  const raw = preview ? `https://${preview}` : env?.NEXT_PUBLIC_SITE_URL;
   const s = String(raw ?? "").trim();
   if (!/^https?:\/\/[^\s/]+/i.test(s)) return DEFAULT_SITE;
   try {

@@ -1,11 +1,11 @@
 import { getAccessContext } from "@/lib/auth";
 import { can } from "@/lib/permissions";
-import { sendEmail } from "@/lib/email";
+import { sendEmail, siteUrl } from "@/lib/email";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
 
-const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://people.yuendeaw.com";
+const SITE = siteUrl(process.env.NEXT_PUBLIC_SITE_URL);
 
 // HR/owner sends an invite to a pre-created employee. With Google SSO the invite
 // is informational: the person just logs in with Google using this email and

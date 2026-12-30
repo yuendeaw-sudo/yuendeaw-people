@@ -4,11 +4,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { ROLE_LABEL } from "@/lib/applications";
 import { googleCalendarConfigured, createInterviewEvent, addOneHour } from "@/lib/google-calendar";
 import { formatThaiDate } from "@/lib/utils";
-import { emailShell, emailButton, emailRow, sendEmail } from "@/lib/email";
+import { emailShell, emailButton, emailRow, sendEmail, siteUrl } from "@/lib/email";
 
 export const runtime = "nodejs";
 
-const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://people.yuendeaw.com";
+const SITE = siteUrl(process.env.NEXT_PUBLIC_SITE_URL);
 
 function locLabel(v: string) {
   return v === "Google Meet" ? "ออนไลน์ (Google Meet)"
