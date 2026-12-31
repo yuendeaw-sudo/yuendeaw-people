@@ -121,12 +121,12 @@ order by u.is_owner desc, e.status;
 
 ### 1.4 เก็บนิยามเดิมไว้ใช้ย้อนกลับ (อ่านอย่างเดียว)
 
-ให้รันแล้ว **กด Download CSV** เก็บไว้ในเครื่องก่อนรันจริง ใช้ในข้อ 5.3
+ให้รันแล้ว **กด Download CSV** เก็บไว้ในเครื่องก่อนรันจริง (ก่อนรัน 0028 ในข้อ 1.5) ใช้ในข้อ 5.3 และ 5.4 · แถว `guard_app_users_update` คือนิยามตัวกันเดิมก่อน 0028
 
 ```sql
 select 'function' as kind, p.proname as name, pg_get_functiondef(p.oid) as definition
 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-where n.nspname = 'public' and p.proname in ('auth_is_owner','auth_has_perm','current_employee_id')
+where n.nspname = 'public' and p.proname in ('auth_is_owner','auth_has_perm','current_employee_id','guard_app_users_update')
 union all
 select 'policy', polname,
   'using: ' || coalesce(pg_get_expr(polqual, polrelid),'') || E'\nwith check: ' || coalesce(pg_get_expr(polwithcheck, polrelid),'')
@@ -150,7 +150,7 @@ from pg_policy where polname = 'app_users_self_update';
 
 **รัน 0028 บนฐานจริง (เมื่อเจ้าของสั่งในรอบนั้น):**
 
-1. เปิดไฟล์ [`0028_owner_account_guard.sql`](https://github.com/yuendeaw-sudo/yuendeaw-people/blob/main/supabase/migrations/0028_owner_account_guard.sql) แล้วกด **Raw** คัดลอกทั้งไฟล์
+1. เปิดไฟล์ [`0028_owner_account_guard.sql`](https://github.com/yuendeaw-sudo/yuendeaw-people/blob/4445912909842b04d09d9b5a1220f93970c76aec/supabase/migrations/0028_owner_account_guard.sql) แล้วกด **Raw** คัดลอกทั้งไฟล์ (ลิงก์ถาวรของ commit `4445912` เพราะไฟล์นี้ยังไม่อยู่บน main จนกว่า #36 จะ merge · บรรทัดแรก `-- ===` บรรทัดท้าย `commit;`)
 2. SQL Editor → snippet ใหม่ → วาง → ตรวจว่าบรรทัดท้ายเป็น `commit;` → **Run** ต้องขึ้น `Success. No rows returned` (ไฟล์รันซ้ำได้ ไม่แตะข้อมูล)
 3. บันทึกทะเบียน
    ```sql
@@ -360,5 +360,68 @@ commit;
 ```
 
 สิทธิ์คอลัมน์ของ `app_users` และ trigger ของ 0024 ไม่ต้องคืน เพราะ 0026 ไม่ได้เปลี่ยน
+
+### 5.4 ถอน 0028 (เขียนฐานจริง คืนตัวกันแบบ 0024)
+
+ใช้เมื่อหลังรัน 0028 คนที่ควรปิด/เปิดบัญชีพนักงานทั่วไปได้ทำไม่ได้ หรือการแก้ `app_users` ขึ้น error ที่ไม่ควรเกิด · **ถอนแล้วช่อง M1 กลับมาเปิด** (HR ที่มี `people:edit` ปิดบัญชี owner ได้อีก) จึงต้องได้เจ้าของอนุมัติก่อน และถ้ารัน 0026 แล้ว ควรถอน 0026 (ข้อ 5.3) ด้วย หรือบันทึกว่าเจ้าของรับความเสี่ยง (ทาง ข ในข้อ 1.5)
+
+- ทางที่ดีที่สุด: ใช้แถว `guard_app_users_update` ใน CSV จากข้อ 1.4 โดยรันข้อความในช่อง `definition` ตามที่บันทึกไว้ (เป็นคำสั่ง `CREATE OR REPLACE FUNCTION` อยู่แล้ว) แล้วรัน 2 บรรทัดท้ายของบล็อกข้างล่าง (`delete …` และ `notify …`)
+- ถ้าไม่มี CSV: ใช้ค่าเดิมจาก `0024_security_owner_flag_leave_guard.sql` ด้านล่าง (0028 แก้แค่ตัวฟังก์ชันนี้ ไม่ได้แก้ trigger, สิทธิ์, policy หรือข้อมูล)
+
+```sql
+begin;
+create or replace function public.guard_app_users_update()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  -- server-side (service role, SQL editor, migrations) keeps full control
+  if auth.uid() is null or current_user in ('postgres', 'service_role', 'supabase_admin') then
+    return new;
+  end if;
+
+  if new.id is distinct from old.id
+     or new.email is distinct from old.email
+     or new.is_owner is distinct from old.is_owner then
+    raise exception 'app_users: id, email and is_owner cannot be changed from the app'
+      using errcode = '42501';
+  end if;
+
+  if new.is_active is distinct from old.is_active
+     and (old.id = auth.uid()
+          or not (public.auth_is_owner() or public.auth_has_perm('people', 'edit'))) then
+    raise exception 'app_users: is_active needs people:edit and cannot be changed on your own account'
+      using errcode = '42501';
+  end if;
+
+  return new;
+end; $$;
+delete from supabase_migrations.schema_migrations where version = '0028';
+notify pgrst, 'reload schema';
+commit;
+```
+
+ไม่ต้องสร้าง trigger ใหม่ trigger `trg_guard_app_users_update` ยังชี้ฟังก์ชันชื่อเดิม
+
+**ตรวจหลังถอน 0028 (อ่านอย่างเดียว)**
+
+```sql
+select json_build_object(
+ 'guard_trigger', exists(select 1 from pg_trigger where tgname='trg_guard_app_users_update' and not tgisinternal),
+ 'owner_rule_gone', (select pg_get_functiondef('public.guard_app_users_update()'::regprocedure) not like '%only an owner can change is_active%'),
+ 'base_rules_kept', (select pg_get_functiondef('public.guard_app_users_update()'::regprocedure) like '%id, email and is_owner cannot be changed%'
+                    and pg_get_functiondef('public.guard_app_users_update()'::regprocedure) like '%cannot be changed on your own account%'),
+ 'migration_0028', exists(select 1 from supabase_migrations.schema_migrations where version='0028'),
+ 'owners_not_active', (select count(*) from app_users where is_owner and is_active is not true)
+)::text as result;
+```
+
+| ค่า | ต้องเป็น |
+|---|---|
+| `guard_trigger` | `true` |
+| `owner_rule_gone` | `true` |
+| `base_rules_kept` | `true` |
+| `migration_0028` | `false` |
+| `owners_not_active` | `0` |
+
+จากนั้นให้ HR ปิดแล้วเปิดบัญชีพนักงานทดสอบ 1 บัญชีบนหน้าพนักงาน ต้องทำได้เหมือนก่อนรัน 0028
 
 หลังย้อนกลับ ให้รันคำสั่งข้อ 1.2 อีกครั้ง แล้วทำข้อ 3.2 ซ้ำ จากนั้นรายงานในห้องว่าย้อนระดับไหน และเพราะอะไร

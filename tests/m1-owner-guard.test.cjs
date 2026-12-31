@@ -38,3 +38,25 @@ test("0028 blocks non-owners from changing is_active on an owner account", () =>
 test("0028 adds no grant, policy or data change", () => {
   assert.doesNotMatch(code, /\bgrant\b|\brevoke\b|\bcreate policy\b|\bdrop policy\b|\binsert into\b|\bupdate public\.|\bdelete from\b/i);
 });
+
+// Runbook (SNOW 1855): permanent 0028 link + rollback text that matches 0024.
+const runbook = read("docs/people-work-production-runbook.md");
+const fnBody = (src) => {
+  const m = src.match(/create or replace function public\.guard_app_users_update\(\)[\s\S]*?end; \$\$;/);
+  assert.ok(m, "guard_app_users_update not found");
+  return m[0];
+};
+
+test("runbook links 0028 to a commit, not main", () => {
+  assert.doesNotMatch(runbook, /blob\/main\/supabase\/migrations\/0028_/);
+  assert.match(runbook, /blob\/[0-9a-f]{40}\/supabase\/migrations\/0028_owner_account_guard\.sql/);
+});
+
+test("runbook saves the old guard before 0028 and rolls back to the 0024 body", () => {
+  assert.match(runbook, /'current_employee_id','guard_app_users_update'\)/);
+  const sec = runbook.slice(runbook.indexOf("### 5.4 ถอน 0028"));
+  assert.ok(sec.length > 100, "section 5.4 missing");
+  assert.equal(fnBody(sec), fnBody(m24));
+  assert.match(sec, /delete from supabase_migrations\.schema_migrations where version = '0028';/);
+  assert.match(sec, /'owner_rule_gone'/);
+});
