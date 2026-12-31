@@ -63,7 +63,7 @@ test("the next free number is one value, above every booked number, and has no f
 
 test("booked numbers for open PRs and plans stay in the register", () => {
   const want = {
-    "0028": /M1/, "0029": /DATA-16/, "0030": /^content_calendar$/, "0031": /^leave_quota_guard$/,
+    "0028": /^owner_account_guard$/, "0029": /DATA-16/, "0030": /^content_calendar$/, "0031": /^leave_quota_guard$/,
     "0032": /^ai_line_webhook_dedupe$/, "0033": /line_account_links/, "0034": /expense_claims/,
     "0035": /flowaccount_expense_sync/,
   };
