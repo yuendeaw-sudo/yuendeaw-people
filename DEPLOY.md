@@ -9,6 +9,8 @@ Production-ready checklist for the YuenDeaw People OS. Build is green (31 routes
 ตั้งใน **Vercel → Project → Settings → Environment Variables** (Production).
 ค่าจาก Supabase อยู่ที่ **Project Settings → API**.
 
+> Preview ใช้ฐานทดสอบแยก (people-qa) — 3 ตัวแปร Supabase ตั้งแยกชุด Production / Preview ดู [docs/qa-database.md](docs/qa-database.md)
+
 | Variable | จำเป็น | ค่า / ที่มา |
 |---|:---:|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | ✅ | `https://bhvbkqcporxbfobehvns.supabase.co` |
