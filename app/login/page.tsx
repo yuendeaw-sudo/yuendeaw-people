@@ -126,9 +126,11 @@ function LoginInner() {
             {showEmail && (
               <form id="admin-email-login" onSubmit={submitEmail} className="mt-4 space-y-4">
                 <div>
-                  <label className="label">อีเมล</label>
+                  <label htmlFor="login-email" className="label">อีเมล</label>
                   <input
+                    id="login-email"
                     type="email"
+                    autoComplete="email"
                     className="input"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -137,9 +139,11 @@ function LoginInner() {
                   />
                 </div>
                 <div>
-                  <label className="label">รหัสผ่าน</label>
+                  <label htmlFor="login-password" className="label">รหัสผ่าน</label>
                   <input
+                    id="login-password"
                     type="password"
+                    autoComplete="current-password"
                     className="input"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}

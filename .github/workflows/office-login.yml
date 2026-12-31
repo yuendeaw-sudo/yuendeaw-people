@@ -13,6 +13,7 @@ on:
       - 'tests/office-employee-active.mjs'
       - 'tests/ppl-87-return-path.test.cjs'
       - 'tests/ppl-94-oauth-consent.test.cjs'
+      - 'tests/r5-7-login-field-names.test.cjs'
       - 'app/login/**'
       - '.github/workflows/office-login.yml'
 permissions:
@@ -32,6 +33,6 @@ jobs:
       - run: npm ci --ignore-scripts --no-fund
       - run: node tests/office-login.mjs
       - run: node tests/office-employee-active.mjs
-      - run: node --test tests/ppl-87-return-path.test.cjs tests/ppl-94-oauth-consent.test.cjs
+      - run: node --test tests/ppl-87-return-path.test.cjs tests/ppl-94-oauth-consent.test.cjs tests/r5-7-login-field-names.test.cjs
       - run: npx tsc --noEmit
       - run: git diff --check
