@@ -158,7 +158,7 @@ from pg_policy where polname = 'app_users_self_update';
    values ('0028','owner_account_guard','PR #36 M1')
    on conflict (version) do nothing;
    ```
-4. ตรวจว่า `owners_not_active` ยังเป็น `0` แล้วจึงไปข้อ 2
+4. ตรวจว่า `owners_not_active` ยังเป็น `0` และรันคำสั่ง **ตัวกัน 0028** ในข้อ 3.1 (ได้ `true` ครบ) แล้วจึงไปข้อ 2
 
 ---
 
@@ -229,6 +229,27 @@ select json_build_object(
 | `self_update_policy` | มีคำว่า `is_active IS TRUE` |
 | `app_users_upd_cols` | `["avatar_url","full_name","is_active"]` (เท่าเดิม) |
 | `guard_trigger` | `true` |
+
+**ตัวกัน 0028 (อ่านอย่างเดียว ใช้หลังรัน 0028 ในข้อ 1.5 และรันซ้ำหลัง 0026/0027)**
+
+```sql
+select json_build_object(
+ 'guard_owner_rule', (select pg_get_functiondef('public.guard_app_users_update()'::regprocedure) like '%only an owner can change is_active on an owner account%'),
+ 'guard_base_rules', (select pg_get_functiondef('public.guard_app_users_update()'::regprocedure) like '%id, email and is_owner cannot be changed%'
+                     and pg_get_functiondef('public.guard_app_users_update()'::regprocedure) like '%cannot be changed on your own account%'),
+ 'guard_trigger_uses_fn', exists(select 1 from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+                                 where t.tgname = 'trg_guard_app_users_update' and not t.tgisinternal
+                                   and p.proname = 'guard_app_users_update'),
+ 'migration_0028', exists(select 1 from supabase_migrations.schema_migrations where version = '0028')
+)::text as result;
+```
+
+| ค่า | ต้องเป็น |
+|---|---|
+| `guard_owner_rule` | `true` (ถ้า `false` แปลว่า 0028 ยังไม่มีผล ให้หยุดและรายงาน ห้ามไปข้อ 2) |
+| `guard_base_rules` | `true` (กฎเดิมของ 0024 ยังอยู่) |
+| `guard_trigger_uses_fn` | `true` |
+| `migration_0028` | `true` |
 
 ### 3.2 เว็บจริง (ยังไม่เปิด /work)
 
@@ -365,8 +386,19 @@ commit;
 
 ใช้เมื่อหลังรัน 0028 คนที่ควรปิด/เปิดบัญชีพนักงานทั่วไปได้ทำไม่ได้ หรือการแก้ `app_users` ขึ้น error ที่ไม่ควรเกิด · **ถอนแล้วช่อง M1 กลับมาเปิด** (HR ที่มี `people:edit` ปิดบัญชี owner ได้อีก) จึงต้องได้เจ้าของอนุมัติก่อน และถ้ารัน 0026 แล้ว ควรถอน 0026 (ข้อ 5.3) ด้วย หรือบันทึกว่าเจ้าของรับความเสี่ยง (ทาง ข ในข้อ 1.5)
 
-- ทางที่ดีที่สุด: ใช้แถว `guard_app_users_update` ใน CSV จากข้อ 1.4 โดยรันข้อความในช่อง `definition` ตามที่บันทึกไว้ (เป็นคำสั่ง `CREATE OR REPLACE FUNCTION` อยู่แล้ว) แล้วรัน 2 บรรทัดท้ายของบล็อกข้างล่าง (`delete …` และ `notify …`)
-- ถ้าไม่มี CSV: ใช้ค่าเดิมจาก `0024_security_owner_flag_leave_guard.sql` ด้านล่าง (0028 แก้แค่ตัวฟังก์ชันนี้ ไม่ได้แก้ trigger, สิทธิ์, policy หรือข้อมูล)
+- ทางที่ดีที่สุด: ใช้แถว `guard_app_users_update` ใน CSV จากข้อ 1.4
+  - **ใช้ได้เฉพาะ CSV ที่เก็บก่อนรัน 0028** ถ้าเก็บหลังรัน CSV จะมีตัวกันแบบ 0028 อยู่แล้ว (ช่อง `definition` มีคำว่า `only an owner can change is_active`) ห้ามใช้ ให้ใช้ทางสำรองข้อถัดไปแทน
+  - ช่อง `definition` เป็นคำสั่ง `CREATE OR REPLACE FUNCTION` ที่ลงท้ายด้วย `$function$` ไม่มี `;` ให้วางในบล็อกนี้แล้วเติม `;` ท้ายเอง
+
+```sql
+begin;
+-- วางข้อความในช่อง definition ของแถว guard_app_users_update จาก CSV ตรงนี้ แล้วเติม ; ท้าย
+delete from supabase_migrations.schema_migrations where version = '0028';
+notify pgrst, 'reload schema';
+commit;
+```
+
+- ทางสำรอง (ไม่มี CSV ที่เก็บก่อนรัน 0028): ใช้ค่าเดิมจาก `0024_security_owner_flag_leave_guard.sql` ด้านล่าง · 0028 แทนที่ตัวฟังก์ชันนี้ และลบแล้วสร้าง trigger `trg_guard_app_users_update` ใหม่ด้วยนิยามเดียวกับ 0024 (ผลเหมือนเดิม) ไม่ได้แก้สิทธิ์ policy หรือข้อมูล
 
 ```sql
 begin;
@@ -399,7 +431,7 @@ notify pgrst, 'reload schema';
 commit;
 ```
 
-ไม่ต้องสร้าง trigger ใหม่ trigger `trg_guard_app_users_update` ยังชี้ฟังก์ชันชื่อเดิม
+ไม่ต้องสร้าง trigger ใหม่: trigger `trg_guard_app_users_update` ที่ 0028 สร้างไว้ใช้นิยามเดียวกับ 0024 และชี้ฟังก์ชันชื่อเดิม
 
 **ตรวจหลังถอน 0028 (อ่านอย่างเดียว)**
 
