@@ -66,8 +66,9 @@ test("path ปกติยังผ่านครบ ทั้ง query แล�
 });
 
 test("ทุกจุด redirect หลังล็อกอินใช้ localReturnPath ตัวเดียวกัน", () => {
-  assert.match(read("app/login/page.tsx"), /const next = localReturnPath\(params\.get\("next"\), "\/dashboard"\);/);
-  assert.match(read("app/auth/callback/route.ts"), /const next = localReturnPath\(searchParams\.get\("next"\), "\/dashboard"\);/);
+  // ปลายทางตั้งต้นขึ้นกับโดเมน (work.yuendeaw.com → "/", ที่อื่น → "/dashboard") ดู tests/work-site.test.cjs
+  assert.match(read("app/login/page.tsx"), /localReturnPath\(params\.get\("next"\), defaultReturnPath\(window\.location\.host\)\)/);
+  assert.match(read("app/auth/callback/route.ts"), /const next = localReturnPath\(searchParams\.get\("next"\), defaultReturnPath\(request\.headers\.get\("host"\)\)\);/);
   assert.match(read("app/auth/employee-check/route.ts"), /NextResponse\.redirect\(new URL\(localReturnPath\(url\.searchParams\.get\("next"\)\), url\.origin\)\)/);
   assert.match(read("app/auth/office/start/route.ts"), /next: localReturnPath\(incoming\.searchParams\.get\("next"\)/);
   assert.match(read("app/auth/office/callback/route.ts"), /NextResponse\.redirect\(new URL\(localReturnPath\(flow\.next\), config\.origin\)\)/);

@@ -13,17 +13,23 @@ import { StatusToastHost } from "@/components/StatusToast";
 import { cn } from "@/lib/utils";
 
 type NavGroup = { section: string; items: { key: string; label: string; href: string; icon: string }[] };
+/** Header identity. Work host: own title, home "/", and "/" counts as the /work page for the menu. */
+export type ShellBrand = { title: string; subtitle: string; homeHref: string; rootPath?: string };
+const PEOPLE_BRAND: ShellBrand = { title: "People OS", subtitle: "ยืนเดี่ยว · YuenDeaw", homeHref: "/dashboard" };
 
 export function AppShell({
   nav,
   user,
+  brand = PEOPLE_BRAND,
   children,
 }: {
   nav: NavGroup[];
   user: { name: string; email: string; roleLabel: string };
+  brand?: ShellBrand;
   children: React.ReactNode;
 }) {
-  const pathname = usePathname();
+  const rawPath = usePathname();
+  const pathname = rawPath === "/" && brand.rootPath ? brand.rootPath : rawPath;
   const router = useRouter();
   const [open, setOpen] = useState(false);
 
@@ -36,11 +42,11 @@ export function AppShell({
 
   const SidebarInner = (
     <div className="flex h-full flex-col">
-      <Link href="/dashboard" className="flex items-center gap-2.5 px-5 h-16 shrink-0">
+      <Link href={brand.homeHref} className="flex items-center gap-2.5 px-5 h-16 shrink-0">
         <Logo size={38} />
         <div className="leading-tight">
-          <div className="font-extrabold tracking-tight">People OS</div>
-          <div className="text-[11px] text-muted">ยืนเดี่ยว · YuenDeaw</div>
+          <div className="font-extrabold tracking-tight">{brand.title}</div>
+          <div className="text-[11px] text-muted">{brand.subtitle}</div>
         </div>
       </Link>
 
@@ -77,7 +83,7 @@ export function AppShell({
           <button onClick={() => setOpen(true)} aria-label="เปิดเมนู" aria-expanded={open} className="p-2 -ml-2">
             <Icon name="Menu" className="size-5" />
           </button>
-          <span className="font-extrabold">People OS</span>
+          <span className="font-extrabold">{brand.title}</span>
           <div className="flex items-center gap-1">
             <NotificationBell />
             <Avatar name={user.name} size={30} />
@@ -117,6 +123,10 @@ function MobileDrawer({ onClose, children }: { onClose: () => void; children: Re
  */
 function SidebarNav({ nav, pathname, onNavigate }: { nav: NavGroup[]; pathname: string; onNavigate: () => void }) {
   const ref = useRef<HTMLElement>(null);
+  // Only the most specific match is active (e.g. /work/settings lights "ตั้งค่างาน", not also /work).
+  const activeHref = nav.flatMap(g => g.items.map(i => i.href))
+    .filter(h => pathname === h || pathname.startsWith(h + "/"))
+    .sort((a, b) => b.length - a.length)[0];
   const [more, setMore] = useState(false);
   const measure = useCallback(() => {
     const el = ref.current;
@@ -141,7 +151,7 @@ function SidebarNav({ nav, pathname, onNavigate }: { nav: NavGroup[]; pathname: 
             </div>
             <div className="space-y-0.5">
               {group.items.map((item) => {
-                const active = pathname === item.href || pathname.startsWith(item.href + "/");
+                const active = item.href === activeHref;
                 return (
                   <Link
                     key={item.key}

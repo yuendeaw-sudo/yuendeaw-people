@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Icon } from "@/components/Icon";
 import { Logo } from "@/components/Logo";
 import { localReturnPath } from "@/lib/office-policy";
+import { defaultReturnPath } from "@/lib/work-site";
 import { loginPageError, translateAuthError } from "@/lib/login-messages";
 
 export default function LoginPage() {
@@ -19,7 +20,8 @@ export default function LoginPage() {
 function LoginInner() {
   const router = useRouter();
   const params = useSearchParams();
-  const next = localReturnPath(params.get("next"), "/dashboard");
+  // Read the host only in handlers (never during server render): the Work host returns to its own home.
+  const returnPath = () => localReturnPath(params.get("next"), defaultReturnPath(window.location.host));
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -32,6 +34,7 @@ function LoginInner() {
     setError(null);
     const supabase = createClient();
     const origin = window.location.origin;
+    const next = returnPath();
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: { redirectTo: `${origin}/auth/callback?next=${encodeURIComponent(next)}` },
@@ -51,6 +54,7 @@ function LoginInner() {
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) setError(translate(error.message));
     else {
+      const next = returnPath();
       router.push(`/auth/employee-check?next=${encodeURIComponent(next)}`);
       router.refresh();
     }
