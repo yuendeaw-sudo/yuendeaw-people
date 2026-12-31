@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Icon } from "@/components/Icon";
 import { Logo } from "@/components/Logo";
 import { localReturnPath } from "@/lib/office-policy";
+import { loginPageError, translateAuthError } from "@/lib/login-messages";
 
 export default function LoginPage() {
   return (
@@ -24,9 +25,7 @@ function LoginInner() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [showEmail, setShowEmail] = useState(false);
-  const [error, setError] = useState<string | null>(
-    params.get("error") === "employee" ? "บัญชีนี้ไม่มีสิทธิ์เข้าออฟฟิศ ต้องเป็นบัญชีพนักงานปัจจุบันที่ HR เพิ่มไว้เท่านั้น" : params.get("error") === "directory" ? "ยังตรวจทะเบียนพนักงานไม่ได้ กรุณาลองใหม่อีกครั้ง" : params.get("error") === "oauth" ? "เข้าสู่ระบบด้วย Google ไม่สำเร็จ ลองอีกครั้ง" : null
-  );
+  const [error, setError] = useState<string | null>(loginPageError(params.get("error")));
 
   async function google() {
     setLoading(true);
@@ -108,7 +107,7 @@ function LoginInner() {
           </p>
 
           {error && (
-            <p className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2 mt-4">{error}</p>
+            <p role="alert" data-login-error="" className="text-sm text-rose bg-rose-soft rounded-lg px-3 py-2 mt-4">{error}</p>
           )}
 
           {/* Admin fallback — email + password */}
@@ -172,7 +171,5 @@ function GoogleMark() {
 }
 
 function translate(msg: string) {
-  if (/invalid login credentials/i.test(msg)) return "อีเมลหรือรหัสผ่านไม่ถูกต้อง";
-  if (/email not confirmed/i.test(msg)) return "กรุณายืนยันอีเมลก่อนเข้าใช้งาน";
-  return msg;
+  return translateAuthError(msg);
 }

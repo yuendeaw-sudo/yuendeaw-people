@@ -104,7 +104,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
     stage("Owner explicit schedule "+width+(emptyOnly?" zero-project":""));
     const a=await settings(owner,width,emptyOnly?undefined:projectA),b=await settings(owner,width,emptyOnly?undefined:projectA);
     const scheduleWeek=emptyOnly?(width===1280?"2027-02-08":"2027-02-15"):(width===1280?"2027-02-22":"2027-03-01");
-    const region=p=>p.getByRole("region",{name:"ตารางเวลาทำงาน (Owner)"});
+    const region=p=>p.getByRole("region",{name:"ตารางเวลาทำงาน"});
     const choose=async p=>{
      const panel=region(p);
      await panel.locator("[name=scheduleEmployee]").selectOption(member.employee);
@@ -218,7 +218,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
    const enrollmentEmployeeId=randomUUID(),created=await ok(admin.auth.admin.createUser({email:"browser-enrollment-"+randomUUID()+"@example.invalid",password:randomUUID()+"Aa1!",email_confirm:true}),"browser enrollment synthetic account");
    const enrollmentUserId=created.user.id;
    let enrollmentPage,stalePage;
-   const region=page=>page.getByRole("region",{name:"เปิดสิทธิ์ People Work"});
+   const region=page=>page.getByRole("region",{name:"เปิดสิทธิ์ใช้ระบบงาน"});
    const selectCandidate=panel=>panel.locator("[name=enrollmentEmployee]").selectOption(enrollmentEmployeeId);
    const submitEnrollment=panel=>panel.getByRole("button",{name:"เปิดสิทธิ์พนักงาน",exact:true}).click();
    const assertDenied=panel=>panel.getByText("ไม่สามารถยืนยันการเปิดสิทธิ์ได้ กรุณาโหลดหน้าใหม่",{exact:true}).waitFor();
@@ -230,7 +230,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
      const home=await open(owner,width);
      try{
       await home.page.getByRole("status").filter({hasText:"ยังไม่มีโปรเจกต์ที่คุณอยู่"}).waitFor();
-      assert.equal(await home.page.getByRole("region",{name:"เปิดสิทธิ์ People Work"}).count(),0);
+      assert.equal(await home.page.getByRole("region",{name:"เปิดสิทธิ์ใช้ระบบงาน"}).count(),0);
       assert.equal(await home.page.locator("button",{hasText:"+ งานใหม่"}).count(),0);
       assert.equal(await home.page.getByRole("link",{name:"⚙︎ ตั้งค่างาน"}).getAttribute("href"),"/work/settings");
      }finally{await home.context.close();}
@@ -242,7 +242,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
         assert.equal(await nonowner.page.getByRole("link",{name:/ตั้งค่างาน/}).count(),0);
        }
        assert.equal(await region(nonowner.page).count(),0);
-       assert.equal(await nonowner.page.getByRole("region",{name:"สร้างโปรเจกต์ Work"}).count(),0);
+       assert.equal(await nonowner.page.getByRole("region",{name:"สร้างโปรเจกต์งาน"}).count(),0);
        assert.deepEqual(nonowner.errors,[]);
       }finally{await nonowner.context.close();}
      }
@@ -278,7 +278,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
     await selectCandidate(panel);
     await selectCandidate(stalePanel);
     await submitEnrollment(panel);
-    await panel.getByText("เปิดสิทธิ์ People Work สำเร็จ กรุณาโหลดหน้าใหม่",{exact:true}).waitFor();
+    await panel.getByText("เปิดสิทธิ์ใช้ระบบงานสำเร็จ กรุณาโหลดหน้าใหม่",{exact:true}).waitFor();
     const audit=await readAudit();
     assert.equal(audit.length,1);assert.equal(audit[0].actor_employee_id,owner.employee);
     stage("Enrollment stale duplicate submission "+width);
@@ -312,7 +312,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
     const creator=await settings(owner,width);
     let projectId;
     try{
-     const panel=creator.page.getByRole("region",{name:"สร้างโปรเจกต์ Work"});
+     const panel=creator.page.getByRole("region",{name:"สร้างโปรเจกต์งาน"});
      await panel.locator("[name=workProjectName]").fill("Fixture first project "+width);
      sql("update public.app_users set is_active=false where id="+uuid(owner.id)+";");
      try{
@@ -369,7 +369,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
    stage("PM open and hydrate "+width);
    const manager=await open(pm,width,projectA);
    await ready(manager.page,"pm",width);
-   for(const name of ["จัดการสิทธิ์โปรเจกต์","เปิดสิทธิ์ People Work","สร้างโปรเจกต์ Work"])assert.equal(await manager.page.getByRole("region",{name}).count(),0);
+   for(const name of ["จัดการสิทธิ์โปรเจกต์","เปิดสิทธิ์ใช้ระบบงาน","สร้างโปรเจกต์งาน"])assert.equal(await manager.page.getByRole("region",{name}).count(),0);
    const title="Action PM "+width;
    stage("PM create "+width);
    await create(manager.page,title);

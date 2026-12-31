@@ -1,12 +1,12 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
-import { workPreviewEnabled } from "./work-preview-gate";
+import { workEnabled } from "./work-preview-gate";
 import { dispatchSessionWorkCommand, type WorkCommandScope } from "./work-session-command";
 import type { WorkOperation, WorkCommandResult } from "./work-commands";
 
 // Defense in depth: a new route or Server Action must not bypass the preview boundary.
 async function createWorkClient(){
-  if(!workPreviewEnabled(process.env))throw new Error("Work preview disabled");
+  if(!workEnabled(process.env))throw new Error("Work preview disabled");
   return createClient();
 }
 

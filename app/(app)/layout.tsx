@@ -1,15 +1,17 @@
 import { redirect } from "next/navigation";
-import { getAccessContext } from "@/lib/auth";
+import { getAccessResult } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { visibleNav } from "@/lib/permissions";
 import { AppShell } from "@/components/AppShell";
-import { workPreviewEnabled } from "@/lib/work-preview-gate";
+import { workEnabled } from "@/lib/work-preview-gate";
 import { withWorkShellLink } from "@/lib/work-navigation";
 import { loadSessionWorkDirectory } from "@/lib/work-project-read-server";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const ctx = await getAccessContext();
-  if (!ctx) redirect("/login");
+  const { ctx, unavailable } = await getAccessResult();
+  // ไม่มีสิทธิ์ (เช่นบัญชีถูกปิด) → บอกเหตุแบบกลาง ๆ บนหน้าเข้าสู่ระบบ เงื่อนไขการกันเหมือนเดิม
+  // อ่านข้อมูลบัญชีไม่สำเร็จชั่วคราว → ยังกันไว้ แต่บอกว่าระบบขัดข้อง ให้ลองใหม่
+  if (!ctx) redirect(unavailable ? "/login?error=unavailable" : "/login?error=access");
   // Allowlist: only the owner or someone linked to an employee record gets in.
   // Anyone else (e.g. a Google login that isn't on the team) waits for an invite.
   if (!ctx.isOwner && !ctx.employeeId) redirect("/pending");
@@ -47,7 +49,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   const nav = await withWorkShellLink(
     visibleNav(ctx, { isMentor, isIntern }),
-    workPreviewEnabled(process.env),
+    workEnabled(process.env),
     ctx.employeeId,
     loadSessionWorkDirectory,
   );

@@ -2,29 +2,31 @@
 import { useState } from "react";
 import { WorkWeeklyGrid } from "./WorkWeeklyGrid";
 import { StatusBadge } from "./WorkTaskOverview";
-import { WORK_TEXT, dueWords, hoursText } from "@/lib/work-labels";
+import { PROJECT_ONLY, WORK_TEXT, dueWords, hoursText } from "@/lib/work-labels";
 import { filterTeam, type BoardTask, type TeamFilter, type TeamPerson } from "@/lib/work-board";
 
-type Counts = { due: number; over: number; blocked: number; waiting: number };
+type Counts = { due: number; over: number; risk: number; blocked: number; waiting: number };
 /** Team (PM/owner, spec B4). Summary chips toggle a filter; "รอคนรับ" jumps to the queue. */
-export function WorkTeam({ people, counts, weekStart, today, onOpen, onQueue }: { people: readonly TeamPerson[]; counts: Counts; weekStart: string; today: string; onOpen: (t: BoardTask) => void; onQueue: () => void }) {
+export function WorkTeam({ people, counts, weekStart, week, today, onOpen, onQueue }: { people: readonly TeamPerson[]; counts: Counts; weekStart: string; week: string; today: string; onOpen: (t: BoardTask) => void; onQueue: () => void }) {
   const [filter, setFilter] = useState<TeamFilter | null>(null);
   const chip = (id: TeamFilter, label: string) => <button type="button" aria-pressed={filter === id} onClick={() => setFilter(filter === id ? null : id)}
     className={"min-h-11 shrink-0 rounded-full border px-3 text-sm font-semibold " + (filter === id ? "border-ink bg-ink text-white" : "border-sand bg-surface text-ink")}>{label}</button>;
   const shown = filterTeam(people, filter, weekStart);
   return <div className="space-y-3">
     <div role="group" aria-label="สรุปและตัวกรองทีม" className="flex flex-wrap gap-2">
-      {chip("due", "ส่งสัปดาห์นี้ " + counts.due)}
-      {chip("over", "ล้น " + counts.over + " คน")}
+      {chip("due", "ส่ง" + week + " " + counts.due)}
+      {chip("over", "ล้นแล้ว " + counts.over + " คน")}
+      {chip("risk", "อาจล้น " + counts.risk + " คน")}
       {chip("blocked", "ติดปัญหา " + counts.blocked)}
       <button type="button" onClick={onQueue} className="min-h-11 shrink-0 rounded-full border border-sand bg-surface px-3 text-sm font-semibold">รอคนรับ {counts.waiting}</button>
     </div>
-    <div className="text-sm text-muted"><p>คนที่ล้นอยู่บนสุด · เฉพาะโปรเจกต์ที่เลือก</p>
+    <div className="text-sm text-muted"><p>คนที่ล้นแล้ว (รวมคนที่ล้นบางวัน) อยู่บนสุด ตามด้วยคนที่อาจล้น</p>
+      <p data-work-scope="" className="font-semibold text-ink">ภาระงาน {PROJECT_ONLY} · ยังไม่รวมงานจากโปรเจกต์อื่น</p>
       <details className="mt-1 text-xs"><summary className="inline-flex min-h-11 cursor-pointer items-center font-semibold text-ink">ⓘ ตัวเลขคิดยังไง</summary>
-        <span className="block pb-2">แผน = ชั่วโมงที่จัดลงวันในสัปดาห์นี้ · พร้อม = เวลาทำงานหลังหักวันลาและวันหยุด แต่ยังไม่หักแผนงาน · ไม่รวมแผนจากโปรเจกต์อื่น · รับเพิ่มได้ ต่ำกว่า 70% · กำลังดี 70–100% · ล้นแล้ว เกิน 100% · ล้นวัน… = รวมทั้งสัปดาห์ไม่ล้นแต่มีบางวันล้น · ยังประเมินไม่ได้ = ยังไม่มีตารางเวลาทำงาน · เวลารายงานไม่ใช่เวลาที่อนุมัติ</span>
+        <span className="block pb-2">แผน = ชั่วโมงที่จัดลงวันใน{week} · ค้างยังไม่ลงวัน (ลายทแยง) = ชั่วโมงที่มอบแล้วในงานที่ยังไม่ปิด แต่ยังไม่จัดลงวันไหน นับตั้งแต่สัปดาห์นี้เป็นต้นไป · พร้อม = เวลาทำงานหลังหักวันลาและวันหยุด แต่ยังไม่หักแผนงาน · ไม่รวมงานจากโปรเจกต์อื่น · รับเพิ่มได้ = แผน + ค้าง ต่ำกว่า 70% · กำลังดี 70–100% · อาจล้น = แผน + ค้าง เกิน 100% · ล้นแล้ว = แผนที่ลงวันแล้วเกิน 100% · ล้นวัน… (ป้ายสีแดงอ่อน) = รวมทั้งสัปดาห์ไม่ล้นแต่มีบางวันล้น (ช่องวันสีแดง) · ชิป “ล้นแล้ว” นับคนที่ล้นทั้งสัปดาห์และคนที่ล้นบางวัน · ชิป “อาจล้น” นับเฉพาะคนที่เกินเพราะชั่วโมงค้างยังไม่ลงวัน · คนหนึ่งอยู่ได้ชิปเดียว · ในรายการงาน: ลงวัน = ชั่วโมงที่จัดลงวันใน{week} · ค้าง = ชั่วโมงที่มอบแต่ยังไม่ลงวัน · มอบ = ชั่วโมงที่มอบไว้ทั้งหมด · ยังประเมินไม่ได้ = ยังไม่มีตารางเวลาทำงาน · เวลารายงานไม่ใช่เวลาที่อนุมัติ</span>
       </details>
     </div>
-    <WorkWeeklyGrid people={shown} weekStart={weekStart} today={today} onOpen={onOpen} />
+    <WorkWeeklyGrid people={shown} weekStart={weekStart} week={week} today={today} onOpen={onOpen} />
   </div>;
 }
 

@@ -1,6 +1,6 @@
-// Draft People route: open only on localhost QA or a Preview pointed at people-qa with PEOPLE_WORK_QA=1; production is always notFound().
+// People Work route: localhost QA, a Preview on people-qa with PEOPLE_WORK_QA=1, or production with PEOPLE_WORK_LIVE=1 (see lib/work-preview-gate.ts). Otherwise notFound().
 import { notFound } from "next/navigation";
-import { workPreviewEnabled } from "@/lib/work-preview-gate";
+import { workEnabled } from "@/lib/work-preview-gate";
 import { WorkWorkspaceNavigation } from "@/components/work/WorkWorkspaceNavigation";
 import { loadSessionWorkOwner, loadSessionWorkNavigation } from "@/lib/work-project-read-server";
 import { runSessionWorkCommand } from "@/lib/work-command-server";
@@ -8,7 +8,7 @@ import { resolveView } from "@/lib/work-board";
 import { WORK_TEXT } from "@/lib/work-labels";
 import type { WorkOperation } from "@/lib/work-commands";
 export const dynamic = "force-dynamic";
-function enabled(){return workPreviewEnabled(process.env);}
+function enabled(){return workEnabled(process.env);}
 const settingsLink=<a href="/work/settings" className="inline-flex min-h-11 items-center rounded-full border border-sand px-4 text-sm font-semibold">⚙︎ ตั้งค่างาน</a>;
 export default async function Page({searchParams}:{searchParams:Promise<{project?:string;week?:string;view?:string}>}){
   if(!enabled())notFound();

@@ -67,16 +67,16 @@ test("PPL-67 L4: no hard-coded #7a5200 in the leave, OT, payroll and intern file
     assert.match(read(f), /\btext-amber-ink\b/, f);
   }
   for (const f of ["components/leave/SpecialLeaveForm.tsx", "components/leave/LeaveRequestForm.tsx"]) assert.match(read(f), /" ring-2 ring-amber-ink"/, f + ": full-strength outline");
-  // components/work is held for the /work round (PPL-72); everything else must use the token
-  assert.deepEqual(hits(/#7a5200/i).filter((h) => !h.startsWith("components/work/")), []);
+  // components/work joined in WORK-PREP-1-FIX: no raw #7a5200 anywhere, use the token
+  assert.deepEqual(hits(/#7a5200/i), []);
 });
 
 // PPL-78: one dark amber everywhere outside /work — the old Badge amber #9a6b06 and Tailwind amber-700 become amber-ink
 const mix = (fg, a, bg) => "#" + rgb(fg).map((v, i) => Math.round(v * a + rgb(bg)[i] * (1 - a)).toString(16).padStart(2, "0")).join("");
-test("PPL-78: no #9a6b06 or amber-700 in app/ and components/ (components/work held for PPL-72) · the 7 spots use text-amber-ink", () => {
-  const outsideWork = (h) => !h.startsWith("components/work/");
-  assert.deepEqual(hits(/#9a6b06/i).filter(outsideWork), [], "#9a6b06 (4.14:1 on amber-soft)");
-  assert.deepEqual(hits(/\bamber-700\b/).filter(outsideWork), [], "Tailwind amber-700");
+test("PPL-78: no #9a6b06 or amber-700 in app/ and components/ (components/work included) · the 7 spots use text-amber-ink", () => {
+  // components/work included since WORK-PREP-1-FIX
+  assert.deepEqual(hits(/#9a6b06/i), [], "#9a6b06 (4.14:1 on amber-soft)");
+  assert.deepEqual(hits(/\bamber-700\b/), [], "Tailwind amber-700");
   const spots = [
     ["components/subscriptions/RenewControls.tsx", /"bg-amber-soft text-amber-ink"/],
     ["components/quests/QuestCard.tsx", /<div className="font-semibold text-amber-ink mb-0\.5">ข้อความจาก Owner<\/div>/],

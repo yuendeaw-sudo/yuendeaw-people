@@ -3,7 +3,7 @@ import { decodeOwnerWeekSchedule, normalizeScheduleMinutes, validScheduleWeek, t
 import { loadWorkNavigationState } from "./work-navigation";
 import { decodeWorkDirectory, type WorkDirectory } from "./work-directory";
 import { createClient } from "@/lib/supabase/server";
-import { workPreviewEnabled } from "./work-preview-gate";
+import { workEnabled } from "./work-preview-gate";
 import { decodeProjectSnapshot, type ProjectSnapshot } from "./work-project-snapshot";
 import { COMPANY_HOLIDAYS } from "./company-calendar";
 import { decodeScopedCapacity } from "./work-capacity-snapshot";
@@ -11,7 +11,7 @@ import { buildWorkWorkspace, type WorkWorkspace } from "./work-workspace";
 
 // Defense in depth: a new route or Server Action must not bypass the preview boundary.
 async function createWorkClient(){
-  if(!workPreviewEnabled(process.env))throw new Error("Work preview disabled");
+  if(!workEnabled(process.env))throw new Error("Work preview disabled");
   return createClient();
 }
 
@@ -136,7 +136,7 @@ export async function enrollSessionEmployee(expectedActor:string,employeeId:unkn
   if(result.error)return denied;
   const after=await loadSessionEnrollmentRoster(expectedActor);
   if(!after||after.rows.some(r=>r.employeeId===employeeId))return denied;
-  return {ok:true,message:"เปิดสิทธิ์ People Work สำเร็จ กรุณาโหลดหน้าใหม่"};
+  return {ok:true,message:"เปิดสิทธิ์ใช้ระบบงานสำเร็จ กรุณาโหลดหน้าใหม่"};
  }catch{return denied;}
 }
 

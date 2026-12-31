@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getAccessContext } from "@/lib/auth";
+import { getAccessResult } from "@/lib/auth";
 import { Logo } from "@/components/Logo";
 import { Icon } from "@/components/Icon";
 import { SignOutButton } from "@/components/SignOutButton";
@@ -7,8 +7,8 @@ import { SignOutButton } from "@/components/SignOutButton";
 // Logged in, but not yet linked to an employee record and not the owner.
 // They need an invite from HR. Friendly holding page — not a dead end.
 export default async function PendingPage() {
-  const ctx = await getAccessContext();
-  if (!ctx) redirect("/login");
+  const { ctx, unavailable } = await getAccessResult();
+  if (!ctx) redirect(unavailable ? "/login?error=unavailable" : "/login?error=access");
   if (ctx.isOwner || ctx.employeeId) redirect("/dashboard");
 
   return (

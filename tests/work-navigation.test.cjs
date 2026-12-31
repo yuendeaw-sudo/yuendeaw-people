@@ -51,7 +51,7 @@ test("refresh uses fresh authorized directory and rejects stale scope or missing
  ]) assert.equal(navLib.acceptWorkNavigationRefresh(n,candidate),null);
 });
 
-const {workPreviewEnabled}=load("lib/work-preview-gate.ts");
+const {workPreviewEnabled,workLiveEnabled,workEnabled}=load("lib/work-preview-gate.ts");
 test("Work route requires explicit disposable local development gate",()=>{
  const local={NODE_ENV:"development",WORK_COOKIE_QA:"1",NEXT_PUBLIC_SUPABASE_URL:"http://127.0.0.1:54321"};
  assert.equal(workPreviewEnabled(local),true);
@@ -99,6 +99,26 @@ test("shell Work entry requires matching active directory, not legacy role or pr
  assert.equal(await navLib.withWorkShellLink(groups,true,id(8),async()=>{throw Error("unavailable");}),groups);
 });
 
+test("Production /work opens only with PEOPLE_WORK_LIVE=1 on the production project in Vercel production",()=>{
+ const live={PEOPLE_WORK_LIVE:"1",NEXT_PUBLIC_SUPABASE_URL:"https://bhvbkqcporxbfobehvns.supabase.co",VERCEL_ENV:"production"};
+ assert.equal(workLiveEnabled(live),true);
+ assert.equal(workEnabled(live),true);
+ assert.equal(workPreviewEnabled(live),false,"preview gate (and /traffic-board) stays closed on production");
+ assert.equal(workEnabled({}),false);
+ for(const patch of [
+  {PEOPLE_WORK_LIVE:undefined},{PEOPLE_WORK_LIVE:"0"},{PEOPLE_WORK_LIVE:"true"},{PEOPLE_WORK_LIVE:"1 "},
+  {VERCEL_ENV:undefined},{VERCEL_ENV:"preview"},{VERCEL_ENV:"development"},
+  {NEXT_PUBLIC_SUPABASE_URL:"https://tijwqmrcbudokiyixlzz.supabase.co"},
+  {NEXT_PUBLIC_SUPABASE_URL:"https://bhvbkqcporxbfobehvns.supabase.co/"},
+  {NEXT_PUBLIC_SUPABASE_URL:"https://example.invalid"},{NEXT_PUBLIC_SUPABASE_URL:undefined}
+ ]){assert.equal(workLiveEnabled({...live,...patch}),false);assert.equal(workEnabled({...live,...patch}),false);}
+ // QA flag never opens production; live flag never opens a Preview.
+ assert.equal(workEnabled({PEOPLE_WORK_QA:"1",NEXT_PUBLIC_SUPABASE_URL:"https://bhvbkqcporxbfobehvns.supabase.co",VERCEL_ENV:"production"}),false);
+ assert.equal(workEnabled({PEOPLE_WORK_LIVE:"1",NEXT_PUBLIC_SUPABASE_URL:"https://bhvbkqcporxbfobehvns.supabase.co",VERCEL_ENV:"preview"}),false);
+ const qa={PEOPLE_WORK_QA:"1",NEXT_PUBLIC_SUPABASE_URL:"https://tijwqmrcbudokiyixlzz.supabase.co",VERCEL_ENV:"preview"};
+ assert.equal(workEnabled(qa),true,"existing people-qa Preview keeps working");
+ assert.equal(workEnabled({...qa,PEOPLE_WORK_LIVE:"1"}),true);
+});
 test("actual Work routes: /work links owner settings only; /work/settings is owner-only",async()=>{
  const React=require("react"),{renderToStaticMarkup}=require("react-dom/server");
  const {createLoader}=require("./work-ui-load.cjs");
@@ -106,7 +126,7 @@ test("actual Work routes: /work links owner settings only; /work/settings is own
  const server={loadSessionWorkNavigation:async()=>state,loadSessionWorkDirectory:async()=>state.directory,loadSessionWorkOwner:async actor=>{assert.equal(actor,id(8));ownerReads++;return owner;},loadSessionEnrollmentRoster:async actor=>{assert.equal(actor,id(8));reads++;return roster;},loadSessionScheduleRoster:async actor=>{assert.equal(actor,id(8));scheduleReads++;return roster;},loadSessionOwnerRoster:async()=>null};
  const mocks={
   "next/navigation":{notFound:()=>{throw Error("not found");}},
-  "@/lib/work-preview-gate":{workPreviewEnabled:()=>true},
+  "@/lib/work-preview-gate":{workEnabled:()=>true},
   "@/components/work/WorkWorkspaceNavigation":{WorkWorkspaceNavigation:({view,isOwner})=>React.createElement("div",null,"Workspace "+view+" owner="+isOwner)},
   "@/components/work/WorkOwnerRoles":{WorkOwnerRoles:()=>null,WorkOwnerEnrollment:()=>React.createElement("div",null,"Enrollment panel"),WorkOwnerProjectCreate:()=>React.createElement("div",null,"Project creation panel"),WorkOwnerSchedule:({initialWeek})=>React.createElement("div",null,"Schedule panel "+initialWeek)},
   "@/lib/work-project-read-server":server,

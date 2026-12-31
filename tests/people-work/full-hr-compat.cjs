@@ -54,10 +54,12 @@ const create = (a,p) => a.c.rpc("work_create_task",{p_project:p,p_title:"Fixture
 async function main() {
   const hr=path.join(root,"supabase/migrations"), work=path.join(root,"db/people-work");
   const migrations=fs.readdirSync(hr).filter(f=>f.endsWith(".sql")).sort();
-  assert.deepEqual(migrations.map(f=>f.slice(0,4)),["0001","0002","0003","0004","0005","0006","0007","0008","0009","0010","0011","0012","0013","0015","0016","0017","0018","0019","0020","0021","0024","0025","0026","0027","0031"],"Migration chain changed; review before applying");
+  assert.deepEqual(migrations.map(f=>f.slice(0,4)),["0001","0002","0003","0004","0005","0006","0007","0008","0009","0010","0011","0012","0013","0015","0016","0017","0018","0019","0020","0021","0024","0025","0026","0027","0028","0031"],"Migration chain changed; review before applying");
   const workMigration="0027_people_work_initial.sql";
-  // 0031 (DATA-18 leave quota guard) comes after Work; Work stays the last migration before it.
-  assert.equal(migrations[migrations.indexOf("0031_leave_quota_guard.sql")-1],workMigration);
+  // 0028 (M1 owner account guard) only replaces the 0024 trigger body and comes right after Work;
+  // 0031 (DATA-18 leave quota guard) comes after it.
+  assert.equal(migrations[migrations.indexOf("0028_owner_account_guard.sql")-1],workMigration);
+  assert.equal(migrations[migrations.indexOf("0031_leave_quota_guard.sql")-1],"0028_owner_account_guard.sql");
   const drafts=fs.readdirSync(work).filter(f=>/^draft-(?:00[1-9]|010)-.*\.sql$/.test(f)).sort();
   assert.deepEqual(drafts,["draft-001-task-boundary.sql","draft-002-daily-plan.sql","draft-003-reported-time.sql","draft-004-project-snapshot.sql","draft-005-capacity.sql","draft-006-project-directory.sql","draft-007-project-role-admin.sql","draft-008-enrollment.sql","draft-009-project-creation.sql","draft-010-schedule-provisioning.sql"]);
   // Full HR exercises the exact tracked migration, not a substituted draft.
@@ -252,6 +254,23 @@ async function main() {
   console.log("Full HR owner project creation and idempotent audit passed");
   await require("./full-hr-route-authority.cjs")({cfg,api,admin,owner,member,outsider,ok,root,fixture:path.dirname(process.argv[2])});
   await require("./full-hr-privileged-rls.cjs")({admin,owner,pm,member,outsider,ok,sql,root});
+  // M1 (0028): people:edit alone cannot change an owner account's is_active; other accounts and owners are unchanged.
+  const hrAdmin=await actor("hr-admin");
+  for(const x of [owner,legacy,outsider]) await ok(admin.from("app_users").update({is_active:true}).eq("id",x.user),"trusted M1 fixture status");
+  const hrRole=await ok(admin.from("roles").select("id").eq("key","hr_admin").single(),"hr_admin role");
+  await ok(admin.from("employee_roles").insert({employee_id:hrAdmin.employee,role_id:hrRole.id}),"hr_admin role assignment");
+  const ownerSuspend=await hrAdmin.c.from("app_users").update({is_active:false}).eq("id",owner.user).select("is_active");
+  assert.ok(ownerSuspend.error,"people:edit suspended an owner account");
+  assert.equal(ownerSuspend.error.code,"42501");
+  assert.equal((await ok(admin.from("app_users").select("is_active").eq("id",owner.user).single(),"owner readback after HR attempt")).is_active,true);
+  assert.deepEqual(await ok(hrAdmin.c.from("app_users").update({is_active:false}).eq("id",outsider.user).select("is_active"),"people:edit suspends a non-owner"),[{is_active:false}]);
+  assert.deepEqual(await ok(hrAdmin.c.from("app_users").update({is_active:true}).eq("id",outsider.user).select("is_active"),"people:edit restores a non-owner"),[{is_active:true}]);
+  assert.deepEqual(await ok(legacy.c.from("app_users").update({is_active:false}).eq("id",owner.user).select("is_active"),"owner suspends another owner"),[{is_active:false}]);
+  await ok(admin.from("app_users").update({is_active:true}).eq("id",owner.user),"trusted owner restoration");
+  await denied(owner.c.from("app_users").update({is_active:false}).eq("id",owner.user),"owner self-suspension");
+  await denied(hrAdmin.c.from("app_users").update({is_owner:false}).eq("id",owner.user),"people:edit owner flag write");
+  assert.deepEqual(await ok(admin.from("app_users").select("is_owner,is_active").eq("id",owner.user).single(),"owner final readback"),{is_owner:true,is_active:true});
+  console.log("Full HR M1 (0028): people:edit cannot change an owner account's is_active; non-owner accounts and owners unchanged");
   // Write only the tracked observation, never substitute candidate results.
   if(process.argv[3]) fs.writeFileSync(process.argv[3],JSON.stringify(trackedWorkAuthority),{mode:0o600,flag:"wx"});
 }

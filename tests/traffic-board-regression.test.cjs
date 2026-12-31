@@ -103,7 +103,9 @@ test("legacy Traffic Board shares local-only Work gate before any identity or em
   const closed=[
     {},{...local,NODE_ENV:"production"},{...local,VERCEL_ENV:"preview"},
     {...local,NEXT_PUBLIC_SUPABASE_URL:"https://example.invalid"},
-    {...local,SUPABASE_SERVICE_ROLE_KEY:"fixture-only"},{...local,WORK_COOKIE_QA:"0"}
+    {...local,SUPABASE_SERVICE_ROLE_KEY:"fixture-only"},{...local,WORK_COOKIE_QA:"0"},
+    // /work production release flag must not open the legacy Traffic Board.
+    {PEOPLE_WORK_LIVE:"1",NEXT_PUBLIC_SUPABASE_URL:"https://bhvbkqcporxbfobehvns.supabase.co",VERCEL_ENV:"production"}
   ];
   async function inspect(env,ctx,expected,authCount,clientCount){
     const exports={};let authReads=0,clientReads=0;
@@ -139,6 +141,7 @@ test("every Work session adapter fails closed before creating a hosted client", 
   vm.runInNewContext(compile("lib/work-preview-gate.ts"),{exports:gate});
   vm.runInNewContext(compile("lib/work-owner-roles.ts"),{exports:roles});
   const local={NODE_ENV:"development",WORK_COOKIE_QA:"1",NEXT_PUBLIC_SUPABASE_URL:"http://127.0.0.1:54321"};
+  const live={PEOPLE_WORK_LIVE:"1",NEXT_PUBLIC_SUPABASE_URL:"https://bhvbkqcporxbfobehvns.supabase.co",VERCEL_ENV:"production"};
   const id="00000000-0000-0000-0000-000000000001",week="2027-04-12",minutes=Array(7).fill(null);
   const reads={
     loadSessionProjectSnapshot:[id,week],loadSessionProjectWorkspace:[id,week],
@@ -153,7 +156,10 @@ test("every Work session adapter fails closed before creating a hosted client", 
   for(const env of [{}, {...local,NODE_ENV:"production"}, {...local,VERCEL:"1"},
     {...local,VERCEL_ENV:"preview"}, {...local,NEXT_PUBLIC_VERCEL_ENV:"preview"},
     {...local,NEXT_PUBLIC_SUPABASE_URL:"https://example.invalid"},
-    {...local,SUPABASE_SERVICE_ROLE_KEY:"fixture-only"}, {...local,WORK_COOKIE_QA:"0"},local]){
+    {...local,SUPABASE_SERVICE_ROLE_KEY:"fixture-only"}, {...local,WORK_COOKIE_QA:"0"},
+    {...live,VERCEL_ENV:"preview"}, {...live,PEOPLE_WORK_LIVE:"0"},
+    {...live,NEXT_PUBLIC_SUPABASE_URL:"https://example.invalid"},local,live]){
+    const open=env===local||env===live;
     let clientReads=0;
     const deps={
       "server-only":{},"./work-preview-gate":gate,"./work-owner-roles":roles,
@@ -175,7 +181,7 @@ test("every Work session adapter fails closed before creating a hosted client", 
     for(const [name,args] of Object.entries(reads)){
       const before=clientReads;
       const result=await adapters[name](...args);
-      assert.equal(clientReads-before,env===local?1:0,name);
+      assert.equal(clientReads-before,open?1:0,name);
       assert.ok(result===null||result===false||result.ok===false||result.state==="unavailable"||
         (result.directory?.state==="unavailable"&&result.initial?.state==="unavailable"),name);
     }
@@ -184,6 +190,6 @@ test("every Work session adapter fails closed before creating a hosted client", 
     assert.equal((await command.runSessionWorkCommand("create",{},{
       actorId:id,projectId:id,mode:"manager"
     })).ok,false);
-    assert.equal(clientReads-before,env===local?1:0);
+    assert.equal(clientReads-before,open?1:0);
   }
 });

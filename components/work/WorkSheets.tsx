@@ -3,13 +3,14 @@ import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Modal, ModalTitle } from "@/components/Modal";
 import { WorkTaskFacts } from "./WorkTaskOverview";
 import { LoadBadge } from "./WorkWeeklyGrid";
-import { WORK_TEXT, assignWarning, hoursText, hoursToMinutes, minutesToHours, statusActions, type StatusAction } from "@/lib/work-labels";
+import { PROJECT_ONLY, WORK_TEXT, assignHoursHint, assignHoursProblem, assignWarning, dateShort, hoursText, hoursToMinutes, keepTogether, minutesToHours, statusActions, type StatusAction } from "@/lib/work-labels";
 import type { AssignCandidate, BoardTask } from "@/lib/work-board";
 import type { WorkCommandMode, WorkOperation } from "@/lib/work-commands";
 import type { WorkOption } from "@/lib/work-form-options";
 
-/** Runs one command, then the workspace reloads. Resolves to null when saved, else a message. */
-export type RunWork = (op: WorkOperation, input: Record<string, string>) => Promise<string | null>;
+/** Runs one command, then the workspace reloads. Resolves to null when saved, else a message.
+ * saved: optional words for the notice, e.g. "มอบให้ … 8 ชม. แล้ว ✓" (default WORK_TEXT.saved). */
+export type RunWork = (op: WorkOperation, input: Record<string, string>, saved?: string) => Promise<string | null>;
 
 const field = "block min-h-11 w-full min-w-0 rounded-lg border border-sand bg-white px-3 text-base";
 const labelCls = "block space-y-1 text-sm font-medium";
@@ -35,11 +36,11 @@ function useSend(run: RunWork, done: () => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const lock = useRef(false);
-  async function send(op: WorkOperation, input: Record<string, string>) {
+  async function send(op: WorkOperation, input: Record<string, string>, saved?: string) {
     if (lock.current) return;
     lock.current = true; setBusy(true); setError(null);
     try {
-      const message = await run(op, input);
+      const message = await run(op, input, saved);
       if (message === null) done(); else setError(message);
     } finally { lock.current = false; setBusy(false); }
   }
@@ -54,9 +55,10 @@ function minutesFrom(value: FormDataEntryValue | null, min: number, maxHours: nu
   if (minutes === null || minutes < min || minutes > maxHours * 60) return { error: "ใส่ชั่วโมงเป็นตัวเลข " + (min ? "ตั้งแต่ 0.25" : "ตั้งแต่ 0") + " ถึง " + maxHours + " ชม." };
   return String(minutes);
 }
-function HoursInput({ label, value, onChange, max, min = 0.25, name = "hours", hint }: { label: string; value: string; onChange: (v: string) => void; max: number; min?: number; name?: string; hint?: string }) {
+function HoursInput({ label, value, onChange, max, min = 0.25, name = "hours", hint, describedBy, invalid }: { label: string; value: string; onChange: (v: string) => void; max: number; min?: number; name?: string; hint?: string; describedBy?: string; invalid?: boolean }) {
   return <label className={labelCls}><span>{label}</span>
-    <input className={field} type="number" inputMode="decimal" name={name} required min={min} max={max} step={0.25} value={value} onChange={e => onChange(e.target.value)} />
+    <input className={field} type="number" inputMode="decimal" name={name} required min={min} max={max} step={0.25} value={value} onChange={e => onChange(e.target.value)}
+      aria-describedby={describedBy} aria-invalid={invalid || undefined} />
     {hint && <span className={"block font-normal " + note}>{hint}</span>}
   </label>;
 }
@@ -80,8 +82,8 @@ function dueFrom(data: FormData) {
 type Panel = "editOwn" | "reschedule" | "unassign" | "plan" | "report";
 const OPS: [WorkOperation, string][] = [["editOwn", "แก้ไข"], ["reschedule", "เปลี่ยนกำหนดส่ง"], ["assign", "มอบหมาย"], ["unassign", "ถอนผู้รับผิดชอบ"], ["plan", "จัดเวลารายวัน"], ["report", "บันทึกเวลา"]];
 
-export function TaskSheet({ task, mode, today, weekStart, people, disabled, initialPanel, run, move, assign, onClose }: {
-  task: BoardTask; mode: WorkCommandMode; today: string; weekStart: string; people: readonly string[] | null; disabled: boolean;
+export function TaskSheet({ task, mode, today, weekStart, week, people, disabled, initialPanel, run, move, assign, onClose }: {
+  task: BoardTask; mode: WorkCommandMode; today: string; weekStart: string; week: string; people: readonly string[] | null; disabled: boolean;
   initialPanel?: Panel | null; run: RunWork; move: (t: BoardTask, a: StatusAction) => void; assign: (t: BoardTask) => void; onClose: () => void;
 }) {
   const [panel, setPanel] = useState<Panel | null>(initialPanel ?? null);
@@ -91,7 +93,7 @@ export function TaskSheet({ task, mode, today, weekStart, people, disabled, init
   const ops = OPS.filter(([op]) => allowed.includes(op));
   const option = task.option;
   return <Sheet title={task.title} onClose={onClose}>
-    <WorkTaskFacts task={task} today={today} people={people} />
+    <WorkTaskFacts task={task} today={today} people={people} week={week} />
     {moves.length > 0 ? <div role="group" aria-label="เปลี่ยนสถานะ" className="mt-4 flex flex-wrap gap-2">
       {moves.map(a => <button key={a.status} type="button" disabled={disabled} onClick={() => { onClose(); move(task, a); }}
         className={(a === actions?.primary ? primaryBtn : quietBtn) + " flex-1"}>{a.label}</button>)}
@@ -173,13 +175,13 @@ function PlanForm({ task, weekStart, today, run, done }: { task: BoardTask; week
     e.preventDefault();
     const minutes = minutesFrom(value, 0, maxHours);
     if (typeof minutes !== "string") return setError(cleanupOnly ? "คนนี้ไม่พร้อมรับงานเพิ่ม ลดหรือล้างเวลาเดิมได้เท่านั้น" : minutes.error);
-    void send("plan", { task: task.id, employee, date, minutes });
+    void send("plan", { task: task.id, employee, date, minutes }, "จัดเวลา " + dateShort(date) + " " + hoursText(Number(minutes)) + " แล้ว ✓");
   }
   return <form onSubmit={submit} aria-label="จัดเวลารายวัน"><fieldset disabled={busy} className="space-y-3">
     <label className={labelCls}><span>ใคร</span><select className={field} name="employee" value={employee} onChange={e => { setEmployee(e.target.value); setHours(null); }}>{people.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
     <label className={labelCls}><span>วัน</span><input className={field} type="date" name="date" required value={date} min={weekStart} max={weekEnd} onChange={e => { setDate(e.target.value); setHours(null); }} /></label>
     <HoursInput label="รวมชั่วโมงของวันนั้น" value={value} min={0} max={maxHours} onChange={setHours} hint={"ตอนนี้จัดไว้ " + hoursText(existing) + " · ใส่ยอดรวมของวัน ไม่ใช่เวลาที่เพิ่ม · 0 = ล้าง"} />
-    {cleanupOnly && <p className="text-xs text-[#7a5200]">คนนี้ไม่พร้อมรับงานเพิ่ม ลดหรือล้างเวลาเดิมได้เท่านั้น</p>}
+    {cleanupOnly && <p className="text-xs text-amber-ink">คนนี้ไม่พร้อมรับงานเพิ่ม ลดหรือล้างเวลาเดิมได้เท่านั้น</p>}
     <Problem error={error} />
     <button type="submit" disabled={!employee} className={primaryBtn + " w-full"}>{busy ? "กำลังบันทึก…" : "บันทึกเวลารายวัน"}</button>
   </fieldset></form>;
@@ -197,7 +199,7 @@ export function ReportForm({ task, today, run, done }: { task: BoardTask; today:
     e.preventDefault();
     const minutes = minutesFrom(value, 0, 24);
     if (typeof minutes !== "string") return setError(minutes.error);
-    void send("report", { task: task.id, date, minutes });
+    void send("report", { task: task.id, date, minutes }, "บันทึกเวลา " + hoursText(Number(minutes)) + " แล้ว ✓");
   }
   return <form onSubmit={submit} aria-label="บันทึกเวลา"><fieldset disabled={busy} className="space-y-3">
     <label className={labelCls}><span>วันที่</span><input className={field} type="date" name="date" required value={date} min="1900-01-01" max={today} onChange={e => { setDate(e.target.value); setHours(null); }} /></label>
@@ -219,36 +221,51 @@ export function ReportSheet({ task, today, run, onClose }: { task: BoardTask; to
 }
 
 // ---------- assign (queue) ----------
+/** R3-1: no line break inside "(เฉพาะโปรเจกต์นี้)" or between a number and "ชม.". Screen readers get the same sentence. */
+function KeepTogether({ text }: { text: string }) {
+  return <>{keepTogether(text).map((part, i) => i % 2 ? <span key={i} className="whitespace-nowrap">{part}</span> : part)}</>;
+}
 /** People with the most room first; the warning never blocks (spec B5). */
-export function AssignSheet({ task, candidates, run, onClose }: { task: BoardTask; candidates: readonly AssignCandidate[]; run: RunWork; onClose: () => void }) {
+export function AssignSheet({ task, candidates, week, run, onClose }: { task: BoardTask; candidates: readonly AssignCandidate[]; week: string; run: RunWork; onClose: () => void }) {
   const [employee, setEmployee] = useState(candidates[0]?.id ?? "");
   const chosen = candidates.find(c => c.id === employee) ?? null;
   const [hours, setHours] = useState<string | null>(null);
   const value = hours ?? String(minutesToHours(chosen?.allocationMinutes ?? task.estimateMinutes));
   const minutes = hoursToMinutes(value);
-  const add = minutes === null ? 0 : Math.max(0, minutes - (chosen?.allocationMinutes ?? 0));
-  const warning = chosen?.row ? assignWarning(chosen.row.plannedMinutes, chosen.row.availableMinutes, chosen.row.days, add) : null;
+  // R3-4: the change from what this person holds now; negative when hours go down.
+  const add = minutes === null ? 0 : minutes - (chosen?.allocationMinutes ?? 0);
+  const cutLimit = chosen?.row?.taskHours?.[task.id]?.pendingMinutes ?? 0;
+  // R5-5: hours that cannot be assigned get the app's own Thai words (not the browser's), and no load warning.
+  const problem = assignHoursProblem(value);
+  const warning = !problem && chosen?.row ? assignWarning(chosen.row.plannedMinutes, chosen.row.availableMinutes, chosen.row.days, add, week, chosen.row.pendingMinutes, cutLimit) : null;
   const { busy, error, setError, send } = useSend(run, onClose);
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (problem) return setError(problem);
     const m = minutesFrom(value, 1, 1680);
     if (typeof m !== "string") return setError(m.error);
-    if (employee) void send("assign", { task: task.id, employee, minutes: m });
+    if (chosen) void send("assign", { task: task.id, employee: chosen.id, minutes: m }, "มอบให้ " + chosen.label.replace(/ \(.*\)$/, "") + " " + hoursText(Number(m)) + " แล้ว ✓");
   }
   return <Sheet title={"ส่งให้… " + task.title} onClose={onClose}>
-    <form onSubmit={submit}><fieldset disabled={busy} className="space-y-3">
-      <fieldset className="space-y-2"><legend className="mb-1 text-sm font-medium">เลือกคน · ว่างมากอยู่บน</legend>
+    <form onSubmit={submit} noValidate><fieldset disabled={busy} className="space-y-3">
+      <fieldset className="space-y-2"><legend className="mb-1 text-sm font-medium">เลือกคน · ว่างมากอยู่บน <span className="font-normal text-muted">· นับ{week} <span className="whitespace-nowrap">{PROJECT_ONLY}</span></span></legend>
         {candidates.map(c => <label key={c.id} className={"flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border p-3 " + (employee === c.id ? "border-ink bg-sand/40" : "border-sand")}>
           <input type="radio" name="employee" value={c.id} checked={employee === c.id} onChange={() => { setEmployee(c.id); setHours(null); }} className="h-5 w-5 shrink-0 accent-ink" />
           <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="break-words font-semibold">{c.label}</span><LoadBadge load={c.load} /></span>
-            <span className={"block " + note}>แผน {hoursText(c.row?.plannedMinutes ?? null)} / พร้อม {hoursText(c.row?.availableMinutes ?? null)}{c.assigned ? " · รับงานนี้อยู่แล้ว" : ""}</span></span>
+            <span className={"block " + note}>แผน {hoursText(c.row?.plannedMinutes ?? null)} / พร้อม {hoursText(c.row?.availableMinutes ?? null)}{c.row && c.row.pendingMinutes > 0 ? <span className="font-semibold text-amber-ink"> · +{hoursText(c.row.pendingMinutes)} ค้างยังไม่ลงวัน</span> : null}{c.assigned ? " · รับงานนี้อยู่แล้ว" : ""}</span></span>
         </label>)}
         {!candidates.length && <p className="text-sm text-muted">ยังไม่มีคนที่รับงานนี้ได้</p>}
       </fieldset>
-      <HoursInput label="ชั่วโมงที่มอบ" value={value} onChange={setHours} max={1680} hint="ค่าเริ่มต้น = ประมาณการของงาน" />
-      {warning && <p role="note" className="rounded-lg bg-amber-soft p-2 text-sm font-semibold text-[#7a5200]">⚠︎ {warning} · ยังมอบได้</p>}
+      <HoursInput label="ชั่วโมงที่มอบ" value={value} onChange={setHours} max={1680} hint={assignHoursHint(chosen?.allocationMinutes)}
+        describedBy="work-assign-check" invalid={problem !== null} />
+      {/* R5-3: a live region that is always there, so a screen reader reads the warning when typing changes it. */}
+      <div id="work-assign-check" aria-live="polite" aria-atomic="true" data-assign-live="">
+        {problem ? <p data-assign-problem="" className="rounded-lg bg-rose-soft p-2 text-sm font-semibold text-red-800">{problem}</p>
+          : warning && <p role="note" data-assign-warning="" className="rounded-lg bg-amber-soft p-2 text-sm font-semibold text-amber-ink">⚠︎ <KeepTogether text={warning} /> · ยังมอบได้</p>}
+      </div>
       <Problem error={error} />
-      <button type="submit" disabled={!employee} className={primaryBtn + " w-full"}>{busy ? "กำลังบันทึก…" : "มอบงาน"}</button>
+      <button type="submit" disabled={!chosen} aria-describedby={!chosen && candidates.length > 0 ? "work-assign-why" : undefined} className={primaryBtn + " w-full"}>{busy ? "กำลังบันทึก…" : "มอบงาน"}</button>
+      {!chosen && candidates.length > 0 && <p id="work-assign-why" className={note}>เลือกคนก่อน จึงจะมอบงานได้</p>}
     </fieldset></form>
   </Sheet>;
 }
@@ -261,7 +278,7 @@ export function CreateSheet({ projects, projectId, run, onClose }: { projects: r
     e.preventDefault();
     const data = new FormData(e.currentTarget), minutes = minutesFrom(hours, 1, 1680);
     if (typeof minutes !== "string") return setError(minutes.error);
-    void send("create", { project: String(data.get("project") ?? ""), title: String(data.get("title") ?? ""), minutes, start: "", due: dueFrom(data) });
+    void send("create", { project: String(data.get("project") ?? ""), title: String(data.get("title") ?? ""), minutes, start: "", due: dueFrom(data) }, "สร้างงานแล้ว ✓");
   }
   return <Sheet title="งานใหม่" onClose={onClose}>
     <form onSubmit={submit}><fieldset disabled={busy} className="space-y-3">
