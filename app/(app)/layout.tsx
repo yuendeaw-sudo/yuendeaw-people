@@ -1,4 +1,5 @@
-import { redirect } from "next/navigation";
+import { headers } from "next/headers";
+import { notFound, redirect } from "next/navigation";
 import { getAccessResult } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { visibleNav } from "@/lib/permissions";
@@ -6,6 +7,7 @@ import { AppShell } from "@/components/AppShell";
 import { workEnabled } from "@/lib/work-preview-gate";
 import { withWorkShellLink } from "@/lib/work-navigation";
 import { loadSessionWorkDirectory } from "@/lib/work-project-read-server";
+import { isWorkSiteHost, workSiteNav } from "@/lib/work-site";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { ctx, unavailable } = await getAccessResult();
@@ -45,6 +47,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       isIntern = (emp as any).employment_types?.key === "intern";
     }
     isMentor = (myInterns?.length ?? 0) > 0;
+  }
+
+  // work.yuendeaw.com: Work menu only, no HR items (middleware already sends HR paths to People OS).
+  if (isWorkSiteHost((await headers()).get("host"))) {
+    if (!workEnabled(process.env)) notFound();
+    return (
+      <AppShell nav={workSiteNav(ctx.isOwner)} user={{ name, email: ctx.email, roleLabel }}
+        brand={{ title: "งานยืนเดี่ยว", subtitle: "Work · YuenDeaw", homeHref: "/", rootPath: "/work" }}>
+        {children}
+      </AppShell>
+    );
   }
 
   const nav = await withWorkShellLink(

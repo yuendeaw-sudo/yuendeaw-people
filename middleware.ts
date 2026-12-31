@@ -1,10 +1,17 @@
 import { createServerClient } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
+import { isWorkSiteHost, peopleSiteUrl, workSiteAllows, workSiteNeedsSession } from "@/lib/work-site";
 
 export async function middleware(request: NextRequest) {
   if (["/robots.txt", "/sitemap.xml"].includes(request.nextUrl.pathname)) return NextResponse.next();
   // The AI gateway verifies its own host-bound office session on every request.
   if (request.nextUrl.hostname === "aioffice.yuendeaw.com") return NextResponse.next();
+  // work.yuendeaw.com renders only the Work workspace; People OS pages live on people.yuendeaw.com.
+  // Same Host header the beforeFiles rewrite and the layout read (nextUrl can carry the server bind host).
+  const workHost = isWorkSiteHost(request.headers.get("host") ?? request.nextUrl.hostname);
+  if (workHost && !workSiteAllows(request.nextUrl.pathname)) {
+    return NextResponse.redirect(peopleSiteUrl(request.nextUrl.pathname, request.nextUrl.search));
+  }
   // The standalone internship presentation contains no HR data or live application API.
   // Match this namespace exactly; all existing staff routes retain session checks.
   const publicInternshipPath = request.nextUrl.pathname;
@@ -41,14 +48,15 @@ export async function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname;
 
   // Public routes (no auth required)
-  const isPublic =
+  // On the Work host "/" is the Work home, so a signed-out visitor signs in first.
+  const isPublic = !(workHost && workSiteNeedsSession(path)) && (
     path === "/" ||
     path === "/office" ||
     path === "/oauth/consent" ||
     path.startsWith("/login") ||
     path.startsWith("/apply") || // public application forms
     path.startsWith("/api") || // API routes self-authorize (cron secret, session, etc.)
-    path.startsWith("/auth");
+    path.startsWith("/auth"));
 
   if (!user && !isPublic) {
     const url = new URL("/login", request.url);
