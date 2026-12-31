@@ -3,7 +3,7 @@ import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Modal, ModalTitle } from "@/components/Modal";
 import { WorkTaskFacts } from "./WorkTaskOverview";
 import { LoadBadge } from "./WorkWeeklyGrid";
-import { PROJECT_ONLY, WORK_TEXT, assignWarning, dateShort, hoursText, hoursToMinutes, keepTogether, minutesToHours, statusActions, type StatusAction } from "@/lib/work-labels";
+import { PROJECT_ONLY, WORK_TEXT, assignHoursHint, assignHoursProblem, assignWarning, dateShort, hoursText, hoursToMinutes, keepTogether, minutesToHours, statusActions, type StatusAction } from "@/lib/work-labels";
 import type { AssignCandidate, BoardTask } from "@/lib/work-board";
 import type { WorkCommandMode, WorkOperation } from "@/lib/work-commands";
 import type { WorkOption } from "@/lib/work-form-options";
@@ -55,9 +55,10 @@ function minutesFrom(value: FormDataEntryValue | null, min: number, maxHours: nu
   if (minutes === null || minutes < min || minutes > maxHours * 60) return { error: "ใส่ชั่วโมงเป็นตัวเลข " + (min ? "ตั้งแต่ 0.25" : "ตั้งแต่ 0") + " ถึง " + maxHours + " ชม." };
   return String(minutes);
 }
-function HoursInput({ label, value, onChange, max, min = 0.25, name = "hours", hint }: { label: string; value: string; onChange: (v: string) => void; max: number; min?: number; name?: string; hint?: string }) {
+function HoursInput({ label, value, onChange, max, min = 0.25, name = "hours", hint, describedBy, invalid }: { label: string; value: string; onChange: (v: string) => void; max: number; min?: number; name?: string; hint?: string; describedBy?: string; invalid?: boolean }) {
   return <label className={labelCls}><span>{label}</span>
-    <input className={field} type="number" inputMode="decimal" name={name} required min={min} max={max} step={0.25} value={value} onChange={e => onChange(e.target.value)} />
+    <input className={field} type="number" inputMode="decimal" name={name} required min={min} max={max} step={0.25} value={value} onChange={e => onChange(e.target.value)}
+      aria-describedby={describedBy} aria-invalid={invalid || undefined} />
     {hint && <span className={"block font-normal " + note}>{hint}</span>}
   </label>;
 }
@@ -81,8 +82,8 @@ function dueFrom(data: FormData) {
 type Panel = "editOwn" | "reschedule" | "unassign" | "plan" | "report";
 const OPS: [WorkOperation, string][] = [["editOwn", "แก้ไข"], ["reschedule", "เปลี่ยนกำหนดส่ง"], ["assign", "มอบหมาย"], ["unassign", "ถอนผู้รับผิดชอบ"], ["plan", "จัดเวลารายวัน"], ["report", "บันทึกเวลา"]];
 
-export function TaskSheet({ task, mode, today, weekStart, people, disabled, initialPanel, run, move, assign, onClose }: {
-  task: BoardTask; mode: WorkCommandMode; today: string; weekStart: string; people: readonly string[] | null; disabled: boolean;
+export function TaskSheet({ task, mode, today, weekStart, week, people, disabled, initialPanel, run, move, assign, onClose }: {
+  task: BoardTask; mode: WorkCommandMode; today: string; weekStart: string; week: string; people: readonly string[] | null; disabled: boolean;
   initialPanel?: Panel | null; run: RunWork; move: (t: BoardTask, a: StatusAction) => void; assign: (t: BoardTask) => void; onClose: () => void;
 }) {
   const [panel, setPanel] = useState<Panel | null>(initialPanel ?? null);
@@ -92,7 +93,7 @@ export function TaskSheet({ task, mode, today, weekStart, people, disabled, init
   const ops = OPS.filter(([op]) => allowed.includes(op));
   const option = task.option;
   return <Sheet title={task.title} onClose={onClose}>
-    <WorkTaskFacts task={task} today={today} people={people} />
+    <WorkTaskFacts task={task} today={today} people={people} week={week} />
     {moves.length > 0 ? <div role="group" aria-label="เปลี่ยนสถานะ" className="mt-4 flex flex-wrap gap-2">
       {moves.map(a => <button key={a.status} type="button" disabled={disabled} onClick={() => { onClose(); move(task, a); }}
         className={(a === actions?.primary ? primaryBtn : quietBtn) + " flex-1"}>{a.label}</button>)}
@@ -234,16 +235,19 @@ export function AssignSheet({ task, candidates, week, run, onClose }: { task: Bo
   // R3-4: the change from what this person holds now; negative when hours go down.
   const add = minutes === null ? 0 : minutes - (chosen?.allocationMinutes ?? 0);
   const cutLimit = chosen?.row?.taskHours?.[task.id]?.pendingMinutes ?? 0;
-  const warning = chosen?.row ? assignWarning(chosen.row.plannedMinutes, chosen.row.availableMinutes, chosen.row.days, add, week, chosen.row.pendingMinutes, cutLimit) : null;
+  // R5-5: hours that cannot be assigned get the app's own Thai words (not the browser's), and no load warning.
+  const problem = assignHoursProblem(value);
+  const warning = !problem && chosen?.row ? assignWarning(chosen.row.plannedMinutes, chosen.row.availableMinutes, chosen.row.days, add, week, chosen.row.pendingMinutes, cutLimit) : null;
   const { busy, error, setError, send } = useSend(run, onClose);
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (problem) return setError(problem);
     const m = minutesFrom(value, 1, 1680);
     if (typeof m !== "string") return setError(m.error);
     if (chosen) void send("assign", { task: task.id, employee: chosen.id, minutes: m }, "มอบให้ " + chosen.label.replace(/ \(.*\)$/, "") + " " + hoursText(Number(m)) + " แล้ว ✓");
   }
   return <Sheet title={"ส่งให้… " + task.title} onClose={onClose}>
-    <form onSubmit={submit}><fieldset disabled={busy} className="space-y-3">
+    <form onSubmit={submit} noValidate><fieldset disabled={busy} className="space-y-3">
       <fieldset className="space-y-2"><legend className="mb-1 text-sm font-medium">เลือกคน · ว่างมากอยู่บน <span className="font-normal text-muted">· นับ{week} <span className="whitespace-nowrap">{PROJECT_ONLY}</span></span></legend>
         {candidates.map(c => <label key={c.id} className={"flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border p-3 " + (employee === c.id ? "border-ink bg-sand/40" : "border-sand")}>
           <input type="radio" name="employee" value={c.id} checked={employee === c.id} onChange={() => { setEmployee(c.id); setHours(null); }} className="h-5 w-5 shrink-0 accent-ink" />
@@ -252,8 +256,13 @@ export function AssignSheet({ task, candidates, week, run, onClose }: { task: Bo
         </label>)}
         {!candidates.length && <p className="text-sm text-muted">ยังไม่มีคนที่รับงานนี้ได้</p>}
       </fieldset>
-      <HoursInput label="ชั่วโมงที่มอบ" value={value} onChange={setHours} max={1680} hint="ค่าเริ่มต้น = ประมาณการของงาน" />
-      {warning && <p role="note" data-assign-warning="" className="rounded-lg bg-amber-soft p-2 text-sm font-semibold text-amber-ink">⚠︎ <KeepTogether text={warning} /> · ยังมอบได้</p>}
+      <HoursInput label="ชั่วโมงที่มอบ" value={value} onChange={setHours} max={1680} hint={assignHoursHint(chosen?.allocationMinutes)}
+        describedBy="work-assign-check" invalid={problem !== null} />
+      {/* R5-3: a live region that is always there, so a screen reader reads the warning when typing changes it. */}
+      <div id="work-assign-check" aria-live="polite" aria-atomic="true" data-assign-live="">
+        {problem ? <p data-assign-problem="" className="rounded-lg bg-rose-soft p-2 text-sm font-semibold text-red-800">{problem}</p>
+          : warning && <p role="note" data-assign-warning="" className="rounded-lg bg-amber-soft p-2 text-sm font-semibold text-amber-ink">⚠︎ <KeepTogether text={warning} /> · ยังมอบได้</p>}
+      </div>
       <Problem error={error} />
       <button type="submit" disabled={!chosen} aria-describedby={!chosen && candidates.length > 0 ? "work-assign-why" : undefined} className={primaryBtn + " w-full"}>{busy ? "กำลังบันทึก…" : "มอบงาน"}</button>
       {!chosen && candidates.length > 0 && <p id="work-assign-why" className={note}>เลือกคนก่อน จึงจะมอบงานได้</p>}

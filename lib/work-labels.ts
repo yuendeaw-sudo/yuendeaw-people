@@ -146,7 +146,9 @@ export function loadInfo(planned: number | null, available: number | null, days:
  * Hours on days already over → "ล้นแล้ว" like the badge (R3-5); otherwise the overflow comes
  * from hours not on a day yet (pending or these new hours), so it is "อาจล้น" (N2).
  * When one day is already over (badge "ล้นวัน…"), the warning starts with the same words so
- * the badge and the warning never disagree (R4-2). */
+ * the badge and the warning never disagree (R4-2).
+ * R5-5: "อาจล้นสัปดาห์หน้าอยู่แล้ว 4 ชม." reads as one phrase; a space stays only after a date
+ * range ("สัปดาห์ 11–17 ม.ค. อยู่แล้ว"). */
 export function assignWarning(planned: number | null, available: number | null, days: readonly LoadDay[], addMinutes: number, week: string, pending = 0, cutLimit = Infinity): string | null {
   if (planned === null || available === null) return null;
   const cut = addMinutes < 0 ? Math.min(-addMinutes, Math.max(0, cutLimit), Math.max(0, pending)) : 0;
@@ -160,7 +162,7 @@ export function assignWarning(planned: number | null, available: number | null, 
       : addMinutes < 0 ? " · ครั้งนี้ลด " + hoursText(-addMinutes) + (cut < -addMinutes ? " (ชั่วโมงที่ลงวันแล้วยังนับอยู่)" : "")
       : " · ครั้งนี้ไม่เพิ่มชั่วโมง";
     const head = sure ? "ล้นแล้ว" + week + (addMinutes === 0 ? " เกิน " : addMinutes > 0 ? " · รวมงานนี้เกิน " : " · ลดแล้วยังเกิน ") + hoursText(after)
-      : addMinutes === 0 ? "อาจล้น" + week + " อยู่แล้ว " + hoursText(after)
+      : addMinutes === 0 ? "อาจล้น" + week + (/[\u0E00-\u0E7F]$/.test(week) ? "" : " ") + "อยู่แล้ว " + hoursText(after)
       : "อาจล้น" + week + " " + hoursText(after) + " ถ้ารวมชั่วโมงที่ยังไม่ลงวัน";
     return (dayOver && !sure ? dayOver + " · " : "") + head + tail + " " + PROJECT_ONLY;
   }
@@ -176,9 +178,19 @@ export function dueLabel(due: string | null, today: string, closed = false): { t
 }
 /** R3-1: pieces of a sentence that must not break across lines: "(เฉพาะโปรเจกต์นี้)" (Thai word
  * breaking split it mid-word) and a number with its unit ("22 ชม."). R4-1: also "ครั้งนี้"
- * (split as "ครั้ง/นี้ลด" at 390). Odd indexes are the kept pieces. */
+ * (split as "ครั้ง/นี้ลด" at 390). R5-1: also "ยังไม่ลงวัน" / "ลงวัน" (split as "ยังไม่ลง/วัน"
+ * at 360). Odd indexes are the kept pieces. */
 export function keepTogether(text: string): string[] {
-  return text.split(/(\(เฉพาะโปรเจกต์นี้\)|ครั้งนี้|\d+(?:\.\d+)? (?:ชม\.|น\.))/);
+  return text.split(/(\(เฉพาะโปรเจกต์นี้\)|ครั้งนี้|(?:ยังไม่)?ลงวัน|\d+(?:\.\d+)? (?:ชม\.|น\.))/);
+}
+/** R5-6: the hours box starts at what this person holds now, else the task estimate. */
+export function assignHoursHint(allocationMinutes: number | null | undefined): string {
+  return allocationMinutes != null ? "ค่าเริ่มต้น = ชั่วโมงที่มอบไว้ตอนนี้ " + hoursText(allocationMinutes) : "ค่าเริ่มต้น = ประมาณการของงาน";
+}
+/** R5-5: the app's own words for hours that cannot be assigned (empty, 0, below 0.25, too many). */
+export function assignHoursProblem(value: string, maxHours = 1680): string | null {
+  const minutes = hoursToMinutes(value);
+  return minutes === null || minutes < 15 || minutes > maxHours * 60 ? "ใส่ชั่วโมงเป็นตัวเลข ตั้งแต่ 0.25 ถึง " + maxHours + " ชม." : null;
 }
 
 // ---------- messages (B7/B8) ----------

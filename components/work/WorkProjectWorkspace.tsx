@@ -39,11 +39,33 @@ export function WorkProjectWorkspace({ initial, submit, reload, view: requested,
   const refreshing = useRef(false);
   const timer = useRef<number | null>(null);
   const viewTabs = useRef<(HTMLButtonElement | null)[]>([]);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  const returnTo = useRef<{ el: HTMLElement | null; taskId: string; undone: boolean } | null>(null);
+  const pendingId = pending?.task.id ?? null;
   const mode = data.state === "ready" ? data.model.mode : "employee";
   const views = viewsFor(mode);
   const view: WorkView = requested && views.includes(requested) ? requested : views[views.length > 1 ? 1 : 0];
 
   useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current); }, []);
+  // R5-4: while a move waits, focus sits on "เลิกทำ" so a keyboard user reaches it at once
+  // (Enter or Esc undoes). When the bar goes away, focus goes back to the task, not to the page.
+  useEffect(() => {
+    if (pendingId) {
+      const active = document.activeElement;
+      returnTo.current = { el: active instanceof HTMLElement && active !== document.body ? active : null, taskId: pendingId, undone: false };
+      undoButton.current?.focus();
+      return;
+    }
+    const back = returnTo.current;
+    returnTo.current = null;
+    if (!back) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected) return; // the person already moved on
+    const card = document.querySelector<HTMLElement>('[data-task-card="' + back.taskId + '"] button');
+    const target = back.el?.isConnected ? back.el : card;
+    // After a saved move the card may sit in another column: focus it without scrolling the board.
+    target?.focus({ preventScroll: !back.undone });
+  }, [pendingId]);
   useEffect(() => {
     if (!notice) return;
     const t = window.setTimeout(() => setNotice(null), notice.tone === "ok" ? 3000 : 8000);
@@ -87,6 +109,7 @@ export function WorkProjectWorkspace({ initial, submit, reload, view: requested,
     timer.current = window.setTimeout(() => { timer.current = null; void commit(task, action); }, UNDO_MS);
   }
   function undo() {
+    if (returnTo.current) returnTo.current.undone = true;
     if (timer.current) window.clearTimeout(timer.current);
     timer.current = null; setPending(null); hold?.(false);
     say("ยกเลิกแล้ว งานยังอยู่ที่ " + (pending ? statusLabel(pending.task.status) : "เดิม"));
@@ -154,10 +177,10 @@ export function WorkProjectWorkspace({ initial, submit, reload, view: requested,
     {canCreate && <button type="button" disabled={locked} onClick={() => setSheet({ kind: "create" })}
       className="fixed bottom-5 right-4 z-30 min-h-14 rounded-full bg-brand px-5 text-base font-bold text-ink shadow-card disabled:opacity-60 lg:hidden">+ งานใหม่</button>}
 
-    {pending && <div data-work-floating="" className={floating}>
+    {pending && <div data-work-floating="" className={floating} onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); undo(); } }}>
       <div className="overflow-hidden rounded-xl bg-ink text-white shadow-card">
         <div className="flex items-center justify-between gap-3 p-3"><span className="min-w-0 break-words text-sm">{moveLabel(pending.action.status)}</span>
-          <button type="button" onClick={undo} className="min-h-11 shrink-0 rounded-full bg-brand px-4 text-sm font-bold text-ink">เลิกทำ</button></div>
+          <button ref={undoButton} type="button" onClick={undo} className="min-h-11 shrink-0 rounded-full bg-brand px-4 text-sm font-bold text-ink">เลิกทำ</button></div>
         <div aria-hidden="true" className="work-undo-bar h-1 origin-left bg-brand" />
       </div>
     </div>}
@@ -168,7 +191,7 @@ export function WorkProjectWorkspace({ initial, submit, reload, view: requested,
     <p aria-live="polite" role="status" className="sr-only">{live}</p>
     <Confetti burst={effects.enabled ? burst : 0} />
 
-    {sheet?.kind === "task" && sheetTask && <TaskSheet task={sheetTask} mode={mode} today={today} weekStart={data.weekStart} people={peopleOf(sheetTask)} disabled={locked}
+    {sheet?.kind === "task" && sheetTask && <TaskSheet task={sheetTask} mode={mode} today={today} weekStart={data.weekStart} week={week} people={peopleOf(sheetTask)} disabled={locked}
       run={run} move={move} assign={t => setSheet({ kind: "assign", taskId: t.id })} onClose={() => setSheet(null)} />}
     {sheet?.kind === "report" && sheetTask && <ReportSheet task={sheetTask} today={today} run={run} onClose={() => setSheet(null)} />}
     {sheet?.kind === "assign" && sheetTask && <AssignSheet task={sheetTask} candidates={assignCandidates(data, sheetTask)} week={week} run={run} onClose={() => setSheet(null)} />}

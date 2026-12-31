@@ -50,7 +50,7 @@ test("N2: อาจล้น when the excess comes from pending hours; ล้น
 // ---------- N3 ----------
 test("N3: assigning the same hours again only counts the difference",()=>{
  const W=labels.assignWarning;
- assert.equal(W(120,600,[],0,"สัปดาห์นี้",660),"อาจล้นสัปดาห์นี้ อยู่แล้ว 3 ชม. · ครั้งนี้ไม่เพิ่มชั่วโมง (เฉพาะโปรเจกต์นี้)");
+ assert.equal(W(120,600,[],0,"สัปดาห์นี้",660),"อาจล้นสัปดาห์นี้อยู่แล้ว 3 ชม. · ครั้งนี้ไม่เพิ่มชั่วโมง (เฉพาะโปรเจกต์นี้)");
  assert.equal(W(700,600,[],0,"สัปดาห์นี้"),"ล้นแล้วสัปดาห์นี้ เกิน 1.67 ชม. · ครั้งนี้ไม่เพิ่มชั่วโมง (เฉพาะโปรเจกต์นี้)");
  assert.equal(W(120,600,[],-120,"สัปดาห์นี้"),null,"less than before is never a warning by itself");
  // Real sheet: Fixture B already holds 4 h on "Fixture ready"; the default value is those same 4 h.
@@ -59,7 +59,7 @@ test("N3: assigning the same hours again only counts the difference",()=>{
  const task={id:waiting,title:"Fixture ready",estimateMinutes:600,option:{employees:{assign:[{id:staff,label:"Fixture B",planned:[],allocationMinutes:240}]}}};
  const html=h(sheets.AssignSheet,{task,candidates:board.assignCandidates(w,task),week:"สัปดาห์นี้",run:async()=>null,onClose(){}});
  assert.match(html,/value="4"/);
- assert.match(html.replace(/<[^>]+>/g,""),/อาจล้นสัปดาห์นี้ อยู่แล้ว 3 ชม\. · ครั้งนี้ไม่เพิ่มชั่วโมง/);
+ assert.match(html.replace(/<[^>]+>/g,""),/อาจล้นสัปดาห์นี้อยู่แล้ว 3 ชม\. · ครั้งนี้ไม่เพิ่มชั่วโมง/);
  assert.doesNotMatch(html,/จะล้น|ครั้งนี้เพิ่ม /);
 });
 

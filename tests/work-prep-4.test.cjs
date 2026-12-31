@@ -73,7 +73,7 @@ test("R4-2: the assign warning never disagrees with the badge (SNOW work-labels.
  const W=labels.assignWarning;
  // Badge ล้นวันจ.; the week can still run over with pending or new hours → same words first.
  assert.equal(W(180,600,dayOver,600,"สัปดาห์นี้"),"ล้นวันจ. อยู่แล้ว · อาจล้นสัปดาห์นี้ 3 ชม. ถ้ารวมชั่วโมงที่ยังไม่ลงวัน"+P);
- assert.equal(W(180,600,dayOver,0,"สัปดาห์นี้",600),"ล้นวันจ. อยู่แล้ว · อาจล้นสัปดาห์นี้ อยู่แล้ว 3 ชม. · ครั้งนี้ไม่เพิ่มชั่วโมง"+P);
+ assert.equal(W(180,600,dayOver,0,"สัปดาห์นี้",600),"ล้นวันจ. อยู่แล้ว · อาจล้นสัปดาห์นี้อยู่แล้ว 3 ชม. · ครั้งนี้ไม่เพิ่มชั่วโมง"+P);
  assert.equal(W(180,600,dayOver,60,"สัปดาห์นี้"),"ล้นวันจ. อยู่แล้ว"+P,"week fine → day words only");
  for(const p of [0,180,600,601,900])for(const pend of [0,120,900])for(const add of [-120,0,60,600])for(const days of [[],dayOver]){
   const s=W(p,600,days,add,"สัปดาห์นี้",pend),b=labels.loadInfo(p,600,days,pend);
