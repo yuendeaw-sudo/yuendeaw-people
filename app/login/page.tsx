@@ -131,6 +131,7 @@ function LoginInner() {
                   <input
                     id="login-email"
                     type="email"
+                    autoComplete="email"
                     className="input"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -143,6 +144,7 @@ function LoginInner() {
                   <input
                     id="login-password"
                     type="password"
+                    autoComplete="current-password"
                     className="input"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}

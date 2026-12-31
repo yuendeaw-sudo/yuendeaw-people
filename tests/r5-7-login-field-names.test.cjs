@@ -35,3 +35,9 @@ test("sign-in logic is unchanged", () => {
   assert.match(src, /router\.push\(`\/auth\/employee-check\?next=\$\{encodeURIComponent\(next\)\}`\)/);
   assert.match(src, /signInWithOAuth\(\{/);
 });
+
+test("fields tell browsers and password managers what to fill", () => {
+  const byType = (type) => tags("input").find((t) => attr(t, "type") === type);
+  assert.equal(attr(byType("email"), "autoComplete"), "email");
+  assert.equal(attr(byType("password"), "autoComplete"), "current-password");
+});
