@@ -29,7 +29,10 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
    await page.getByRole("tablist",{name:"มุมมอง"}).waitFor();
    if(view==="team"){
     await page.locator("#work-team-heading").waitFor({state:"attached"});
-    assert.equal(await page.locator("section[aria-labelledby=work-team-heading] details[data-work-week-table]").isVisible(),width>=1024);
+    // An empty project shows the first-task card instead of the team (RAINBOW simplify #2).
+    const team=page.locator("section[aria-labelledby=work-team-heading]");
+    if(await team.getAttribute("data-work-team")==="empty")assert.equal(await team.getByRole("status").filter({hasText:"ยังไม่มีงานให้สรุป"}).count(),1);
+    else assert.equal(await team.locator("details[data-work-week-table]").isVisible(),width>=1024);
    }
   }else assert.equal(await page.getByRole("tablist",{name:"มุมมอง"}).count(),0,"employee must not get team/queue tabs");
   await noOverflow(page,"work");
