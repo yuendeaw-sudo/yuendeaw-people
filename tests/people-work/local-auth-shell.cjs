@@ -113,7 +113,7 @@ async function run({actors,cookies,projectA,projectB,week,sql,uuid}){
      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"shell viewport overflow");
     }else{
      await main.locator("[role=alert],[role=status]").filter({hasText:/เปิดโปรเจกต์นี้ไม่ได้ อาจไม่มีสิทธิ์แล้ว|โหลดรายการโปรเจกต์ไม่สำเร็จ/}).first().waitFor();
-     assert.equal(await main.locator("button",{hasText:"+ งานใหม่"}).count(),0);
+     assert.equal(await main.locator("button",{hasText:/^\+ (งานใหม่|สร้างงานแรก)$/}).count(),0);
     }
     const sidebar=await menu(page,width);
     const link=sidebar.getByRole("link",{name:"งาน",exact:true});
@@ -152,7 +152,7 @@ async function run({actors,cookies,projectA,projectB,week,sql,uuid}){
       assert.equal(await page.getByRole("main").count(),0,"protected shell rendered");
       assert.equal(await page.locator("aside").count(),0,"protected sidebar rendered");
       assert.equal(await page.getByRole("link",{name:"งาน",exact:true}).count(),0);
-      assert.equal(await page.locator("button",{hasText:"+ งานใหม่"}).count(),0);
+      assert.equal(await page.locator("button",{hasText:/^\+ (งานใหม่|สร้างงานแรก)$/}).count(),0);
       assert.deepEqual(view.errors,[]);
      }finally{await view.context.close();}
     }finally{sql("update public.app_users set is_active=true where id="+uuid(actor.id)+";");}
@@ -168,7 +168,7 @@ async function run({actors,cookies,projectA,projectB,week,sql,uuid}){
    try{
     const main=view.page.getByRole("main");
     await main.getByRole("status").filter({hasText:"ยังไม่มีโปรเจกต์ที่คุณอยู่ ขอให้หัวหน้าเพิ่มชื่อคุณเข้าโปรเจกต์"}).waitFor();
-    assert.equal(await main.locator("button",{hasText:"+ งานใหม่"}).count(),0);
+    assert.equal(await main.locator("button",{hasText:/^\+ (งานใหม่|สร้างงานแรก)$/}).count(),0);
     await (await menu(view.page,1280)).getByRole("link",{name:"งาน",exact:true}).waitFor();
     assert.deepEqual(view.errors,[]);
    }finally{await view.context.close();}

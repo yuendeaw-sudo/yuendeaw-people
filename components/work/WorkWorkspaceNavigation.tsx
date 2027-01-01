@@ -13,7 +13,7 @@ type Props = {
   reload: () => Promise<WorkNavigationState>;
   view?: WorkView; isOwner?: boolean;
 };
-const pill = "inline-grid h-11 w-11 shrink-0 place-items-center rounded-full border border-sand bg-surface text-lg";
+const pill = "inline-grid h-11 w-11 shrink-0 place-items-center rounded-full bg-surface text-lg";
 /** Project + week picker around the workspace. Callbacks must independently reauthorize.
  * Changing project or week is a full GET navigation, which clears the previous workspace. */
 export function WorkWorkspaceNavigation({ directory: initialDirectory, navigation: nav, initial, submit, reload, view: initialView, isOwner = false }: Props) {
@@ -50,21 +50,25 @@ export function WorkWorkspaceNavigation({ directory: initialDirectory, navigatio
       window.history.replaceState(window.history.state, "", url);
     } catch { /* keep in-memory view */ }
   }
-  const toolbar = <nav aria-label="เลือกโปรเจกต์และสัปดาห์" className="flex flex-col gap-2 sm:flex-row sm:items-center">
-    <form method="get" onSubmit={stop} className="min-w-0 flex-1">
-      <label className="sr-only" id="work-navigation-project-label" htmlFor="work-navigation-project">โปรเจกต์</label>
-      <select id="work-navigation-project" aria-labelledby="work-navigation-project-label" disabled={blocked} name="project" defaultValue={selected.id}
-        onChange={e => { if (lock.current || heldRef.current) return; e.currentTarget.form?.requestSubmit(); }}
-        className="block min-h-11 w-full min-w-0 rounded-full border border-sand bg-surface px-4 text-base font-semibold">
-        {directory.projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+  const toolbar = <nav aria-label="เลือกโปรเจกต์และสัปดาห์" className="flex flex-col gap-2">
+    <form method="get" onSubmit={stop} className="min-w-0">
+      <label className="block text-xs font-semibold text-muted" id="work-navigation-project-label" htmlFor="work-navigation-project">โปรเจกต์</label>
+      <span className="relative inline-block min-w-0 max-w-full">
+        <select id="work-navigation-project" aria-labelledby="work-navigation-project-label" disabled={blocked} name="project" defaultValue={selected.id}
+          onChange={e => { if (lock.current || heldRef.current) return; e.currentTarget.form?.requestSubmit(); }}
+          className="block min-h-11 w-auto min-w-0 max-w-full appearance-none truncate rounded-xl bg-transparent py-0 pl-0 pr-8 text-2xl font-bold text-ink disabled:opacity-60">
+          {directory.projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+        <span aria-hidden className="pointer-events-none absolute inset-y-0 right-1 flex items-center text-base text-muted">▼</span>
+      </span>
       <input type="hidden" name="week" value={nav.week} />
       {view && <input type="hidden" name="view" value={view} />}
       <noscript><button type="submit" className="mt-2 min-h-11 rounded-full border border-sand px-4 text-sm">เปิด</button></noscript>
     </form>
-    <div className="flex items-center justify-between gap-2 sm:justify-start">
+    <div className="inline-flex max-w-full items-center gap-1 self-start rounded-full bg-sand/60 p-1" data-work-week="">
       {link(nav.previous, "สัปดาห์ก่อนหน้า", "‹")}
-      <span className="min-w-0 text-center"><span className="block text-sm font-semibold">{nav.today && nav.week !== nav.today ? <a onClick={stop} href={workNavigationHref(selected.id, nav.today, view)} className="inline-flex min-h-11 min-w-11 items-center justify-center px-2 underline">{weekName(nav.week, nav.today)}</a> : weekName(nav.week, nav.today)}</span>
-        <span className="block text-xs text-muted">{weekRange(nav.week, nav.today ?? undefined)}</span></span>
+      <span className="min-w-0 truncate px-1 text-sm">
+        <b className="font-semibold">{nav.today && nav.week !== nav.today ? <a onClick={stop} href={workNavigationHref(selected.id, nav.today, view)} aria-label={"กลับไป" + weekName(nav.today, nav.today)} className="inline-flex min-h-11 items-center underline">{weekName(nav.week, nav.today)}</a> : weekName(nav.week, nav.today)}</b>
+        <span className="text-muted"> · {weekRange(nav.week, nav.today ?? undefined)}</span></span>
       {link(nav.next, "สัปดาห์ถัดไป", "›")}
     </div>
     {blocked && <p role="status" className="text-xs text-muted sm:hidden">รอบันทึกให้เสร็จก่อนเปลี่ยนโปรเจกต์หรือสัปดาห์</p>}

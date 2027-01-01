@@ -73,9 +73,9 @@ test("N4: the over chip counts only people already over; at-risk people get thei
  same(board.filterTeam(people,"over",week).map(p=>p.row.employeeId),[busy]);
  same(board.filterTeam(people,"risk",week).map(p=>p.row.employeeId),[staff]);
  const {WorkTeam}=load("components/work/WorkTeam.tsx");
- const html=h(WorkTeam,{people,counts,weekStart:week,week:"สัปดาห์นี้",today:"2026-12-10",onOpen(){},onQueue(){}});
- assert.match(html,/>ล้นแล้ว 1 คน</);assert.match(html,/>อาจล้น 1 คน</);
- assert.doesNotMatch(html,/>ล้น 2 คน</);
+ const html=h(WorkTeam,{people,counts,focus:board.teamFocus(w),weekStart:week,week:"สัปดาห์นี้",today:"2026-12-10",onOpen(){},onQueue(){}});
+ assert.match(html,/<\/span>ล้น 1<\/button>/);assert.match(html,/<\/span>อาจล้น 1<\/button>/);
+ assert.doesNotMatch(html,/>ล้น 2</);
 });
 
 // ---------- N5 ----------
@@ -91,7 +91,7 @@ test("N5: per-task hours come from the assignment, not from this week's blocks",
  // Desktop list of work with no day: same words as the mobile list.
  assert.match(html,/งานที่ไม่มีวันในสัปดาห์หน้า/);
  assert.match(html,/งานที่มอบ · ลงวัน = ชั่วโมงในสัปดาห์หน้า · ค้าง = ยังไม่ลงวัน/);
- const ready=[...html.matchAll(/Fixture ready<\/span><span[^>]*>(.*?)<\/button>/g)].map(m=>m[1]);
+ const ready=[...html.matchAll(/Fixture ready<\/span><span[^>]*>(.*?)<\/(?:button|div)>/g)].map(m=>m[1]);
  assert.ok(ready.length>=2,"listed on desktop and mobile");
  for(const s of ready){assert.match(s,/ค้าง 4 ชม\./);assert.doesNotMatch(s,/>0 ชม\.</);}
  const doingText=[...html.matchAll(/Fixture doing<\/span><span[^>]*>(.*?)<\/(?:button|div)>/g)].map(m=>m[1]).join(" ");

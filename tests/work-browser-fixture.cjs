@@ -15,7 +15,7 @@ async function idle(page){await page.waitForFunction(()=>!document.querySelector
 async function closed(page){await sheetOf(page).waitFor({state:"detached"});await idle(page);}
 async function noOverflow(page,label){assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),label+" must not overflow viewport");}
 async function create(page,title,hours="2"){
- await page.locator("button:visible",{hasText:"+ งานใหม่"}).click();
+ await page.locator("button:visible",{hasText:/^\+ (งานใหม่|สร้างงานแรก)$/}).click();
  const sheet=sheetOf(page);
  await sheet.getByLabel("ชื่องาน",{exact:true}).fill(title);
  await sheet.locator("[name=hours]").fill(hours);
@@ -58,8 +58,13 @@ async function watchConfetti(page){
    await page.goto(url);await ready(page);
    assert.equal(await page.getByRole("tab",{name:"ทีม",exact:true}).getAttribute("aria-selected"),"true","PM opens on ทีม");
    const grid=page.locator("section[aria-labelledby=work-team-heading]");
-   assert.equal(await grid.locator("table").isVisible(),width>=1024);
-   assert.equal(await grid.locator("article").first().isVisible(),width<1024);
+   // RAINBOW simplify: one "ทำอันนี้ก่อน" card, person cards on every width; the daily table is folded on wide screens only.
+   await grid.locator("[data-work-focus]").waitFor();
+   assert.ok(await grid.locator("article").first().isVisible());
+   const table=grid.locator("details[data-work-week-table]");
+   assert.equal(await table.isVisible(),width>=1024);
+   assert.equal(await table.locator("table").isVisible(),false,"daily table starts folded");
+   if(width>=1024){await table.locator("summary").click();assert.ok(await table.locator("table").isVisible());await table.locator("summary").click();}
    await noOverflow(page,"team view");
    assert.equal(await page.getByRole("button",{name:"เปิดโปรเจกต์"}).count(),0);
    const name="Fixture created "+width;
@@ -158,7 +163,7 @@ async function watchConfetti(page){
    await closed(page);
    await view(page,"งานฉัน");
    if(width<1024){
-    await page.getByRole("button",{name:"ตั้งค่าหน้านี้"}).click();
+    await page.getByRole("button",{name:/^(✨ ลูกเล่น|⚙︎ ตั้งค่า)$/}).click();
     await sheetOf(page).getByRole("switch").check();
     await page.keyboard.press("Escape");
     await sheetOf(page).waitFor({state:"detached"});
