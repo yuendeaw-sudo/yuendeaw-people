@@ -124,14 +124,14 @@ test("A2: warnings and chips name the viewed week, not a fixed สัปดา�
 });
 
 // ---------- A3 (path 2): visible "this project only" ----------
-test("A3: reassuring load words, headers and warnings say (เฉพาะโปรเจกต์นี้)",()=>{
+test("A3: headers and warnings say (เฉพาะโปรเจกต์นี้); badges under them do not repeat it (RAINBOW PR81 A)",()=>{
  const {LoadBadge}=load("components/work/WorkWeeklyGrid.tsx");
- for(const [p,pend] of [[100,0],[450,0]])assert.match(h(LoadBadge,{load:labels.loadInfo(p,600,[],pend)}),/\(เฉพาะโปรเจกต์นี้\)/);
- assert.doesNotMatch(h(LoadBadge,{load:labels.loadInfo(700,600)}),/เฉพาะโปรเจกต์นี้/);
+ for(const [p,pend] of [[100,0],[450,0],[700,0]])assert.doesNotMatch(h(LoadBadge,{load:labels.loadInfo(p,600,[],pend)}),/เฉพาะโปรเจกต์นี้/);
  const {WorkTeam}=load("components/work/WorkTeam.tsx");
  const w=read();
  const html=h(WorkTeam,{people:board.teamPeople(w),counts:board.teamCounts(w),focus:board.teamFocus(w),weekStart:week,week:"สัปดาห์นี้",today:"2026-12-10",onOpen(){},onQueue(){}});
  assert.match(html,/data-work-scope="[^"]*"[^>]*>งานล้นอยู่บนสุด · \(เฉพาะโปรเจกต์นี้\)/);
+ assert.equal((html.match(/เฉพาะโปรเจกต์นี้/g)||[]).length,2,"once in the team heading, once in the daily table header");
  assert.match(h(load("components/work/WorkTeam.tsx").TeamLegend,{week:"สัปดาห์นี้"}),/นับ\(เฉพาะโปรเจกต์นี้\) ยังไม่รวมงานจากโปรเจกต์อื่น/);
  assert.match(html,/แผน \/ พร้อม \(ชม\.\) <span class="block whitespace-nowrap font-normal">\(เฉพาะโปรเจกต์นี้\)/);
  assert.match(labels.assignWarning(0,60,[{date:"2026-12-10",overloaded:true}],0,"สัปดาห์นี้"),/^ล้นวันพฤ\. อยู่แล้ว \(เฉพาะโปรเจกต์นี้\)$/);

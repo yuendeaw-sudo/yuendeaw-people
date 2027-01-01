@@ -51,13 +51,15 @@ export const dueThisWeek = (t: BoardTask, weekStart: string) => open(t) && t.due
 
 /** Over the whole week ("ล้นแล้ว") before over on one day ("ล้นวัน…", amber badge) within rank 0 (R3-3). */
 const dayOnly = (l: LoadInfo) => (l.rank === 0 && l.tone === "day" ? 1 : 0);
-/** People sorted "overloaded first", then by name. Never by a score (spec B4). */
+/** Hours on days, then hours not on a day yet; unknown capacity counts as none (RAINBOW PR81 C). */
+const workMinutes = (r: WorkspaceRow) => r.plannedMinutes ?? -1;
+/** People sorted "overloaded first", then most work hours first, then by name. Never by a score (spec B4). */
 export function teamPeople(w: Ready): TeamPerson[] {
   const tasks = boardTasks(w);
   return w.rows.map(row => ({
     row, load: loadInfo(row.plannedMinutes, row.availableMinutes, row.days, row.pendingMinutes),
     tasks: tasks.filter(t => t.people.includes(row.employeeId)).sort(byDue),
-  })).sort((a, b) => a.load.rank - b.load.rank || dayOnly(a.load) - dayOnly(b.load) || a.row.label.localeCompare(b.row.label, "th") || a.row.employeeId.localeCompare(b.row.employeeId));
+  })).sort((a, b) => a.load.rank - b.load.rank || dayOnly(a.load) - dayOnly(b.load) || workMinutes(b.row) - workMinutes(a.row) || b.row.pendingMinutes - a.row.pendingMinutes || a.row.label.localeCompare(b.row.label, "th") || a.row.employeeId.localeCompare(b.row.employeeId));
 }
 export function teamCounts(w: Ready) {
   const people = teamPeople(w), tasks = boardTasks(w);

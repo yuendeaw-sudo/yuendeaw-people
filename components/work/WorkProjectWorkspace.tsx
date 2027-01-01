@@ -170,7 +170,7 @@ export function WorkProjectWorkspace({ initial, submit, reload, view: requested,
       {views.map((v, i) => <button key={v} ref={el => { viewTabs.current[i] = el; }} id={"work-view-" + v} type="button" role="tab" aria-selected={view === v} aria-controls="work-view-panel"
         tabIndex={view === v ? 0 : -1} onClick={() => chooseView(v)} onKeyDown={e => tabKeys(e, i, views.length, n => chooseView(views[n], true))}
         className={"min-h-11 rounded-full px-4 text-sm font-semibold " + (view === v ? "bg-surface text-ink shadow-card" : "text-muted")}>
-        {VIEW_LABEL[v]}{v === "queue" && queue.length > 0 ? " " + queue.length : ""}</button>)}
+        {VIEW_LABEL[v]}{v === "queue" && queue.length > 0 && <>{" "}<span data-work-queue-count="" className="ml-0.5 inline-flex min-w-5 items-center justify-center rounded-full bg-brand px-1.5 text-xs font-bold text-ink">{queue.length}</span></>}</button>)}
     </div>}
     <div id="work-view-panel" role={views.length > 1 ? "tabpanel" : undefined} aria-labelledby={views.length > 1 ? "work-view-" + view : undefined}>
       {view === "mine" && <WorkBoard mode={mode} tasks={mineTasks(data)} today={today} disabled={locked}

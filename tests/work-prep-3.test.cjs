@@ -51,7 +51,8 @@ test("R3-1: the assign warning keeps (เฉพาะโปรเจกต์น
  // Other places that show (เฉพาะโปรเจกต์นี้) keep it whole too.
  assert.match(html,/นับสัปดาห์หน้า <span class="whitespace-nowrap">\(เฉพาะโปรเจกต์นี้\)<\/span>/);
  const {LoadBadge}=load("components/work/WorkWeeklyGrid.tsx");
- assert.match(h(LoadBadge,{load:labels.loadInfo(100,600)}),/<span class="whitespace-nowrap font-normal">\(เฉพาะโปรเจกต์นี้\)<\/span>/);
+ // RAINBOW PR81 A: the badge says only the load words; the heading says (เฉพาะโปรเจกต์นี้) once.
+ assert.doesNotMatch(h(LoadBadge,{load:labels.loadInfo(100,600)}),/เฉพาะโปรเจกต์นี้/);
  // A week with no short name keeps a space before "อยู่แล้ว".
  assert.match(labels.assignWarning(120,600,[],0,labels.weekPhrase("2027-01-11","2026-12-07"),660),/^อาจล้นสัปดาห์ 11–17 ม\.ค\. 2570 อยู่แล้ว 3 ชม\./);
 });

@@ -183,3 +183,18 @@ test("simplify #6/#8: no duplicate visible project title; person cards say hours
  const team=h(load("components/work/WorkWeeklyGrid.tsx").PeopleCards,{people:board.teamPeople(workspace()),weekStart:week,week:"สัปดาห์นี้",today,onOpen(){}});
  assert.match(team,/งาน 45 \/ 40 ชม\./);assert.match(team,/เกิน 5 ชม\./);assert.match(team,/⚠ ติดปัญหา · <\/em>Task 3/);assert.match(team,/ดูรายวัน ▾/);
 });
+test("PR81 A/B/C/D: no scope on cards, the daily table shows ▾/▴, same-rank people by work hours, queue count pill",()=>{
+ const grid=load("components/work/WorkWeeklyGrid.tsx");
+ const many=board.teamPeople({...workspace(),rows:[row(ann,"Amy",480,2400),row(bee,"Zed",2100,2400),row(cat,"Kay",2100,2400)]});
+ same(many.map(p=>p.row.label),["Kay","Zed","Amy"],"most work hours first, then by name");
+ same(many.map(p=>p.load.label),["กำลังดี","กำลังดี","รับเพิ่มได้"]);
+ const cards=h(grid.PeopleCards,{people:many,weekStart:week,week:"สัปดาห์นี้",today,onOpen(){}});
+ assert.doesNotMatch(cards,/เฉพาะโปรเจกต์นี้/);
+ const fold=h(grid.WeekTableDetails,{children:"x"});
+ assert.match(fold,/<details[^>]*class="group hidden[^"]*lg:block"/);
+ assert.match(fold,/ตารางรายวันทั้งทีม<span aria-hidden="true" data-fold="closed" class="group-open:hidden">▾<\/span><span aria-hidden="true" data-fold="open" class="hidden group-open:inline">▴<\/span><\/summary>/);
+ const {WorkProjectWorkspace}=load("components/work/WorkProjectWorkspace.tsx");
+ const html=h(WorkProjectWorkspace,{submit:async()=>({ok:true}),reload:async()=>({state:"unavailable"}),initial:workspace()});
+ assert.match(html,/>คิว <span data-work-queue-count="" class="[^"]*bg-brand[^"]*">1<\/span><\/button>/);
+ assert.doesNotMatch(h(WorkProjectWorkspace,{submit:async()=>({ok:true}),reload:async()=>({state:"unavailable"}),initial:{...workspace(),model:{...workspace().model,unassigned:[]}}}),/data-work-queue-count/);
+});

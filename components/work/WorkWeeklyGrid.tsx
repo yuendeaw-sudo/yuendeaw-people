@@ -14,9 +14,9 @@ const BAR: Record<LoadInfo["tone"], string> = { over: "bg-red-600", day: "bg-red
 /** Stripe colour of the pending part: the same hue as the planned bar, lighter (A1). */
 const STRIPE: Record<LoadInfo["tone"], string> = { over: "text-red-600/50", day: "text-red-600/40", warn: "text-amber/60", good: "text-ink/40", ok: "text-mint/50", unknown: "text-ink/30" };
 /** "รับเพิ่มได้" and "กำลังดี" could be wrong once other projects count, so they say so (A3, path 2). */
+/** Words only. "(เฉพาะโปรเจกต์นี้)" is said once by the heading around the badge, not on every badge (RAINBOW PR81 A). */
 export function LoadBadge({ load }: { load: LoadInfo }) {
-  const scoped = load.tone === "ok" || load.tone === "good";
-  return <span className={"inline-flex shrink-0 flex-wrap items-center gap-x-1 rounded-full px-2 py-0.5 text-xs font-semibold " + TONE[load.tone]}>{load.label}{scoped && <span className="whitespace-nowrap font-normal">{PROJECT_ONLY}</span>}</span>;
+  return <span className={"inline-flex shrink-0 flex-wrap items-center gap-x-1 rounded-full px-2 py-0.5 text-xs font-semibold " + TONE[load.tone]}>{load.label}</span>;
 }
 /** Solid = hours on days; diagonal stripes = assigned hours not on a day yet. */
 export function LoadBar({ load }: { load: LoadInfo }) {
@@ -157,8 +157,8 @@ export function WorkWeeklyGrid({ people, weekStart, week = "สัปดาห�
 }
 /** Wide screens only: the old daily table, folded so the page starts short (RAINBOW #8/#9). */
 export function WeekTableDetails({ children }: { children: ReactNode }) {
-  return <details data-work-week-table="" className="hidden rounded-xl border border-sand bg-surface p-2 lg:block">
-    <summary className="flex min-h-11 cursor-pointer items-center px-2 text-sm font-semibold">ตารางรายวันทั้งทีม</summary>
+  return <details data-work-week-table="" className="group hidden rounded-xl border border-sand bg-surface p-2 lg:block">
+    <summary className="flex min-h-11 cursor-pointer items-center gap-1 px-2 text-sm font-semibold">ตารางรายวันทั้งทีม<span aria-hidden="true" data-fold="closed" className="group-open:hidden">▾</span><span aria-hidden="true" data-fold="open" className="hidden group-open:inline">▴</span></summary>
     <div className="mt-2">{children}</div>
   </details>;
 }
