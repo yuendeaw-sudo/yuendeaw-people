@@ -7,6 +7,13 @@
  */
 export const WORK_SITE_HOST = "work.yuendeaw.com";
 export const PEOPLE_SITE_ORIGIN = "https://people.yuendeaw.com";
+export const WORK_SITE_ORIGIN = "https://" + WORK_SITE_HOST;
+
+/** People "งาน" menu target (WORK-TYPES-1): the Work domain on production; same-app /work on
+ * Preview and local, which have no Work host of their own. */
+export function workShellHref(env: Readonly<Record<string, string | undefined>>): string {
+  return env.VERCEL_ENV === "production" ? WORK_SITE_ORIGIN + "/work" : "/work";
+}
 
 /** Exact host match only (port and case ignored); never a suffix or prefix match. */
 export function isWorkSiteHost(host: string | null | undefined): boolean {

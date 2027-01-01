@@ -57,13 +57,14 @@ export async function withWorkShellLink(
   groups:{section:string;items:NavItem[]}[],
   enabled:boolean,
   employeeId:string|null,
-  loadDirectory:()=>Promise<WorkDirectory>
+  loadDirectory:()=>Promise<WorkDirectory>,
+  href="/work"
 ):Promise<{section:string;items:NavItem[]}[]>{
-  if(!enabled||!employeeId||groups.some(g=>g.items.some(i=>i.key==="work"||i.href==="/work")))return groups;
+  if(!enabled||!employeeId||groups.some(g=>g.items.some(i=>i.key==="work"||i.href==="/work"||i.href===href)))return groups;
   try{
     const directory=await loadDirectory();
     if(directory.state!=="ready"||directory.actorId!==employeeId)return groups;
-    const item:NavItem={key:"work",label:"งาน",href:"/work",icon:"ClipboardList"};
+    const item:NavItem={key:"work",label:"งาน",href,icon:"ClipboardList"};
     if(!groups.some(g=>g.section==="ของฉัน"))return groups;
     return groups.map(g=>g.section==="ของฉัน"?{...g,items:[...g.items,item]}:g);
   }catch{return groups;}

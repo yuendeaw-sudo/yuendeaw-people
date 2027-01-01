@@ -54,12 +54,14 @@ const create = (a,p) => a.c.rpc("work_create_task",{p_project:p,p_title:"Fixture
 async function main() {
   const hr=path.join(root,"supabase/migrations"), work=path.join(root,"db/people-work");
   const migrations=fs.readdirSync(hr).filter(f=>f.endsWith(".sql")).sort();
-  assert.deepEqual(migrations.map(f=>f.slice(0,4)),["0001","0002","0003","0004","0005","0006","0007","0008","0009","0010","0011","0012","0013","0015","0016","0017","0018","0019","0020","0021","0024","0025","0026","0027","0028","0031"],"Migration chain changed; review before applying");
+  assert.deepEqual(migrations.map(f=>f.slice(0,4)),["0001","0002","0003","0004","0005","0006","0007","0008","0009","0010","0011","0012","0013","0015","0016","0017","0018","0019","0020","0021","0024","0025","0026","0027","0028","0031","0036"],"Migration chain changed; review before applying");
   const workMigration="0027_people_work_initial.sql";
   // 0028 (M1 owner account guard) only replaces the 0024 trigger body and comes right after Work;
   // 0031 (DATA-18 leave quota guard) comes after it.
   assert.equal(migrations[migrations.indexOf("0028_owner_account_guard.sql")-1],workMigration);
   assert.equal(migrations[migrations.indexOf("0031_leave_quota_guard.sql")-1],"0028_owner_account_guard.sql");
+  // 0036 (WORK-TYPES-1 project types) only adds tables/RPCs on top of the Work schema.
+  assert.equal(migrations[migrations.indexOf("0036_work_project_types.sql")-1],"0031_leave_quota_guard.sql");
   const drafts=fs.readdirSync(work).filter(f=>/^draft-(?:00[1-9]|010)-.*\.sql$/.test(f)).sort();
   assert.deepEqual(drafts,["draft-001-task-boundary.sql","draft-002-daily-plan.sql","draft-003-reported-time.sql","draft-004-project-snapshot.sql","draft-005-capacity.sql","draft-006-project-directory.sql","draft-007-project-role-admin.sql","draft-008-enrollment.sql","draft-009-project-creation.sql","draft-010-schedule-provisioning.sql"]);
   // Full HR exercises the exact tracked migration, not a substituted draft.
@@ -252,6 +254,15 @@ async function main() {
   assert.deepEqual(await ok(owner.c.from("work_project_members").select("employee_id").eq("project_id",request),"full HR new project membership"),[]);
   assert.ok((await ok(directory(owner),"full HR owner new project directory")).projects.some(p=>p.id===request&&p.name===projectName));
   console.log("Full HR owner project creation and idempotent audit passed");
+  const typed=randomUUID(), typedArgs={p_request:typed,p_name:"Fixture typed show",p_template:"show",p_has_production:true,p_anchor:"2027-02-14",p_categories:null,p_settings:{venue:"Fixture venue"}};
+  await denied(pm.c.rpc("work_create_typed_project",typedArgs),"full HR scoped PM typed project creation");
+  assert.equal(await ok(owner.c.rpc("work_create_typed_project",typedArgs),"full HR owner typed project creation"),typed);
+  assert.equal(await ok(owner.c.rpc("work_create_typed_project",typedArgs),"full HR owner typed project retry"),typed);
+  assert.deepEqual(await ok(owner.c.from("work_project_profiles").select("template_key,has_production,anchor_date").eq("project_id",typed),"full HR typed profile"),[{template_key:"show",has_production:true,anchor_date:"2027-02-14"}]);
+  assert.equal((await ok(owner.c.from("work_tasks").select("id").eq("project_id",typed),"full HR typed starter tasks")).length,12);
+  assert.equal((await ok(member.c.from("work_project_types").select("key"),"full HR member type catalog")).length,4);
+  assert.deepEqual(await ok(member.c.from("work_project_profiles").select("project_id").eq("project_id",typed),"full HR outsider typed profile"),[]);
+  console.log("Full HR typed project creation (0036): owner-only, idempotent, 12 starter tasks, scoped profile read passed");
   await require("./full-hr-route-authority.cjs")({cfg,api,admin,owner,member,outsider,ok,root,fixture:path.dirname(process.argv[2])});
   await require("./full-hr-privileged-rls.cjs")({admin,owner,pm,member,outsider,ok,sql,root});
   // M1 (0028): people:edit alone cannot change an owner account's is_active; other accounts and owners are unchanged.

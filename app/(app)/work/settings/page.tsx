@@ -4,6 +4,8 @@ import { workEnabled } from "@/lib/work-preview-gate";
 import { WorkOwnerRoles, WorkOwnerEnrollment, WorkOwnerProjectCreate, WorkOwnerSchedule } from "@/components/work/WorkOwnerRoles";
 import { loadSessionWorkDirectory, loadSessionScheduleRoster, loadSessionOwnerSchedule, saveSessionOwnerSchedule, loadSessionWorkOwner, createSessionWorkProject, loadSessionEnrollmentRoster, enrollSessionEmployee, loadSessionOwnerRoster, changeSessionProjectRole } from "@/lib/work-project-read-server";
 import { selectedMonday, weekKey } from "@/lib/traffic-week";
+import { WorkTypedProjectCreate } from "@/components/work/WorkTypedProjectCreate";
+import { loadSessionProjectTypeCatalog, createSessionTypedProject } from "@/lib/work-project-types-server";
 export const dynamic = "force-dynamic";
 function enabled(){return workEnabled(process.env);}
 export default async function Page({searchParams}:{searchParams:Promise<{project?:string;week?:string}>}){
@@ -34,6 +36,13 @@ export default async function Page({searchParams}:{searchParams:Promise<{project
     if(!enabled())return {ok:false,message:"ระบบงานยังไม่เปิดใช้",projectId:null};
     return createSessionWorkProject(actorId,name,requestId);
   }
+  // WORK-TYPES-1: typed create once 0036 exists on this database; otherwise the name-only form.
+  const catalog=await loadSessionProjectTypeCatalog(actorId);
+  async function createTypedProject(draft:unknown,requestId:unknown){
+    "use server";
+    if(!enabled())return {ok:false,message:"ระบบงานยังไม่เปิดใช้",projectId:null};
+    return createSessionTypedProject(actorId,draft,requestId);
+  }
   const scheduleRoster=await loadSessionScheduleRoster(actorId);
   async function loadSchedule(employeeId:unknown,week:unknown){
     "use server";
@@ -53,7 +62,7 @@ export default async function Page({searchParams}:{searchParams:Promise<{project
       <button type="submit" className="min-h-11 rounded-full border border-sand px-4 text-sm font-semibold">เปิด</button>
     </form>}
     {roster&&<WorkOwnerRoles key={project?.id} initial={roster} submit={changeRole}/>}
-    <WorkOwnerProjectCreate submit={createProject}/>
+    {catalog?<WorkTypedProjectCreate catalog={catalog} submit={createTypedProject}/>:<WorkOwnerProjectCreate submit={createProject}/>}
     {enrollment&&<WorkOwnerEnrollment initial={enrollment} submit={enroll}/>}
     {scheduleRoster&&<WorkOwnerSchedule initial={scheduleRoster} initialWeek={weekKey(selectedMonday(params.week))} load={loadSchedule} submit={saveSchedule}/>}
   </section>;

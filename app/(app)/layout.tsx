@@ -7,7 +7,7 @@ import { AppShell } from "@/components/AppShell";
 import { workEnabled } from "@/lib/work-preview-gate";
 import { withWorkShellLink } from "@/lib/work-navigation";
 import { loadSessionWorkDirectory } from "@/lib/work-project-read-server";
-import { isWorkSiteHost, workSiteNav } from "@/lib/work-site";
+import { isWorkSiteHost, workShellHref, workSiteNav } from "@/lib/work-site";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { ctx, unavailable } = await getAccessResult();
@@ -65,6 +65,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     workEnabled(process.env),
     ctx.employeeId,
     loadSessionWorkDirectory,
+    workShellHref(process.env),
   );
 
   return (
