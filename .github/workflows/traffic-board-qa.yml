@@ -26,6 +26,11 @@ on:
       - 'lib/work-navigation.ts'
       - 'lib/work-site.ts'
       - 'tests/work-site.test.cjs'
+      - 'lib/stand-show-draft.ts'
+      - 'app/api/work/stand-show/route.ts'
+      - 'app/(app)/work/stand/page.tsx'
+      - 'components/work/StandShowDraftForm.tsx'
+      - 'tests/stand-show-draft.test.cjs'
       - 'middleware.ts'
       - 'next.config.ts'
       - 'components/AppShell.tsx'
@@ -70,7 +75,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Lint Traffic Board files
-        run: npx eslint 'app/(app)/traffic-board/page.tsx' 'app/(app)/work/page.tsx' lib/work-preview-gate.ts components/work/WeekNavigator.tsx components/work/WorkloadMatrix.tsx components/work/TrafficBoardView.tsx lib/traffic-week.ts lib/traffic-workload.ts lib/work-read-model.ts lib/work-capacity.ts components/work/WorkTaskOverview.tsx lib/work-commands.ts lib/work-session-command.ts lib/work-command-server.ts lib/work-project-snapshot.ts lib/work-project-read-server.ts components/work/WorkSheets.tsx components/work/WorkBoard.tsx components/work/WorkTeam.tsx components/work/WorkEffects.tsx lib/work-labels.ts lib/work-board.ts 'app/(app)/work/settings/page.tsx' lib/work-form-options.ts lib/work-workspace.ts components/work/WorkWeeklyGrid.tsx components/work/WorkProjectWorkspace.tsx lib/work-capacity-snapshot.ts lib/work-directory.ts lib/work-navigation.ts components/work/WorkWorkspaceNavigation.tsx lib/work-owner-roles.ts components/work/WorkOwnerRoles.tsx lib/work-site.ts middleware.ts next.config.ts components/AppShell.tsx 'app/(app)/layout.tsx' app/login/page.tsx app/auth/callback/route.ts
+        run: npx eslint 'app/(app)/traffic-board/page.tsx' 'app/(app)/work/page.tsx' lib/work-preview-gate.ts components/work/WeekNavigator.tsx components/work/WorkloadMatrix.tsx components/work/TrafficBoardView.tsx lib/traffic-week.ts lib/traffic-workload.ts lib/work-read-model.ts lib/work-capacity.ts components/work/WorkTaskOverview.tsx lib/work-commands.ts lib/work-session-command.ts lib/work-command-server.ts lib/work-project-snapshot.ts lib/work-project-read-server.ts components/work/WorkSheets.tsx components/work/WorkBoard.tsx components/work/WorkTeam.tsx components/work/WorkEffects.tsx lib/work-labels.ts lib/work-board.ts 'app/(app)/work/settings/page.tsx' lib/work-form-options.ts lib/work-workspace.ts components/work/WorkWeeklyGrid.tsx components/work/WorkProjectWorkspace.tsx lib/work-capacity-snapshot.ts lib/work-directory.ts lib/work-navigation.ts components/work/WorkWorkspaceNavigation.tsx lib/work-owner-roles.ts components/work/WorkOwnerRoles.tsx lib/work-site.ts middleware.ts next.config.ts components/AppShell.tsx 'app/(app)/layout.tsx' app/login/page.tsx app/auth/callback/route.ts lib/stand-show-draft.ts app/api/work/stand-show/route.ts 'app/(app)/work/stand/page.tsx' components/work/StandShowDraftForm.tsx
       - name: Traffic Board regression tests
         run: npm run test:traffic
       - name: Type check

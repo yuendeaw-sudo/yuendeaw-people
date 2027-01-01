@@ -37,10 +37,13 @@ export function defaultReturnPath(host: string | null | undefined): string {
 
 type Item = { key: string; label: string; href: string; icon: string };
 
-/** Work host menu: no HR items. Settings only for the People owner (the page rechecks Work rights). */
+/** Work host menu: no HR items. STANd drafts and settings only for the People owner (each page rechecks Work rights). */
 export function workSiteNav(isOwner: boolean): { section: string; items: Item[] }[] {
   const work: Item[] = [{ key: "work", label: "โปรเจกต์", href: "/work", icon: "ClipboardList" }];
-  if (isOwner) work.push({ key: "work-settings", label: "ตั้งค่างาน", href: "/work/settings", icon: "Settings" });
+  if (isOwner) work.push(
+    { key: "work-stand", label: "ลงโชว์ STANd", href: "/work/stand", icon: "Ticket" },
+    { key: "work-settings", label: "ตั้งค่างาน", href: "/work/settings", icon: "Settings" },
+  );
   return [
     { section: "งาน", items: work },
     { section: "ระบบอื่น", items: [{ key: "people-site", label: "People OS (บุคคล)", href: PEOPLE_SITE_ORIGIN + "/dashboard", icon: "Users" }] },

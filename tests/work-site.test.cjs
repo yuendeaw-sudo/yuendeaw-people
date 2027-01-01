@@ -52,10 +52,10 @@ test("after sign-in: Work home on the Work host, HR dashboard elsewhere, never a
   assert.equal(localReturnPath("/work/settings", site.defaultReturnPath("work.yuendeaw.com")), "/work/settings");
 });
 
-test("Work menu has no HR items; settings only for the owner", () => {
+test("Work menu has no HR items; STANd drafts and settings only for the owner", () => {
   const hrefs = (g) => [...g.flatMap(s => s.items.map(i => i.href))];
   assert.deepEqual(hrefs(site.workSiteNav(false)), ["/work", "https://people.yuendeaw.com/dashboard"]);
-  assert.deepEqual(hrefs(site.workSiteNav(true)), ["/work", "/work/settings", "https://people.yuendeaw.com/dashboard"]);
+  assert.deepEqual(hrefs(site.workSiteNav(true)), ["/work", "/work/stand", "/work/settings", "https://people.yuendeaw.com/dashboard"]);
   const perms = read("lib/permissions.ts");
   for (const h of hrefs(site.workSiteNav(true))) if (h.startsWith("/")) assert.ok(site.workSiteAllows(h), h);
   assert.ok(!hrefs(site.workSiteNav(true)).some(h => h.startsWith("/") && perms.includes(`href: "${h}"`)), "no People OS menu item on the Work host");
