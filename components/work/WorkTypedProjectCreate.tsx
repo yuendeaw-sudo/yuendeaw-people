@@ -94,7 +94,7 @@ export function WorkTypedProjectCreate({ catalog, submit }: Props) {
                 <input type="radio" name={uid + "-type"} value={t.key} checked={on} onChange={() => pickType(t.key)} className="sr-only" />
                 <span aria-hidden className="text-2xl">{TYPE_ICON[t.key] ?? "📁"}</span>
                 <span className="font-bold">{t.label}</span>
-                <span className="text-xs text-[#6C655C]">{templatesOf(t.key).map(x => x.label).join(" · ")}</span>
+                <span className="text-xs text-[#6C655C]">{templatesOf(t.key).map(x => x.label).filter(l => l !== t.label).join(" · ")}</span>
               </label>;
             })}
           </div>
