@@ -104,3 +104,10 @@ test("app shell: People OS look by default, one active menu item", () => {
   assert.match(shell, /brand = PEOPLE_BRAND,/);
   assert.match(shell, /const active = item\.href === activeHref;/);
 });
+
+test("WORK-TYPES-1: People menu goes to work.yuendeaw.com only on production; Preview and local stay on /work", () => {
+  assert.equal(site.workShellHref({ VERCEL_ENV: "production" }), "https://work.yuendeaw.com/work");
+  for (const env of [{}, { VERCEL_ENV: "preview" }, { VERCEL_ENV: "development" }]) assert.equal(site.workShellHref(env), "/work");
+  const layout = read("app/(app)/layout.tsx");
+  assert.ok(layout.includes("workShellHref(process.env),"), "layout passes the menu target to withWorkShellLink");
+});

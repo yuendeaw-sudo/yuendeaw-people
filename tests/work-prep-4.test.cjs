@@ -118,6 +118,7 @@ test("/work calls notFound when the gate is closed, before reading anything",asy
    "next/navigation":{notFound:()=>{throw Error(NF);}},
    "@/lib/work-project-read-server":{loadSessionWorkNavigation:spy("navigation"),loadSessionWorkOwner:spy("owner")},
    "@/lib/work-command-server":{runSessionWorkCommand:spy("command")},
+   "@/lib/work-project-types-server":{loadSessionProjectProfiles:spy("profiles"),loadSessionProjectTypeCatalog:spy("catalog")},
    "@/components/work/WorkWorkspaceNavigation":{WorkWorkspaceNavigation:()=>null},
   },env)("app/(app)/work/page.tsx");
   return {run:()=>mod.default({searchParams:Promise.resolve({})}),calls};

@@ -130,7 +130,10 @@ test("actual Work routes: /work links owner settings only; /work/settings is own
   "@/components/work/WorkWorkspaceNavigation":{WorkWorkspaceNavigation:({view,isOwner})=>React.createElement("div",null,"Workspace "+view+" owner="+isOwner)},
   "@/components/work/WorkOwnerRoles":{WorkOwnerRoles:()=>null,WorkOwnerEnrollment:()=>React.createElement("div",null,"Enrollment panel"),WorkOwnerProjectCreate:()=>React.createElement("div",null,"Project creation panel"),WorkOwnerSchedule:({initialWeek})=>React.createElement("div",null,"Schedule panel "+initialWeek)},
   "@/lib/work-project-read-server":server,
-  "@/lib/work-command-server":{}
+  "@/lib/work-command-server":{},
+  // WORK-TYPES-1: before 0036 the catalog is null → the name-only create panel stays.
+  "@/lib/work-project-types-server":{loadSessionProjectTypeCatalog:async actor=>{assert.equal(actor,id(8));return null;},loadSessionProjectProfiles:async()=>({profiles:new Map(),catalog:null}),createSessionTypedProject:async()=>null},
+  "@/components/work/WorkTypedProjectCreate":{WorkTypedProjectCreate:()=>React.createElement("div",null,"Typed creation panel")}
  };
  const load=createLoader(mocks);
  const {default:Page}=load("app/(app)/work/page.tsx");
@@ -139,7 +142,7 @@ test("actual Work routes: /work links owner settings only; /work/settings is own
  const render=async P=>renderToStaticMarkup(await P(props));
  // /work no longer mounts owner panels; it only links to settings for an owner.
  const first=await render(Page);assert.match(first,/ยังไม่มีโปรเจกต์ที่คุณอยู่/);assert.match(first,/\/work\/settings/);assert.doesNotMatch(first,/Enrollment panel/);
- const settings=await render(Settings);assert.match(settings,/Enrollment panel/);assert.match(settings,/Project creation panel/);assert.match(settings,/Schedule panel 2027-02-01/);
+ const settings=await render(Settings);assert.match(settings,/Enrollment panel/);assert.match(settings,/Project creation panel/);assert.doesNotMatch(settings,/Typed creation panel/);assert.match(settings,/Schedule panel 2027-02-01/);
  owner=false;assert.doesNotMatch(await render(Page),/\/work\/settings/);await assert.rejects(render(Settings),/not found/);
  assert.equal(reads,1);assert.equal(scheduleReads,1);
  // Employees get "mine" whatever ?view= says; owner data is never read on invalid/unavailable navigation.
@@ -158,4 +161,12 @@ test("project creation normalizes bounded nonempty names",()=>{
  const {normalizeWorkProjectName}=load("lib/work-owner-roles.ts");
  assert.equal(normalizeWorkProjectName("  Fixture A  "),"Fixture A");
  for(const value of [null,42,"  ","x".repeat(161),"a\n b"])assert.equal(normalizeWorkProjectName(value),null);
+});
+test("WORK-TYPES-1: People 'งาน' menu can point at work.yuendeaw.com and is never added twice",async()=>{
+ const groups=[{section:"ของฉัน",items:[{key:"dashboard",label:"หน้าหลัก",href:"/dashboard",icon:"LayoutDashboard"}]}];
+ const live="https://work.yuendeaw.com/work";
+ const next=await navLib.withWorkShellLink(groups,true,id(8),async()=>directory,live);
+ assert.equal(next[0].items[1].href,live);assert.equal(next[0].items[1].label,"งาน");
+ assert.equal(await navLib.withWorkShellLink(next,true,id(8),async()=>{throw Error("duplicate must not query");},live),next);
+ assert.equal((await navLib.withWorkShellLink(groups,true,id(8),async()=>directory)).at(0).items[1].href,"/work");
 });

@@ -7,6 +7,9 @@ import { runSessionWorkCommand } from "@/lib/work-command-server";
 import { resolveView } from "@/lib/work-board";
 import { WORK_TEXT } from "@/lib/work-labels";
 import type { WorkOperation } from "@/lib/work-commands";
+import { loadSessionProjectProfiles } from "@/lib/work-project-types-server";
+import { WorkProjectTypeBadge } from "@/components/work/WorkProjectTypeBadge";
+import { TYPE_ICON } from "@/lib/work-project-types";
 export const dynamic = "force-dynamic";
 function enabled(){return workEnabled(process.env);}
 const settingsLink=<a href="/work/settings" className="inline-flex min-h-11 items-center rounded-full border border-sand px-4 text-sm font-semibold">⚙︎ ตั้งค่างาน</a>;
@@ -39,5 +42,13 @@ export default async function Page({searchParams}:{searchParams:Promise<{project
     if(!enabled())return {directory:{state:"unavailable" as const},navigation:{state:"unavailable" as const},initial:{state:"unavailable" as const}};
     return loadSessionWorkNavigation(scope.projectId,week);
   }
-  return <section className="mx-auto max-w-7xl"><WorkWorkspaceNavigation {...state} view={view} isOwner={isOwner} submit={submit} reload={reload}/></section>;
+  // WORK-TYPES-1: type chip for typed projects (empty before 0036 or for name-only projects).
+  const typed=await loadSessionProjectProfiles(nav.actorId);
+  const profile=typed.profiles.get(nav.project.id);
+  const tpl=profile&&typed.catalog?.templates.find(t=>t.key===profile.templateKey);
+  const kind=tpl&&typed.catalog?.types.find(t=>t.key===tpl.typeKey);
+  const badge=tpl&&kind?<div className="mb-3 flex flex-wrap items-center gap-2"><WorkProjectTypeBadge color={kind.color} icon={TYPE_ICON[kind.key]??"📁"} label={kind.label}
+    detail={[tpl.label!==kind.label?tpl.label:null,profile.anchorDate&&tpl.anchorLabel?tpl.anchorLabel+" "+new Date(profile.anchorDate+"T00:00:00+07:00").toLocaleDateString("th-TH",{day:"numeric",month:"short",year:"numeric",timeZone:"Asia/Bangkok"}):null].filter(Boolean).join(" · ")||null}/>
+    {profile.hasProduction&&<span className="text-xs text-muted">🎬 มีคิวถ่าย · มีงาน estimate</span>}</div>:null;
+  return <section className="mx-auto max-w-7xl">{badge}<WorkWorkspaceNavigation {...state} view={view} isOwner={isOwner} submit={submit} reload={reload}/></section>;
 }

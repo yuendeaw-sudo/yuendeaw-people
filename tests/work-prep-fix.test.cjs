@@ -22,6 +22,7 @@ function pages(gate,env={}){
   "next/navigation":{notFound:()=>{throw Error(NOT_FOUND);}},
   "@/lib/work-project-read-server":server,
   "@/lib/work-command-server":new Proxy({},{get:(_,name)=>async()=>{reads.push(String(name));throw Error("must not run "+String(name));}}),
+  "@/lib/work-project-types-server":server,
   ...(gate?{"@/lib/work-preview-gate":{workEnabled:gate}}:{})
  };
  const l=createLoader(mocks,env);
