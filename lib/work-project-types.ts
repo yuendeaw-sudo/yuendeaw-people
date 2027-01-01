@@ -5,7 +5,8 @@ import { normalizeWorkProjectName, validWorkId } from "./work-owner-roles";
 
 export type ProjectType = { key: string; label: string; color: string; sort: number };
 export type TemplateStep = { position: number; phase: string; title: string; minutes: number; productionOnly: boolean; isAnchor: boolean; perEpisode: boolean };
-export type ProjectTemplate = { key: string; typeKey: string; label: string; description: string; hasProductionDefault: boolean; anchorLabel: string | null; sort: number; steps: TemplateStep[] };
+export type SettingValue = string | number | boolean;
+export type ProjectTemplate = { key: string; typeKey: string; label: string; description: string; hasProductionDefault: boolean; anchorLabel: string | null; sort: number; settingsDefaults: Record<string, SettingValue>; steps: TemplateStep[] };
 export type ContentCategory = { key: string; label: string; description: string; linkType: "program" | "show" | null; linkRequired: boolean; sort: number };
 export type ProjectTypeCatalog = { types: ProjectType[]; templates: ProjectTemplate[]; categories: ContentCategory[] };
 export type ProjectProfile = { projectId: string; templateKey: string; hasProduction: boolean; anchorDate: string | null };
@@ -36,7 +37,9 @@ export function decodeProjectTypeCatalog(types: unknown, templates: unknown, ste
     if (!obj(r) || typeof r.key !== "string" || !KEY.test(r.key) || typeof r.type_key !== "string" || !typeKeys.has(r.type_key) || !text(r.label, 60)
       || typeof r.description !== "string" || r.description.length > 200 || typeof r.has_production_default !== "boolean"
       || !(r.anchor_label === null || text(r.anchor_label, 40)) || !int(r.sort, -32768, 32767)) return null;
-    outTemplates.push({ key: r.key, typeKey: r.type_key, label: r.label, description: r.description, hasProductionDefault: r.has_production_default, anchorLabel: r.anchor_label as string | null, sort: r.sort, steps: [] });
+    const settingsDefaults = decodeSettingsDefaults(r.key, r.settings_defaults);
+    if (!settingsDefaults) return null;
+    outTemplates.push({ key: r.key, typeKey: r.type_key, label: r.label, description: r.description, hasProductionDefault: r.has_production_default, anchorLabel: r.anchor_label as string | null, sort: r.sort, settingsDefaults, steps: [] });
   }
   const byKey = new Map(outTemplates.map(x => [x.key, x]));
   if (byKey.size !== outTemplates.length) return null;
@@ -71,8 +74,13 @@ export function decodeProjectProfiles(rows: unknown): Map<string, ProjectProfile
 
 export const TYPE_ICON: Record<string, string> = { show: "🎤", content: "🎬", program: "📺", client: "🤝" };
 
-/** Form defaults for a program (รายการ). Values not confirmed by the owner stay editable. */
-export const PROGRAM_DEFAULTS = { episode_minutes: 30, episodes_per_shoot: 4, call_time: "10:00", makeup_minutes: 60, secret_characters: true } as const;
+/** Form defaults for a program (รายการ) come from the template row (0037 settings_defaults). */
+export type ProgramDefaults = { episode_minutes: number; episodes_per_shoot: number; call_time: string; makeup_minutes: number; secret_characters: boolean };
+export function programDefaults(tpl: ProjectTemplate | null | undefined): ProgramDefaults | null {
+  const d = tpl?.key === "program" ? tpl.settingsDefaults : null;
+  if (!d || typeof d.episode_minutes !== "number" || typeof d.episodes_per_shoot !== "number" || typeof d.call_time !== "string" || typeof d.makeup_minutes !== "number") return null;
+  return { episode_minutes: d.episode_minutes, episodes_per_shoot: d.episodes_per_shoot, call_time: d.call_time, makeup_minutes: d.makeup_minutes, secret_characters: d.secret_characters === true };
+}
 
 /** Which free-text / number fields each template asks for (all optional). */
 export const TEMPLATE_FIELDS: Record<string, { key: string; label: string; kind: "text" | "number" }[]> = {
@@ -102,7 +110,21 @@ const SETTING_RULES: Record<string, (v: unknown) => boolean> = {
   makeup_minutes: v => int(v, 0, 480), call_time: v => typeof v === "string" && TIME.test(v), secret_characters: v => typeof v === "boolean",
 };
 const PROGRAM_ONLY = new Set(["episode_minutes", "episodes_per_shoot", "makeup_minutes", "call_time", "secret_characters"]);
+const PROGRAM_REQUIRED = ["episode_minutes", "episodes_per_shoot", "call_time", "makeup_minutes"];
 const hasControl = (s: string) => Array.from(s).some(c => { const n = c.charCodeAt(0); return n <= 31 || (n >= 127 && n <= 159); });
+
+/** Template defaults get the same checks as the form; a program needs the 4 shoot-plan values. */
+function decodeSettingsDefaults(template: string, raw: unknown): Record<string, SettingValue> | null {
+  if (!obj(raw)) return null;
+  const out: Record<string, SettingValue> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const rule = SETTING_RULES[k];
+    if (!rule || (PROGRAM_ONLY.has(k) && template !== "program") || !rule(v) || (typeof v === "string" && (!v.trim() || hasControl(v)))) return null;
+    out[k] = v as SettingValue;
+  }
+  if (template === "program" && PROGRAM_REQUIRED.some(k => !(k in out))) return null;
+  return out;
+}
 
 function validDate(s: string): boolean {
   if (!DATE.test(s)) return false;

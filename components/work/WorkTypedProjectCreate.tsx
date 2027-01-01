@@ -3,7 +3,7 @@
 // database checks the owner again and builds the starter tasks from the template rows.
 import { useId, useRef, useState, type FormEvent } from "react";
 import { confirmOwnerProjectWrite, type CreateProjectResult } from "@/lib/work-owner-roles";
-import { PROGRAM_DEFAULTS, TYPE_ICON, TEMPLATE_FIELDS, buildTypedProjectArgs, programShootPlan, starterTasks, type ProjectTypeCatalog, type TypedProjectDraft } from "@/lib/work-project-types";
+import { TYPE_ICON, TEMPLATE_FIELDS, buildTypedProjectArgs, programDefaults, programShootPlan, starterTasks, type ProjectTypeCatalog, type TypedProjectDraft } from "@/lib/work-project-types";
 
 const FAIL = "ไม่สามารถยืนยันการสร้างโปรเจกต์ได้ กรุณาลองอีกครั้ง";
 const field = "block min-h-11 w-full rounded-xl border border-[#8F877C] bg-white px-3 text-base text-[#17150F] disabled:opacity-60";
@@ -23,7 +23,11 @@ export function WorkTypedProjectCreate({ catalog, submit }: Props) {
   const [production, setProduction] = useState(tpl?.hasProductionDefault ?? false);
   const [categories, setCategories] = useState<string[]>(catalog.categories.map(c => c.key));
   const [text, setText] = useState<Record<string, string>>({});
-  const [program, setProgram] = useState<{ episode_minutes: string; episodes_per_shoot: string; call_time: string; makeup_minutes: string; secret_characters: boolean }>({ episode_minutes: String(PROGRAM_DEFAULTS.episode_minutes), episodes_per_shoot: String(PROGRAM_DEFAULTS.episodes_per_shoot), call_time: PROGRAM_DEFAULTS.call_time, makeup_minutes: String(PROGRAM_DEFAULTS.makeup_minutes), secret_characters: PROGRAM_DEFAULTS.secret_characters as boolean });
+  const [program, setProgram] = useState<{ episode_minutes: string; episodes_per_shoot: string; call_time: string; makeup_minutes: string; secret_characters: boolean }>(() => {
+    // Defaults live in the program template row; the decoder already refused a row without them.
+    const d = programDefaults(catalog.templates.find(t => t.key === "program"));
+    return { episode_minutes: d ? String(d.episode_minutes) : "", episodes_per_shoot: d ? String(d.episodes_per_shoot) : "", call_time: d?.call_time ?? "", makeup_minutes: d ? String(d.makeup_minutes) : "", secret_characters: d?.secret_characters ?? false };
+  });
   const [requestId, setRequestId] = useState<string | null>(null);
   const [result, setResult] = useState<CreateProjectResult | null>(null);
   const [pending, setPending] = useState(false);
