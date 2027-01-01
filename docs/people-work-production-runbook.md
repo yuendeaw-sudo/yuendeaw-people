@@ -461,9 +461,11 @@ select json_build_object(
 ## 6. ประเภทโปรเจกต์ 0036 และ 0037
 
 - **0036** (WORK-TYPES-1) รันบนฐานจริงแล้ว 2027-01-01 เป็นการเพิ่มอย่างเดียว
-- **0037** (WORK-TYPES-2) แทนที่ 2 ฟังก์ชันของ 0036 และเพิ่มคอลัมน์ `work_project_templates.settings_defaults` ไม่แตะแถวโปรเจกต์หรืองาน
+- **0037** (WORK-TYPES-2) รันบนฐานจริงแล้ว 2027-01-01 ก่อน merge #80 · แทนที่ 2 ฟังก์ชันของ 0036 และเพิ่มคอลัมน์ `work_project_templates.settings_defaults` ไม่แตะแถวโปรเจกต์หรืองาน
   - ลำดับ: รัน 0037 บนฐานจริง **ก่อน** merge โค้ดของ PR นี้ ถ้ารันหลัง หน้าสร้างโปรเจกต์จะถอยเป็นแบบใส่ชื่ออย่างเดียวจนกว่าจะรัน (ไม่พัง แต่ไม่มีการ์ดประเภท)
   - ตรวจหลังรัน: `select settings_defaults from public.work_project_templates where key='program'` ต้องได้ 30 / 4 / 10:00 / 60 และข้อ 3.1 ยังต้องได้ `work_tables_rls_off = 0`
+  - ตรวจสิทธิ์ฟังก์ชันด้วย: anon เรียก `work_create_typed_project` และ `work_clean_project_settings` ไม่ได้ · authenticated เรียกได้เฉพาะ `work_create_typed_project` · authenticated แก้ `work_project_templates` ไม่ได้
+  - แก้ค่าตั้งต้นภายหลัง: ไม่มีหน้าจอแก้ ต้องรัน `update public.work_project_templates set settings_defaults = ...` บนฐานจริงที่ได้อนุมัติ และตรวจให้ผ่าน `work_clean_project_settings` ก่อน ถ้าค่าผิด การ์ดประเภททั้งหมดจะหายจากหน้าสร้างโปรเจกต์
 - **ถอน**
   1. ถอน 0037 ก่อนเสมอ: `supabase/rollback/0037_work_project_type_fixes_down.sql` ฟังก์ชันกลับเป็นแบบ 0036 และคอลัมน์ค่าตั้งต้นหาย โปรเจกต์ยังอยู่ครบ
   2. ถ้าต้องถอน 0036 ต่อ: `supabase/rollback/0036_work_project_types_down.sql` โปรเจกต์และงานยังอยู่ แต่**ข้อมูลว่าโปรเจกต์เป็นประเภทไหน หมวดคอนเทนต์ และชื่อเฟสของแต่ละงานจะหายถาวร** (บันทึกตอนสร้างงานเหลือแค่รหัสแม่แบบกับลำดับขั้น) ถ้าต้องเก็บไว้ ให้ export ตาราง `work_project_profiles`, `work_project_categories` และ `work_project_task_steps` เป็น CSV ก่อน
