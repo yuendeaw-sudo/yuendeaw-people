@@ -10,6 +10,8 @@ const { createLoader } = require("./work-ui-load.cjs");
 
 const root = path.join(__dirname, "..");
 const sql = fs.readFileSync(path.join(root, "supabase/migrations/0036_work_project_types.sql"), "utf8");
+// 0037 moves the program form defaults into work_project_templates.settings_defaults.
+const fixes = fs.readFileSync(path.join(root, "supabase/migrations/0037_work_project_type_fixes.sql"), "utf8");
 const load = createLoader({});
 const lib = load("lib/work-project-types.ts");
 const plain = v => JSON.parse(JSON.stringify(v));
@@ -47,7 +49,9 @@ function rows(table) {
 }
 const types = rows("work_project_types"), templates = rows("work_project_templates"),
   steps = rows("work_template_steps"), categories = rows("work_content_categories");
-for (const t of templates) if (!("description" in t)) t.description = "";
+const defaults = {};
+for (const m of fixes.matchAll(/set settings_defaults = '([^']+)'\s+where key = '([a-z_]+)'/g)) defaults[m[2]] = JSON.parse(m[1]);
+for (const t of templates) { if (!("description" in t)) t.description = ""; t.settings_defaults = defaults[t.key] ?? {}; }
 const catalog = lib.decodeProjectTypeCatalog(types, templates, steps, categories);
 
 test("0036 catalog: 4 types, 6 templates, 6 content categories, decoded strictly", () => {
@@ -73,6 +77,11 @@ test("decoder rejects drift instead of guessing", () => {
     [types, templates, steps.filter(s => s.template_key !== "client_hire"), categories],
     [types, templates, steps, [...categories, { ...categories[0], link_type: "client" }]],
     [null, templates, steps, categories],
+    // 0037 defaults: a program row without its shoot-plan values, a program-only key on a show, a bad value
+    [types, templates.map(t => t.key === "program" ? { ...t, settings_defaults: { episode_minutes: 30 } } : t), steps, categories],
+    [types, templates.map(t => t.key === "show" ? { ...t, settings_defaults: { call_time: "10:00" } } : t), steps, categories],
+    [types, templates.map(t => t.key === "program" ? { ...t, settings_defaults: { ...t.settings_defaults, call_time: "25:00" } } : t), steps, categories],
+    [types, templates.map(t => ({ ...t, settings_defaults: undefined })), steps, categories],
   ];
   for (const args of bad) assert.equal(lib.decodeProjectTypeCatalog(...args), null);
 });
@@ -95,7 +104,7 @@ test("typed create args: each of the 4 types builds, bad input gets a Thai reaso
   const base = { name: " Fixture show ", template: "show", hasProduction: true, anchorDate: "2027-02-14", categories: [], settings: { venue: " Fixture venue ", ticket_target: 120 } };
   assert.deepEqual(ok(base), { p_name: "Fixture show", p_template: "show", p_has_production: true, p_anchor: "2027-02-14", p_categories: null, p_settings: { venue: "Fixture venue", ticket_target: 120 } });
   assert.deepEqual(ok({ ...base, name: "Fixture posts", template: "content_posts", hasProduction: false, anchorDate: "", categories: ["shorts", "meme", "meme"], settings: {} }).p_categories, ["meme", "shorts"]);
-  assert.deepEqual(ok({ ...base, template: "program", settings: { ...lib.PROGRAM_DEFAULTS, host: "Fixture host" } }).p_settings,
+  assert.deepEqual(ok({ ...base, template: "program", settings: { ...lib.programDefaults(catalog.templates.find(t => t.key === "program")), host: "Fixture host" } }).p_settings,
     { episode_minutes: 30, episodes_per_shoot: 4, call_time: "10:00", makeup_minutes: 60, secret_characters: true, host: "Fixture host" });
   for (const template of ["client_hire", "client_concept"]) ok({ ...base, template, hasProduction: false, settings: { customer: "Fixture customer" } });
   assert.equal(ok({ ...base, template: "client_sponsor", anchorDate: "", settings: { brand: "Fixture brand", venue: "" } }).p_anchor, null);
@@ -113,6 +122,21 @@ test("typed create args: each of the 4 types builds, bad input gets a Thai reaso
   no({ ...base, settings: { venue: "x".repeat(161) } });
   no({ ...base, hasProduction: "yes" });
   no(null);
+});
+
+test("program defaults come from the template row, not from code (0037)", () => {
+  const program = catalog.templates.find(t => t.key === "program");
+  assert.deepEqual(plain(lib.programDefaults(program)), { episode_minutes: 30, episodes_per_shoot: 4, call_time: "10:00", makeup_minutes: 60, secret_characters: true });
+  assert.equal(lib.programDefaults(catalog.templates.find(t => t.key === "show")), null);
+  const edited = lib.decodeProjectTypeCatalog(types, templates.map(t => t.key === "program" ? { ...t, settings_defaults: { ...t.settings_defaults, makeup_minutes: 90 } } : t), steps, categories);
+  assert.equal(lib.programDefaults(edited.templates.find(t => t.key === "program")).makeup_minutes, 90);
+  assert.doesNotMatch(fs.readFileSync(path.join(root, "lib/work-project-types.ts"), "utf8"), /makeup_minutes: 60/);
+  // 0037 SQL: no default values left in the cleaner, program-only keys refused elsewhere, full retry match
+  const clean = fixes.slice(fixes.indexOf("create or replace function public.work_clean_project_settings"), fixes.indexOf("create or replace function public.work_create_typed_project"));
+  assert.doesNotMatch(clean, /'makeup_minutes',60/);
+  assert.match(clean, /p_template is distinct from 'program'/);
+  assert.match(fixes, /f\.has_production = p_has_production and f\.anchor_date is not distinct from p_anchor/);
+  assert.match(fixes, /f\.settings = cfg/);
 });
 
 test("program shoot plan: one makeup team, next guest prepares while one shoots", () => {
@@ -137,6 +161,16 @@ test("create form renders the 4 type cards, the starter-task preview and the 3D 
   assert.match(html, /งานนี้มีคิวถ่าย หรือต้องนัดนักแสดง\/แขก/);
   assert.match(html, /\+ สร้างโปรเจกต์/);
   assert.match(html, /ใส่ชื่อโปรเจกต์ก่อน/); // disabled with a reason until a name is typed
+});
+
+test("program form starts from the template row's defaults (0037), not from code", () => {
+  const ui = createLoader({})("components/work/WorkTypedProjectCreate.tsx");
+  const programFirst = lib.decodeProjectTypeCatalog(types.map(t => ({ ...t, sort: t.key === "program" ? 0 : t.sort })),
+    templates.map(t => t.key === "program" ? { ...t, settings_defaults: { ...t.settings_defaults, makeup_minutes: 90, call_time: "09:30" } } : t), steps, categories);
+  const html = renderToStaticMarkup(React.createElement(ui.WorkTypedProjectCreate, { catalog: programFirst, submit: async () => null }));
+  assert.match(html, /value="90"/);
+  assert.match(html, /value="09:30"/);
+  assert.match(html, /value="4"/);
 });
 
 test("routes: settings uses the typed form when the catalog loads; /work shows the type chip", async () => {

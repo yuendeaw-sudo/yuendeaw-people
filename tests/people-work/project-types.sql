@@ -1,6 +1,7 @@
 -- Disposable synthetic PostgreSQL fixture ONLY. Never execute against People production.
 -- WORK-TYPES-1: 0036 project types. Creates each of the 4 types (6 templates) and checks
 -- starter tasks, idempotency, input checks, owner-only writes and read scope.
+-- WORK-TYPES-2: 0037 on top (defaults from the template row, program-only keys, full retry match).
 \set ON_ERROR_STOP on
 create role anon nologin;
 create role authenticated nologin;
@@ -19,6 +20,7 @@ create table public.leave_requests(id uuid primary key default gen_random_uuid()
  total_days numeric(5,1) not null,status text not null,reason text);
 \ir ../../supabase/migrations/0027_people_work_initial.sql
 \ir ../../supabase/migrations/0036_work_project_types.sql
+\ir ../../supabase/migrations/0037_work_project_type_fixes.sql
 -- IDs are invented exclusively for this test; they do not represent staff.
 insert into auth.users select ('10000000-0000-0000-0000-00000000000'||i)::uuid from generate_series(1,5) i;
 insert into public.employees(id,user_id,status) select ('20000000-0000-0000-0000-00000000000'||i)::uuid,
@@ -52,7 +54,8 @@ select public.work_create_typed_project('40000000-0000-0000-0000-000000000006','
 select public.work_create_typed_project('40000000-0000-0000-0000-000000000007','Fixture concept','client_concept',false,'2027-04-01',null,'{"brief":"Fixture brief"}');
 select public.work_create_typed_project('40000000-0000-0000-0000-000000000008','Fixture sponsor','client_sponsor',true,null,null,'{"brand":"Fixture brand"}');
 -- Same request again = same project, no extra rows.
-select public.work_create_typed_project('40000000-0000-0000-0000-000000000001','Fixture show','show',true,'2027-02-14',null,'{}') as again \gset
+select public.work_create_typed_project('40000000-0000-0000-0000-000000000001','Fixture show','show',true,'2027-02-14',null,
+  '{"venue":" Fixture venue ","artist":"Fixture artist","ticket_target":120}') as again \gset
 do $$
 declare expect jsonb := '{"40000000-0000-0000-0000-000000000001":12,"40000000-0000-0000-0000-000000000002":11,
   "40000000-0000-0000-0000-000000000003":7,"40000000-0000-0000-0000-000000000004":13,"40000000-0000-0000-0000-000000000005":11,
@@ -109,6 +112,32 @@ select :'again' = '40000000-0000-0000-0000-000000000001' as same_project \gset
 do $$ begin
  begin perform public.work_create_typed_project('40000000-0000-0000-0000-000000000001','Fixture show','content_posts',false,null,array['meme'],'{}');
    raise exception 'Template swap on retry allowed'; exception when sqlstate 'PT409' then null; end;
+ -- 0037: a retry must match every field, not only name + template
+ begin perform public.work_create_typed_project('40000000-0000-0000-0000-000000000001','Fixture show','show',false,'2027-02-14',null,
+   '{"venue":"Fixture venue","artist":"Fixture artist","ticket_target":120}');
+   raise exception 'Retry with other production flag allowed'; exception when sqlstate 'PT409' then null; end;
+ begin perform public.work_create_typed_project('40000000-0000-0000-0000-000000000001','Fixture show','show',true,'2027-02-15',null,
+   '{"venue":"Fixture venue","artist":"Fixture artist","ticket_target":120}');
+   raise exception 'Retry with other date allowed'; exception when sqlstate 'PT409' then null; end;
+ begin perform public.work_create_typed_project('40000000-0000-0000-0000-000000000001','Fixture show','show',true,'2027-02-14',null,'{}');
+   raise exception 'Retry with other settings allowed'; exception when sqlstate 'PT409' then null; end;
+ begin perform public.work_create_typed_project('40000000-0000-0000-0000-000000000003','Fixture posts','content_posts',false,null,array['meme'],'{}');
+   raise exception 'Retry with other categories allowed'; exception when sqlstate 'PT409' then null; end;
+ if public.work_create_typed_project('40000000-0000-0000-0000-000000000003','Fixture posts','content_posts',false,null,
+     array['show_promo','standup_show','program','shorts','quote','meme'],'{}')<>'40000000-0000-0000-0000-000000000003'
+   then raise exception 'Identical content retry refused'; end if;
+ if public.work_create_typed_project('40000000-0000-0000-0000-000000000004','Fixture program','program',true,'2027-03-01',null,
+     '{"host":"Fixture host","episode_minutes":30}')<>'40000000-0000-0000-0000-000000000004'
+   then raise exception 'Program retry that repeats a default refused'; end if;
+ -- 0037: program-only keys are refused on every other template, also when the RPC is called directly
+ begin perform public.work_create_typed_project(gen_random_uuid(),'Show call time','show',true,'2027-02-14',null,'{"call_time":"10:00"}');
+   raise exception 'Call time on a show allowed'; exception when invalid_parameter_value then null; end;
+ begin perform public.work_create_typed_project(gen_random_uuid(),'Hire episodes','client_hire',false,null,null,'{"episodes_per_shoot":2}');
+   raise exception 'Episodes on a hire allowed'; exception when invalid_parameter_value then null; end;
+ begin perform public.work_create_typed_project(gen_random_uuid(),'Array settings','show',true,null,null,'[]');
+   raise exception 'Array settings allowed'; exception when invalid_parameter_value then null; end;
+ begin update public.work_project_templates set settings_defaults='{}';
+   raise exception 'Direct defaults edit allowed'; exception when insufficient_privilege then null; end;
  begin perform public.work_create_typed_project(gen_random_uuid(),'No categories','content_posts',false,null,'{}','{}');
    raise exception 'Content without categories allowed'; exception when invalid_parameter_value then null; end;
  begin perform public.work_create_typed_project(gen_random_uuid(),'Bad category','content_posts',false,null,array['nope'],'{}');
@@ -170,13 +199,41 @@ do $$ begin
 end $$;
 reset role;
 
+-- 0037: a new default is a row change, not a deploy; a broken default row is refused.
+update public.work_project_templates set settings_defaults = settings_defaults || '{"makeup_minutes":90}' where key='program';
+set role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000004',false);
+select public.work_create_typed_project('40000000-0000-0000-0000-000000000009','Fixture program new default','program',true,'2027-03-15',null,'{}');
+reset role;
+do $$ begin
+ if (select settings->>'makeup_minutes' from public.work_project_profiles where project_id='40000000-0000-0000-0000-000000000009')<>'90'
+   or (select t.estimate_minutes from public.work_tasks t join public.work_project_task_steps s on s.task_id=t.id
+       where s.project_id='40000000-0000-0000-0000-000000000009' and s.position=8)<>210 then raise exception 'Row default not used'; end if;
+ if (select settings->>'makeup_minutes' from public.work_project_profiles where project_id='40000000-0000-0000-0000-000000000004')<>'60'
+   then raise exception 'Existing project changed with the default'; end if;
+ begin update public.work_project_templates set settings_defaults='{"secret_characters":true}' where key='program';
+   perform public.work_create_typed_project(gen_random_uuid(),'x','program',true,null,null,'{}');
+   raise exception 'Program without shoot-plan defaults allowed';
+ exception when invalid_parameter_value then null; end;
+end $$;
+
+-- Rollback 0037 first: the 0036 bodies come back, the defaults column goes, rows stay.
+\ir ../../supabase/rollback/0037_work_project_type_fixes_down.sql
+do $$ begin
+ if exists(select 1 from information_schema.columns where table_schema='public' and table_name='work_project_templates' and column_name='settings_defaults')
+   then raise exception '0037 rollback left settings_defaults'; end if;
+ if (select count(*) from public.work_project_profiles)<>9 then raise exception '0037 rollback touched profiles'; end if;
+ if position('is distinct from ''program''' in pg_get_functiondef('public.work_clean_project_settings(text,jsonb)'::regprocedure))>0
+   then raise exception '0037 rollback kept the new cleaner'; end if;
+end $$;
 -- Rollback leaves projects and tasks as ordinary Work rows.
 \ir ../../supabase/rollback/0036_work_project_types_down.sql
 do $$ begin
  if to_regclass('public.work_project_profiles') is not null or to_regclass('public.work_project_types') is not null
    or to_regprocedure('public.work_create_typed_project(uuid,text,text,boolean,date,text[],jsonb)') is not null then raise exception 'Rollback incomplete'; end if;
- if (select count(*) from public.work_projects where id::text like '40000000%')<>8 or (select count(*) from public.work_tasks)<>73 then raise exception 'Rollback touched 0027 rows'; end if;
+ if (select count(*) from public.work_projects where id::text like '40000000%')<>9 or (select count(*) from public.work_tasks)<>86 then raise exception 'Rollback touched 0027 rows'; end if;
 end $$;
--- And 0036 applies cleanly again after the rollback.
+-- And 0036 + 0037 apply cleanly again after the rollback.
 \ir ../../supabase/migrations/0036_work_project_types.sql
+\ir ../../supabase/migrations/0037_work_project_type_fixes.sql
 select 'project-types: ok' as result;

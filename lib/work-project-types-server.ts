@@ -1,7 +1,8 @@
 import "server-only";
 // WORK-TYPES-1 server boundary. Reads go through RLS (select only); the typed create goes
 // through the owner-only RPC work_create_typed_project. Before 0036 runs on a database every
-// loader returns null / empty, and the pages keep the old name-only create form.
+// loader returns null / empty, and the pages keep the old name-only create form. The catalog
+// also needs 0037 (settings_defaults): without it the form falls back to name-only as well.
 import { createClient } from "@/lib/supabase/server";
 import { workEnabled } from "./work-preview-gate";
 import { validWorkId, type CreateProjectResult } from "./work-owner-roles";
@@ -21,7 +22,7 @@ async function verifiedActor(supabase: Client, expectedActor: string): Promise<b
 async function readCatalog(supabase: Client): Promise<ProjectTypeCatalog | null> {
   const [types, templates, steps, categories] = await Promise.all([
     supabase.from("work_project_types").select("key,label,color,sort"),
-    supabase.from("work_project_templates").select("key,type_key,label,description,has_production_default,anchor_label,sort"),
+    supabase.from("work_project_templates").select("key,type_key,label,description,has_production_default,anchor_label,sort,settings_defaults"),
     supabase.from("work_template_steps").select("template_key,position,phase,title,estimate_minutes,production_only,is_anchor,per_episode"),
     supabase.from("work_content_categories").select("key,label,description,link_type,link_required,sort"),
   ]);

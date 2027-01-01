@@ -8,6 +8,8 @@ on:
       - 'supabase/migrations/0027_people_work_initial.sql'
       - 'supabase/migrations/0036_work_project_types.sql'
       - 'supabase/rollback/0036_*'
+      - 'supabase/migrations/0037_work_project_type_fixes.sql'
+      - 'supabase/rollback/0037_*'
       - '.github/workflows/traffic-board-work-db-qa.yml'
   pull_request:
     paths:
@@ -16,6 +18,8 @@ on:
       - 'supabase/migrations/0027_people_work_initial.sql'
       - 'supabase/migrations/0036_work_project_types.sql'
       - 'supabase/rollback/0036_*'
+      - 'supabase/migrations/0037_work_project_type_fixes.sql'
+      - 'supabase/rollback/0037_*'
       - '.github/workflows/traffic-board-work-db-qa.yml'
 permissions:
   contents: read
@@ -60,7 +64,7 @@ jobs:
           --health-retries 12
     steps:
       - uses: actions/checkout@v4
-      - name: "WORK-TYPES-1 · 0036 project types + rollback in disposable PostgreSQL"
+      - name: "WORK-TYPES-1/2 · 0036 + 0037 project types + rollback in disposable PostgreSQL"
         env:
           PGPASSWORD: disposable-fixture-only
         run: psql -h 127.0.0.1 -U postgres -d work_test -v ON_ERROR_STOP=1 -f tests/people-work/project-types.sql
