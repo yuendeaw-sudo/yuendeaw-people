@@ -29,7 +29,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
    await page.getByRole("tablist",{name:"มุมมอง"}).waitFor();
    if(view==="team"){
     await page.locator("#work-team-heading").waitFor({state:"attached"});
-    assert.equal(await page.locator("section[aria-labelledby=work-team-heading] table").isVisible(),width>=1024);
+    assert.equal(await page.locator("section[aria-labelledby=work-team-heading] details[data-work-week-table]").isVisible(),width>=1024);
    }
   }else assert.equal(await page.getByRole("tablist",{name:"มุมมอง"}).count(),0,"employee must not get team/queue tabs");
   await noOverflow(page,"work");
@@ -42,7 +42,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
  const closed=async page=>{await sheetOf(page).waitFor({state:"detached"});await idle(page);};
  const view=(page,name)=>page.getByRole("tablist",{name:"มุมมอง"}).getByRole("tab",{name}).click();
  const fillCreate=async(page,title)=>{
-  await page.locator("button:visible",{hasText:"+ งานใหม่"}).click();
+  await page.locator("button:visible",{hasText:/^\+ (งานใหม่|สร้างงานแรก)$/}).click();
   const sheet=sheetOf(page);
   await sheet.locator("[name=project]").selectOption(projectA);
   await sheet.locator("[name=title]").fill(title);
@@ -57,14 +57,11 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
  // Team view: open a person's task (desktop row or mobile card), then the task sheet.
  const openFromTeam=async(page,width,label,title)=>{
   await view(page,"ทีม");
-  if(width>=1024){
-   await page.locator("section[aria-labelledby=work-team-heading] table tbody tr").filter({has:page.locator("th",{hasText:label})}).getByRole("button",{name:title}).first().click();
-  }else{
-   const person=page.locator("section[aria-labelledby=work-team-heading] article").filter({hasText:label});
-   const toggle=person.locator("button[aria-expanded]");
-   if(await toggle.getAttribute("aria-expanded")!=="true")await toggle.click();
-   await person.getByRole("button",{name:title}).first().click();
-  }
+  // Person cards on every width (RAINBOW simplify); the wide daily table is folded.
+  const person=page.locator("section[aria-labelledby=work-team-heading] article").filter({hasText:label});
+  const toggle=person.locator("button[aria-expanded]");
+  if(await toggle.getAttribute("aria-expanded")!=="true")await toggle.click();
+  await person.locator("[id^=work-person-]").getByRole("button",{name:title}).first().click();
   await sheetOf(page).waitFor();
   return sheetOf(page);
  };
@@ -119,7 +116,6 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
     // Day i of the member in the PM team view; the cell carries "แผน X / พร้อม Y" for screen readers.
     const pmDay=async(i)=>{
      const page=pmView.page,team=page.locator("section[aria-labelledby=work-team-heading]");
-     if(width>=1024)return team.locator("table tbody tr").filter({has:page.locator("th",{hasText:"Fixture member"})}).locator("td").nth(i);
      const person=team.locator("article").filter({hasText:"Fixture member"});
      const toggle=person.locator("button[aria-expanded]");
      if(await toggle.getAttribute("aria-expanded")!=="true")await toggle.click();
@@ -231,7 +227,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
      try{
       await home.page.getByRole("status").filter({hasText:"ยังไม่มีโปรเจกต์ที่คุณอยู่"}).waitFor();
       assert.equal(await home.page.getByRole("region",{name:"เปิดสิทธิ์ใช้ระบบงาน"}).count(),0);
-      assert.equal(await home.page.locator("button",{hasText:"+ งานใหม่"}).count(),0);
+      assert.equal(await home.page.locator("button",{hasText:/^\+ (งานใหม่|สร้างงานแรก)$/}).count(),0);
       assert.equal(await home.page.getByRole("link",{name:"⚙︎ ตั้งค่างาน"}).getAttribute("href"),"/work/settings");
      }finally{await home.context.close();}
      for(const path of ["/work","/work/settings"]){
@@ -515,7 +511,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
    const denied=await open(actor,390,projectA);
    await denied.page.locator("[role=alert],[role=status]").filter({hasText:DENIED}).first().waitFor();
    assert.equal(await denied.page.getByRole("tablist",{name:"มุมมอง"}).count(),0);
-   assert.equal(await denied.page.locator("button",{hasText:"+ งานใหม่"}).count(),0);
+   assert.equal(await denied.page.locator("button",{hasText:/^\+ (งานใหม่|สร้างงานแรก)$/}).count(),0);
    await denied.context.close();
   }
   stage("denied project recovery and empty project scope");
@@ -527,7 +523,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
     const denied=page.getByRole("alert").filter({hasText:"เปิดโปรเจกต์นี้ไม่ได้ อาจไม่มีสิทธิ์แล้ว"});
     await denied.waitFor();
     assert.equal(await page.locator("select[name=project]").count(),0);
-    assert.equal(await page.locator("button",{hasText:"+ งานใหม่"}).count(),0);
+    assert.equal(await page.locator("button",{hasText:/^\+ (งานใหม่|สร้างงานแรก)$/}).count(),0);
     stage("denied project explicit recovery navigation "+width);
     await page.getByRole("link",{name:"กลับไปหน้างาน"}).click();
     await ready(page,"employee",width);
@@ -550,7 +546,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
      assert.equal(await emptySection.getByRole("alert").count(),0);
      assert.equal(await denied.count(),0);
      assert.equal(await page.locator("select[name=project]").count(),0);
-     assert.equal(await page.locator("button",{hasText:"+ งานใหม่"}).count(),0);
+     assert.equal(await page.locator("button",{hasText:/^\+ (งานใหม่|สร้างงานแรก)$/}).count(),0);
      assert.equal(await page.locator("#work-team-heading").count(),0);
     }finally{
      sql("insert into public.work_project_members values ("+uuid(projectB)+","+uuid(outsider.employee)+",'member');");
@@ -598,7 +594,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
     assert.equal(await suspended.page.locator("[data-task-card]").count(),0);
     await suspended.page.goto(url(projectA));
     await suspended.page.locator("[role=alert],[role=status]").filter({hasText:DENIED}).first().waitFor();
-    assert.equal(await suspended.page.locator("button",{hasText:"+ งานใหม่"}).count(),0);
+    assert.equal(await suspended.page.locator("button",{hasText:/^\+ (งานใหม่|สร้างงานแรก)$/}).count(),0);
    }finally{
     sql("update public.app_users set is_active=true where id="+uuid(actor.id)+";");
    }

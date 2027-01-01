@@ -107,9 +107,11 @@ test("board renders four columns, tabs, and role-correct buttons",()=>{
 test("team grid shows words, plan / ready, and company holidays without scores",()=>{
  const {WorkTeam,WorkQueue}=load("components/work/WorkTeam.tsx");
  const w=workspace();
- const html=h(WorkTeam,{people:board.teamPeople(w),counts:board.teamCounts(w),weekStart:week,week:"สัปดาห์นี้",today,onOpen(){},onQueue(){}});
- for(const chip of ["ส่งสัปดาห์นี้ 3","ล้นแล้ว 2 คน","อาจล้น 0 คน","ติดปัญหา 1","รอคนรับ 1"])assert.match(html,new RegExp(chip));
- assert.match(html,/<table/);assert.match(html,/<article/);assert.match(html,/แผน 10 ชม\. \/ พร้อม 8 ชม\./);assert.match(html,/ตัวเลขคิดยังไง/);
+ const html=h(WorkTeam,{people:board.teamPeople(w),counts:board.teamCounts(w),focus:board.teamFocus(w),weekStart:week,week:"สัปดาห์นี้",today,onOpen(){},onQueue(){}});
+ for(const chip of ["ล้น 2","ติดปัญหา 1"])assert.match(html,new RegExp("</span>"+chip+"</button>"));
+ assert.doesNotMatch(html,/อาจล้น 0|ส่งสัปดาห์นี้ 3/,"zero chips and the due chip stay hidden");
+ assert.match(html,/ทำอันนี้ก่อน · ติดปัญหา/);assert.match(html,/ยังไม่มีคนรับ/);
+ assert.match(html,/<table/);assert.match(html,/<article/);assert.match(html,/แผน 10 ชม\. \/ พร้อม 8 ชม\./);assert.match(html,/ป้ายในหน้านี้หมายถึงอะไร/);
  assert.ok(html.indexOf("Bee")<html.indexOf("Ann"));assert.doesNotMatch(html,/คะแนน|อันดับ|score/i);
  assert.match(h(WorkQueue,{tasks:[],today,onAssign(){},onOpen(){}}),/คิวว่างเกลี้ยง ✨/);
  assert.match(h(WorkQueue,{tasks:board.queueTasks(w),today,onAssign(){},onOpen(){}}),/ส่งให้…/);
@@ -137,9 +139,47 @@ test("workspace: employee sees no team or queue, even when asked; manager sees v
  const {WorkProjectWorkspace}=load("components/work/WorkProjectWorkspace.tsx");
  const base={submit:async()=>({ok:true}),reload:async()=>({state:"unavailable"})};
  const staff=h(WorkProjectWorkspace,{...base,initial:workspace("employee",[task(1,"ready")]),view:"team"});
- assert.doesNotMatch(staff,/aria-label="มุมมอง"/);assert.doesNotMatch(staff,/สรุปและตัวกรองทีม|คิวรอคนรับ|Bee/);assert.match(staff,/คอลัมน์งาน/);
+ assert.doesNotMatch(staff,/aria-label="มุมมอง"/);assert.doesNotMatch(staff,/กรองคน|ทำอันนี้ก่อน|คิวรอคนรับ|Bee/);assert.match(staff,/คอลัมน์งาน/);
  const lead=h(WorkProjectWorkspace,{...base,initial:workspace()});
- assert.match(lead,/aria-label="มุมมอง"/);assert.match(lead,/aria-selected="true"[^>]*>ทีม/);assert.match(lead,/สรุปและตัวกรองทีม/);
+ assert.match(lead,/aria-label="มุมมอง"/);assert.match(lead,/aria-selected="true"[^>]*>ทีม/);assert.match(lead,/aria-label="กรองคน"/);assert.match(lead,/ทำอันนี้ก่อน/);
  assert.match(lead,/\+ งานใหม่/);assert.match(lead,/aria-live="polite"/);
  assert.match(h(WorkProjectWorkspace,{...base,initial:{state:"unavailable"}}),/โหลดข้อมูลไม่สำเร็จ/);
+});
+
+// ---------- RAINBOW work-board-simplify ----------
+test("simplify #1: one thing first, in order blocked → over → waiting → risk → due; calm when nothing is urgent",()=>{
+ const w=workspace();
+ same(board.teamFocus(w).map(f=>f.kind),["blocked","over","waiting","due"]);
+ const f=board.teamFocus(w);assert.equal(f[0].task.title,"Task 3");assert.equal(f[1].person.row.label,"Bee");assert.equal(f[1].overMinutes,300);assert.equal(f[1].count,2);
+ const {FocusCard}=load("components/work/WorkTeam.tsx");
+ const props={names:()=>"Bee",today,week:"สัปดาห์นี้",onOpen(){},onQueue(){},onPerson(){},onDue(){}};
+ const html=h(FocusCard,{...props,focus:f});
+ assert.match(html,/data-work-focus="blocked"/);assert.match(html,/ทำอันนี้ก่อน · ติดปัญหา/);assert.match(html,/เปิดงานนี้/);
+ assert.equal((html.match(/border-t border-sand py-2/g)||[]).length,2,"at most 2 next rows");
+ const calm=board.teamFocus({...w,model:{...w.model,tasks:[w.model.tasks[0]],unassigned:[]},rows:[row(ann,"Ann",600,2400)]});
+ assert.ok(!calm.some(x=>board.URGENT_FOCUS.includes(x.kind)));
+ const c=h(FocusCard,{...props,focus:calm});
+ assert.match(c,/data-work-focus="calm"/);assert.match(c,/ทีมเดินงานได้ตามแผน/);assert.doesNotMatch(c,/ทำอันนี้ก่อน/);
+});
+test("simplify #2/#5: an empty project shows the first-task card and hides the floating button; empty words depend on the filter",()=>{
+ const {WorkProjectWorkspace}=load("components/work/WorkProjectWorkspace.tsx");
+ const base={submit:async()=>({ok:true}),reload:async()=>({state:"unavailable"})};
+ const w=workspace("manager",[]);
+ assert.ok(board.projectIsEmpty(w));assert.ok(!board.projectIsEmpty(workspace()));
+ const html=h(WorkProjectWorkspace,{...base,initial:w});
+ assert.match(html,/โปรเจกต์นี้ยังไม่มีงาน/);assert.match(html,/\+ สร้างงานแรก/);assert.match(html,/ขั้นตอนเริ่มโปรเจกต์/);
+ assert.match(html,/ยังไม่มีงานให้สรุป/);assert.doesNotMatch(html,/\+ งานใหม่/);assert.doesNotMatch(html,/role="group" aria-label="กรองคน"/);
+ const {PeopleCards,TEAM_FILTER_EMPTY}=load("components/work/WorkWeeklyGrid.tsx");
+ assert.match(h(PeopleCards,{people:[],weekStart:week,week:"สัปดาห์นี้",today,onOpen(){}}),/ยังไม่มีงานให้สรุป/);
+ assert.match(h(PeopleCards,{people:[],weekStart:week,week:"สัปดาห์นี้",today,onOpen(){},emptyText:TEAM_FILTER_EMPTY}),/ไม่มีคนตรงกับตัวกรองนี้/);
+});
+test("simplify #6/#8: no duplicate visible project title; person cards say hours in words with the nearest task",()=>{
+ const {WorkProjectWorkspace}=load("components/work/WorkProjectWorkspace.tsx");
+ const base={submit:async()=>({ok:true}),reload:async()=>({state:"unavailable"})};
+ const html=h(WorkProjectWorkspace,{...base,initial:workspace(),toolbar:React.createElement("nav",null,"TOOLBAR")});
+ assert.match(html,/<h1 class="sr-only">งาน<\/h1>/);
+ assert.equal((html.match(/Fixture project<\/p>/g)||[]).length,0,"the project select is the visible heading");
+ assert.match(html,/TOOLBAR/);assert.match(html,/>✨ ลูกเล่น</);
+ const team=h(load("components/work/WorkWeeklyGrid.tsx").PeopleCards,{people:board.teamPeople(workspace()),weekStart:week,week:"สัปดาห์นี้",today,onOpen(){}});
+ assert.match(team,/งาน 45 \/ 40 ชม\./);assert.match(team,/เกิน 5 ชม\./);assert.match(team,/⚠ ติดปัญหา · <\/em>Task 3/);assert.match(team,/ดูรายวัน ▾/);
 });

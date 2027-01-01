@@ -99,8 +99,9 @@ test("A1: load words, team order and assign order count planned + pending",()=>{
 test("A1: grid and team show +N ค้างยังไม่ลงวัน with a striped bar",()=>{
  const {WorkTeam}=load("components/work/WorkTeam.tsx");
  const w=read();
- const html=h(WorkTeam,{people:board.teamPeople(w),counts:board.teamCounts(w),weekStart:week,week:"สัปดาห์นี้",today:"2026-12-10",onOpen(){},onQueue(){}});
+ const html=h(WorkTeam,{people:board.teamPeople(w),counts:board.teamCounts(w),focus:board.teamFocus(w),weekStart:week,week:"สัปดาห์นี้",today:"2026-12-10",onOpen(){},onQueue(){}});
  assert.match(html,/\+11 ชม\. ค้างยังไม่ลงวัน/);
+ assert.match(html,/\+ งานค้าง 11 ชม\. ยังไม่ลงวัน/);
  assert.match(html,/data-load-pending="/);assert.match(html,/repeating-linear-gradient/);
  assert.match(html,/อาจล้น/);
 });
@@ -118,8 +119,8 @@ test("A2: warnings and chips name the viewed week, not a fixed สัปดา�
  const html=h(sheets.AssignSheet,{task,candidates:board.assignCandidates(w,task),week:"สัปดาห์หน้า",run:async()=>null,onClose(){}});
  assert.match(html,/ล้นสัปดาห์หน้า/);assert.doesNotMatch(html,/สัปดาห์นี้/);
  const {WorkTeam}=load("components/work/WorkTeam.tsx");
- const team=h(WorkTeam,{people:board.teamPeople(w),counts:board.teamCounts(w),weekStart:"2026-12-14",week:"สัปดาห์หน้า",today:"2026-12-10",onOpen(){},onQueue(){}});
- assert.match(team,/ส่งสัปดาห์หน้า \d/);assert.match(team,/จัดลงวันในสัปดาห์หน้า/);
+ const team=h(WorkTeam,{people:board.teamPeople(w),counts:board.teamCounts(w),focus:board.teamFocus(w),weekStart:"2026-12-14",week:"สัปดาห์หน้า",today:"2026-12-10",onOpen(){},onQueue(){}});
+ assert.match(team,/ต้องส่งสัปดาห์หน้า|ทีมสัปดาห์หน้า/);assert.doesNotMatch(team,/สัปดาห์นี้/);assert.match(h(load("components/work/WorkTeam.tsx").TeamLegend,{week:"สัปดาห์หน้า"}),/จัดลงวันในสัปดาห์หน้า/);
 });
 
 // ---------- A3 (path 2): visible "this project only" ----------
@@ -129,8 +130,9 @@ test("A3: reassuring load words, headers and warnings say (เฉพาะโป
  assert.doesNotMatch(h(LoadBadge,{load:labels.loadInfo(700,600)}),/เฉพาะโปรเจกต์นี้/);
  const {WorkTeam}=load("components/work/WorkTeam.tsx");
  const w=read();
- const html=h(WorkTeam,{people:board.teamPeople(w),counts:board.teamCounts(w),weekStart:week,week:"สัปดาห์นี้",today:"2026-12-10",onOpen(){},onQueue(){}});
- assert.match(html,/data-work-scope="" class="font-semibold text-ink">ภาระงาน \(เฉพาะโปรเจกต์นี้\) · ยังไม่รวมงานจากโปรเจกต์อื่น/);
+ const html=h(WorkTeam,{people:board.teamPeople(w),counts:board.teamCounts(w),focus:board.teamFocus(w),weekStart:week,week:"สัปดาห์นี้",today:"2026-12-10",onOpen(){},onQueue(){}});
+ assert.match(html,/data-work-scope="[^"]*"[^>]*>งานล้นอยู่บนสุด · \(เฉพาะโปรเจกต์นี้\)/);
+ assert.match(h(load("components/work/WorkTeam.tsx").TeamLegend,{week:"สัปดาห์นี้"}),/นับ\(เฉพาะโปรเจกต์นี้\) ยังไม่รวมงานจากโปรเจกต์อื่น/);
  assert.match(html,/แผน \/ พร้อม \(ชม\.\) <span class="block whitespace-nowrap font-normal">\(เฉพาะโปรเจกต์นี้\)/);
  assert.match(labels.assignWarning(0,60,[{date:"2026-12-10",overloaded:true}],0,"สัปดาห์นี้"),/^ล้นวันพฤ\. อยู่แล้ว \(เฉพาะโปรเจกต์นี้\)$/);
 });

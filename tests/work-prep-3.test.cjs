@@ -87,12 +87,13 @@ test("R3-3: ล้นแล้ว counts people over on a day too; อาจล�
  assert.equal(labels.loadInfo(50,100,[{date:"2026-12-24",overloaded:true}]).rank,0);
  assert.equal(labels.loadInfo(50,100,[{date:"2026-12-24",overloaded:true}],80).rank,0,"day over wins over pending");
  assert.equal(labels.loadInfo(50,100,[],80).rank,1);
- const {WorkTeam}=load("components/work/WorkTeam.tsx");
- const html=h(WorkTeam,{people,counts,weekStart:week,week:"สัปดาห์นี้",today:"2026-12-10",onOpen(){},onQueue(){}});
- assert.match(html,/>ล้นแล้ว 2 คน</);assert.match(html,/>อาจล้น 1 คน</);
- assert.match(html,/ชิป “ล้นแล้ว” นับคนที่ล้นทั้งสัปดาห์และคนที่ล้นบางวัน/);
- assert.match(html,/ชิป “อาจล้น” นับเฉพาะคนที่เกินเพราะชั่วโมงค้างยังไม่ลงวัน/);
- assert.doesNotMatch(html,/นับทั้งคนที่อาจล้นและคนที่ล้นบางวัน/);
+ const {WorkTeam,TeamLegend}=load("components/work/WorkTeam.tsx");
+ const html=h(WorkTeam,{people,counts,focus:board.teamFocus(w),weekStart:week,week:"สัปดาห์นี้",today:"2026-12-10",onOpen(){},onQueue(){}});
+ assert.match(html,/<\/span>ล้น 2<\/button>/);assert.match(html,/<\/span>อาจล้น 1<\/button>/);
+ const legend=h(TeamLegend,{week:"สัปดาห์นี้"});
+ assert.match(legend,/ชิป “ล้น” นับคนที่ล้นทั้งสัปดาห์และคนที่ล้นบางวัน/);
+ assert.match(legend,/ชิป “อาจล้น” นับเฉพาะคนที่เกินเพราะชั่วโมงค้างยังไม่ลงวัน/);
+ assert.doesNotMatch(html+legend,/นับทั้งคนที่อาจล้นและคนที่ล้นบางวัน/);
 });
 
 // ---------- R3-4 ----------

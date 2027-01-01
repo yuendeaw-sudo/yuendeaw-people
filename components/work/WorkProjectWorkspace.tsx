@@ -5,7 +5,7 @@ import { WorkQueue, WorkTeam } from "./WorkTeam";
 import { AssignSheet, CreateSheet, ReportSheet, SettingsSheet, TaskSheet, type RunWork } from "./WorkSheets";
 import { Confetti, useWorkEffects } from "./WorkEffects";
 import { CELEBRATIONS, WORK_TEXT, moveLabel, statusLabel, userMessage, weekPhrase, type StatusAction } from "@/lib/work-labels";
-import { assignCandidates, mineTasks, queueTasks, teamCounts, teamPeople, viewsFor, boardTasks, type BoardTask, type WorkView } from "@/lib/work-board";
+import { assignCandidates, mineTasks, projectIsEmpty, queueTasks, teamCounts, teamFocus, teamPeople, viewsFor, boardTasks, type BoardTask, type WorkView } from "@/lib/work-board";
 import { buildWorkRpc, type WorkOperation, type WorkCommandResult } from "@/lib/work-commands";
 import type { WorkWorkspace } from "@/lib/work-workspace";
 
@@ -145,22 +145,27 @@ export function WorkProjectWorkspace({ initial, submit, reload, view: requested,
   const peopleOf = (t: BoardTask) => mode === "manager" ? t.people.map(id => names.get(id) ?? "พนักงาน") : null;
   const locked = busy || pending !== null || loading;
   const canCreate = data.form.projects.length > 0;
+  // RAINBOW #2: an empty project's team view has its own "+ สร้างงานแรก", so the other create buttons step aside.
+  const empty = mode === "manager" && projectIsEmpty(data);
+  const showCreate = canCreate && !(empty && view === "team");
   const open = (t: BoardTask) => setSheet({ kind: "task", taskId: t.id });
   const queue = mode === "manager" ? queueTasks(data) : [];
   const projectName = data.model.projects[0]?.name ?? "";
   const week = weekPhrase(data.weekStart, data.todayWeek);
   // On phones the floating "+ งานใหม่" button sits bottom-right; notices and the undo bar sit above it, and pb-28 keeps the last card clear.
-  const floating = "fixed inset-x-0 z-40 px-3 pb-3 lg:bottom-4 lg:left-auto lg:right-6 lg:w-96 lg:px-0 " + (canCreate ? "bottom-20" : "bottom-0");
+  const floating = "fixed inset-x-0 z-40 px-3 pb-3 lg:bottom-4 lg:left-auto lg:right-6 lg:w-96 lg:px-0 " + (showCreate ? "bottom-20" : "bottom-0");
 
   return <div className="space-y-4 pb-28 lg:pb-6" aria-busy={loading || busy}>
+    {/* RAINBOW #6/#7: the project picker is the heading (the h1 is for screen readers only), and the
+        settings button says what it holds instead of a bare gear. */}
     <header className="flex items-start justify-between gap-3">
-      <div className="min-w-0"><h1 className="text-xl font-bold">งาน</h1><p className="break-words text-sm text-muted">{projectName}{mode === "employee" ? " · งานของฉัน" : ""}</p></div>
+      <h1 className="sr-only">งาน</h1>
+      <div className="min-w-0 flex-1">{toolbar ?? <p aria-hidden="true" className="break-words text-2xl font-bold">{projectName}</p>}</div>
       <div className="flex shrink-0 items-center gap-2">
-        {canCreate && <button type="button" disabled={locked} onClick={() => setSheet({ kind: "create" })} className="hidden min-h-11 rounded-full bg-brand px-4 text-sm font-semibold text-ink disabled:opacity-50 lg:inline-flex lg:items-center">+ งานใหม่</button>}
-        <button type="button" aria-label="ตั้งค่าหน้านี้" onClick={() => setSheet({ kind: "settings" })} className="grid h-11 w-11 place-items-center rounded-full border border-sand bg-surface text-lg">⚙︎</button>
+        {showCreate && <button type="button" disabled={locked} onClick={() => setSheet({ kind: "create" })} className="hidden min-h-11 rounded-full bg-brand px-4 text-sm font-semibold text-ink disabled:opacity-50 lg:inline-flex lg:items-center">+ งานใหม่</button>}
+        <button type="button" onClick={() => setSheet({ kind: "settings" })} className="inline-flex min-h-11 items-center gap-1 rounded-full border border-sand bg-surface px-3 text-sm font-semibold">{isOwner ? "⚙︎ ตั้งค่า" : "✨ ลูกเล่น"}</button>
       </div>
     </header>
-    {toolbar}
     {views.length > 1 && <div role="tablist" aria-label="มุมมอง" className="grid grid-cols-3 gap-1 rounded-full bg-sand/60 p-1 sm:inline-grid sm:w-auto">
       {views.map((v, i) => <button key={v} ref={el => { viewTabs.current[i] = el; }} id={"work-view-" + v} type="button" role="tab" aria-selected={view === v} aria-controls="work-view-panel"
         tabIndex={view === v ? 0 : -1} onClick={() => chooseView(v)} onKeyDown={e => tabKeys(e, i, views.length, n => chooseView(views[n], true))}
@@ -171,10 +176,11 @@ export function WorkProjectWorkspace({ initial, submit, reload, view: requested,
       {view === "mine" && <WorkBoard mode={mode} tasks={mineTasks(data)} today={today} disabled={locked}
         pending={pending ? { taskId: pending.task.id, status: pending.action.status } : null} popped={popped}
         move={move} open={open} report={t => setSheet({ kind: "report", taskId: t.id })} />}
-      {view === "team" && <WorkTeam people={teamPeople(data)} counts={teamCounts(data)} weekStart={data.weekStart} week={week} today={today} onOpen={open} onQueue={() => chooseView("queue")} />}
+      {view === "team" && <WorkTeam people={teamPeople(data)} counts={teamCounts(data)} focus={teamFocus(data)} empty={empty} weekStart={data.weekStart} week={week} today={today} onOpen={open} onQueue={() => chooseView("queue")}
+        onCreate={canCreate ? () => { if (!locked) setSheet({ kind: "create" }); } : undefined} />}
       {view === "queue" && <WorkQueue tasks={queue} today={today} onOpen={open} onAssign={t => setSheet({ kind: "assign", taskId: t.id })} />}
     </div>
-    {canCreate && <button type="button" disabled={locked} onClick={() => setSheet({ kind: "create" })}
+    {showCreate && <button type="button" disabled={locked} onClick={() => setSheet({ kind: "create" })}
       className="fixed bottom-5 right-4 z-30 min-h-14 rounded-full bg-brand px-5 text-base font-bold text-ink shadow-card disabled:opacity-60 lg:hidden">+ งานใหม่</button>}
 
     {pending && <div data-work-floating="" className={floating} onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); undo(); } }}>

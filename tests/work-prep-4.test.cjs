@@ -66,8 +66,8 @@ test("R4-2: the ล้นวัน… badge is light red like the day cell; coun
  const counts=board.teamCounts(w);
  assert.equal(counts.over,2);assert.equal(counts.risk,1);
  same(people.slice(0,3).map(p=>p.row.employeeId),[busy,dayer,staff]);
- const {WorkTeam}=load("components/work/WorkTeam.tsx");
- assert.match(h(WorkTeam,{people,counts,weekStart:week,week:"สัปดาห์นี้",today:"2026-12-10",onOpen(){},onQueue(){}}),/ล้นวัน… \(ป้ายสีแดงอ่อน\)/);
+ const {TeamLegend}=load("components/work/WorkTeam.tsx");
+ assert.match(h(TeamLegend,{week:"สัปดาห์นี้"}),/ล้นวัน… \(ป้ายสีแดงอ่อน\)/);
 });
 test("R4-2: the assign warning never disagrees with the badge (SNOW work-labels.ts:151)",()=>{
  const W=labels.assignWarning;

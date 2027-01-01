@@ -73,44 +73,92 @@ function Unscheduled({ person, week, today, onOpen }: { person: TeamPerson; week
   if (!loose.length) return null;
   return <div className="mt-2 space-y-1"><p className="text-xs text-muted">งานที่ไม่มีวันใน{week}</p>{loose.map(t => <TaskButton key={t.id} task={t} hours={<TaskHoursText person={person} taskId={t.id} />} today={today} onOpen={onOpen} />)}</div>;
 }
-/** Team week (spec B4): compact grid ≥1024px, per-person cards below. Order comes from teamPeople (overloaded first). */
-export function WorkWeeklyGrid({ people, weekStart, week = "สัปดาห์นี้", today, onOpen }: { people: readonly TeamPerson[]; weekStart: string; week?: string; today: string; onOpen?: (t: BoardTask) => void }) {
-  const [openId, setOpenId] = useState<string | null>(null);
-  const days = people[0]?.row.days ?? Array.from({ length: 7 }, (_, i) => ({ date: new Date(Date.parse(weekStart + "T00:00:00Z") + i * 86400000).toISOString().slice(0, 10) }));
+/** Shown when a list has nobody: "no work yet" unless a filter is really on (RAINBOW #5). */
+export const TEAM_EMPTY = "ยังไม่มีงานให้สรุป", TEAM_FILTER_EMPTY = "ไม่มีคนตรงกับตัวกรองนี้";
+function weekDays(people: readonly TeamPerson[], weekStart: string) {
+  return people[0]?.row.days ?? Array.from({ length: 7 }, (_, i) => ({ date: new Date(Date.parse(weekStart + "T00:00:00Z") + i * 86400000).toISOString().slice(0, 10) }));
+}
+/** The one line under the bar: how far over, how much is waiting off-day, or how much room is left (RAINBOW #8). */
+function LoadLine({ person }: { person: TeamPerson }) {
+  const { row, load } = person;
+  const planned = row.plannedMinutes, ready = row.availableMinutes;
+  const over = planned !== null && ready !== null && planned > ready ? planned - ready : null;
+  const right = load.tone === "over" && over !== null ? <span className="font-semibold text-red-700">เกิน {hoursText(over)}</span>
+    : load.tone === "day" ? <span className="font-semibold text-red-700">{load.label}</span>
+    : row.pendingMinutes > 0 ? <span className="font-semibold text-amber-ink">+ งานค้าง {hoursText(row.pendingMinutes)} ยังไม่ลงวัน</span>
+    : planned !== null && ready !== null && ready > planned ? <span>ว่าง {hoursText(ready - planned)}</span> : null;
+  return <span className="flex flex-wrap justify-between gap-x-2 text-xs text-muted"><span>งาน {num(planned)} / {num(ready)} ชม.<span className="sr-only"> (แผน {hoursText(planned)} / พร้อม {hoursText(ready)})</span></span>{right}</span>;
+}
+/** The nearest open task, blocked work first, so the card says what to look at (RAINBOW #8). */
+function NextTask({ person, today }: { person: TeamPerson; today: string }) {
+  const open = person.tasks.filter(t => t.status !== "approved" && t.status !== "done");
+  const t = open.find(x => x.status === "blocked") ?? open[0];
+  if (!t) return <span className="block text-sm text-muted">ยังไม่มีงานค้าง</span>;
+  const due = dueLabel(t.dueDate, today);
+  return <span className="block break-words text-sm">{t.status === "blocked" && <em className="not-italic font-semibold text-red-700">⚠ ติดปัญหา · </em>}{t.title}
+    <span className={due.overdue ? " text-red-700" : " text-muted"}> · {due.text}</span></span>;
+}
+/** One card per person, overloaded first (order comes from teamPeople). Tap a card for the daily view. */
+export function PeopleCards({ people, weekStart, week = "สัปดาห์นี้", today, onOpen, openId, setOpenId, emptyText = TEAM_EMPTY }: { people: readonly TeamPerson[]; weekStart: string; week?: string; today: string; onOpen?: (t: BoardTask) => void; openId?: string | null; setOpenId?: (id: string | null) => void; emptyText?: string }) {
+  const [ownId, setOwnId] = useState<string | null>(null);
+  const current = openId === undefined ? ownId : openId, choose = setOpenId ?? setOwnId;
+  const closed = new Set(holidaysIn(weekDays(people, weekStart)));
+  if (!people.length) return <p role="status" className="rounded-xl border border-dashed border-sand p-6 text-center text-sm text-muted">{emptyText}</p>;
+  return <ul className="grid gap-3 lg:grid-cols-2">{people.map(p => {
+    const expanded = current === p.row.employeeId, panel = "work-person-" + p.row.employeeId;
+    return <li key={p.row.employeeId} id={"work-person-card-" + p.row.employeeId} className={expanded ? "lg:col-span-2" : ""}><article aria-label={p.row.label} className="rounded-xl border border-sand bg-surface p-3 shadow-card">
+      <button type="button" aria-expanded={expanded} aria-controls={panel} onClick={() => choose(expanded ? null : p.row.employeeId)} className="block min-h-11 w-full space-y-1.5 text-left">
+        <span className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1"><span className="break-words font-semibold">{p.row.label}</span><LoadBadge load={p.load} /></span>
+        <LoadBar load={p.load} />
+        <LoadLine person={p} />
+        {closed.size > 0 && <span className="block text-xs font-semibold text-ink">หยุดบริษัท {closed.size} วัน</span>}
+        <NextTask person={p} today={today} />
+        <span className="block text-xs text-muted">{expanded ? "ซ่อนรายวัน ▴" : "ดูรายวัน ▾"}</span>
+      </button>
+      <div id={panel} hidden={!expanded} className="mt-3 space-y-3">
+        <ol aria-label={"7 วันของ " + p.row.label} className="grid grid-cols-7 gap-1">{p.row.days.map(day => <li key={day.date}
+          className={"min-w-0 rounded-lg p-1 text-center text-xs " + (day.overloaded === true ? "bg-rose-soft text-red-800" : closed.has(day.date) ? "bg-sand text-muted" : "bg-sand/50")}>
+          <span className="block">{dayShort(day.date)}</span>
+          <span className="block font-semibold tabular-nums">{closed.has(day.date) ? "หยุด" : num(day.plannedMinutes)}</span>
+          <span className="sr-only">แผน {hoursText(day.plannedMinutes)} / พร้อม {hoursText(day.availableMinutes)}{day.overloaded === true ? " ล้น" : ""}</span>
+        </li>)}</ol>
+        {p.tasks.length ? <div className="space-y-1"><p className="text-xs text-muted">งานที่มอบ · ลงวัน = ชั่วโมงใน{week} · ค้าง = ยังไม่ลงวัน</p>
+          <ul className="space-y-1.5">{p.tasks.map(t => <li key={t.id}><TaskButton task={t} hours={<TaskHoursText person={p} taskId={t.id} />} today={today} onOpen={onOpen} /></li>)}</ul></div>
+          : <p className="text-sm text-muted">ยังไม่มีงานในโปรเจกต์นี้</p>}
+      </div>
+    </article></li>;
+  })}</ul>;
+}
+/** The full 7-day table for wide screens (≥1024px): plan / ready per day and the tasks on each day. */
+export function WeekTable({ people, weekStart, week = "สัปดาห์นี้", today, onOpen }: { people: readonly TeamPerson[]; weekStart: string; week?: string; today: string; onOpen?: (t: BoardTask) => void }) {
+  const days = weekDays(people, weekStart);
   const closed = new Set(holidaysIn(days));
-  if (!people.length) return <p role="status" className="rounded-xl border border-dashed border-sand p-6 text-center text-sm text-muted">ไม่มีคนตรงกับตัวกรองนี้</p>;
+  if (!people.length) return null;
+  return <table className="w-full table-fixed border-collapse text-left text-sm">
+    <caption className="sr-only">ตารางงานรายสัปดาห์ แต่ละช่องคือ แผน / พร้อม (ชั่วโมง)</caption>
+    <thead><tr><th scope="col" className="w-48 border-b border-sand p-2 text-xs font-semibold text-muted">คน · แผน / พร้อม (ชม.) <span className="block whitespace-nowrap font-normal">{PROJECT_ONLY}</span></th>
+      {days.map(d => <th scope="col" key={d.date} className="border-b border-sand p-2 text-xs font-semibold">{dayShort(d.date)} {Number(d.date.slice(8, 10))}{closed.has(d.date) && <span className="ml-1 font-normal text-muted">หยุด</span>}</th>)}</tr></thead>
+    <tbody>{people.map(p => <tr key={p.row.employeeId} className="align-top">
+      <th scope="row" className="border-b border-sand p-2 font-normal"><Summary person={p} holidays={closed.size} /><Unscheduled person={p} week={week} today={today} onOpen={onOpen} /></th>
+      {p.row.days.map(day => <td key={day.date} className={"border-b border-sand p-1.5 " + (day.overloaded === true ? "bg-rose-soft/60" : "")}>
+        <div className="mb-1 text-xs tabular-nums"><DayFigure day={day} />{day.overloaded === true && <span className="ml-1 font-semibold text-red-700">ล้น</span>}</div>
+        <div className="space-y-1">{day.blocks.map(b => { const t = p.tasks.find(x => x.id === b.id); return t ? <TaskButton key={b.id} task={t} minutes={b.minutes} today={today} onOpen={onOpen} /> : null; })}</div>
+      </td>)}
+    </tr>)}</tbody>
+  </table>;
+}
+/** Team week (spec B4): person cards on every screen; the daily table stays one tap away on wide screens. */
+export function WorkWeeklyGrid({ people, weekStart, week = "สัปดาห์นี้", today, onOpen, emptyText }: { people: readonly TeamPerson[]; weekStart: string; week?: string; today: string; onOpen?: (t: BoardTask) => void; emptyText?: string }) {
   return <section aria-labelledby="work-team-heading" className="space-y-3">
     <h2 id="work-team-heading" className="sr-only">ตารางงานรายสัปดาห์</h2>
-    <div className="hidden lg:block"><table className="w-full table-fixed border-collapse text-left text-sm">
-      <caption className="sr-only">ตารางงานรายสัปดาห์ แต่ละช่องคือ แผน / พร้อม (ชั่วโมง)</caption>
-      <thead><tr><th scope="col" className="w-48 border-b border-sand p-2 text-xs font-semibold text-muted">คน · แผน / พร้อม (ชม.) <span className="block whitespace-nowrap font-normal">{PROJECT_ONLY}</span></th>
-        {days.map(d => <th scope="col" key={d.date} className="border-b border-sand p-2 text-xs font-semibold">{dayShort(d.date)} {Number(d.date.slice(8, 10))}{closed.has(d.date) && <span className="ml-1 font-normal text-muted">หยุด</span>}</th>)}</tr></thead>
-      <tbody>{people.map(p => <tr key={p.row.employeeId} className="align-top">
-        <th scope="row" className="border-b border-sand p-2 font-normal"><Summary person={p} holidays={closed.size} /><Unscheduled person={p} week={week} today={today} onOpen={onOpen} /></th>
-        {p.row.days.map(day => <td key={day.date} className={"border-b border-sand p-1.5 " + (day.overloaded === true ? "bg-rose-soft/60" : "")}>
-          <div className="mb-1 text-xs tabular-nums"><DayFigure day={day} />{day.overloaded === true && <span className="ml-1 font-semibold text-red-700">ล้น</span>}</div>
-          <div className="space-y-1">{day.blocks.map(b => { const t = p.tasks.find(x => x.id === b.id); return t ? <TaskButton key={b.id} task={t} minutes={b.minutes} today={today} onOpen={onOpen} /> : null; })}</div>
-        </td>)}
-      </tr>)}</tbody>
-    </table></div>
-    <ul className="space-y-3 lg:hidden">{people.map(p => {
-      const expanded = openId === p.row.employeeId, panel = "work-person-" + p.row.employeeId;
-      return <li key={p.row.employeeId}><article aria-label={p.row.label} className="rounded-xl border border-sand bg-surface p-3 shadow-card">
-        <button type="button" aria-expanded={expanded} aria-controls={panel} onClick={() => setOpenId(expanded ? null : p.row.employeeId)} className="block min-h-11 w-full text-left">
-          <Summary person={p} holidays={closed.size} /><span className="mt-1 block text-xs text-muted">{expanded ? "ซ่อนงานรายวัน" : "แตะเพื่อดูงานรายวัน"}</span>
-        </button>
-        <div id={panel} hidden={!expanded} className="mt-3 space-y-3">
-          <ol aria-label={"7 วันของ " + p.row.label} className="grid grid-cols-7 gap-1">{p.row.days.map(day => <li key={day.date}
-            className={"min-w-0 rounded-lg p-1 text-center text-xs " + (day.overloaded === true ? "bg-rose-soft text-red-800" : closed.has(day.date) ? "bg-sand text-muted" : "bg-sand/50")}>
-            <span className="block">{dayShort(day.date)}</span>
-            <span className="block font-semibold tabular-nums">{closed.has(day.date) ? "หยุด" : num(day.plannedMinutes)}</span>
-            <span className="sr-only">แผน {hoursText(day.plannedMinutes)} / พร้อม {hoursText(day.availableMinutes)}{day.overloaded === true ? " ล้น" : ""}</span>
-          </li>)}</ol>
-          {p.tasks.length ? <div className="space-y-1"><p className="text-xs text-muted">งานที่มอบ · ลงวัน = ชั่วโมงใน{week} · ค้าง = ยังไม่ลงวัน</p>
-            <ul className="space-y-1.5">{p.tasks.map(t => <li key={t.id}><TaskButton task={t} hours={<TaskHoursText person={p} taskId={t.id} />} today={today} onOpen={onOpen} /></li>)}</ul></div>
-            : <p className="text-sm text-muted">ยังไม่มีงานในโปรเจกต์นี้</p>}
-        </div>
-      </article></li>;
-    })}</ul>
+    <PeopleCards people={people} weekStart={weekStart} week={week} today={today} onOpen={onOpen} emptyText={emptyText} />
+    {people.length > 0 && <WeekTableDetails><WeekTable people={people} weekStart={weekStart} week={week} today={today} onOpen={onOpen} /></WeekTableDetails>}
   </section>;
+}
+/** Wide screens only: the old daily table, folded so the page starts short (RAINBOW #8/#9). */
+export function WeekTableDetails({ children }: { children: ReactNode }) {
+  return <details data-work-week-table="" className="hidden rounded-xl border border-sand bg-surface p-2 lg:block">
+    <summary className="flex min-h-11 cursor-pointer items-center px-2 text-sm font-semibold">ตารางรายวันทั้งทีม</summary>
+    <div className="mt-2">{children}</div>
+  </details>;
 }

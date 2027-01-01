@@ -76,6 +76,35 @@ export function filterTeam(people: readonly TeamPerson[], filter: TeamFilter | n
   if (filter === "due") return people.filter(p => p.tasks.some(t => dueThisWeek(t, weekStart)));
   return [...people];
 }
+/** "ทำอันนี้ก่อน" (RAINBOW work-board-simplify #1): what a PM should handle first, most urgent first:
+ * blocked work → someone over → work nobody has → someone at risk → work due this week.
+ * One entry per kind; the card shows the first as the main action and up to 2 more below. */
+export type TeamFocus =
+  | { kind: "blocked"; task: BoardTask; count: number }
+  | { kind: "over"; person: TeamPerson; overMinutes: number | null; count: number }
+  | { kind: "waiting"; task: BoardTask; count: number }
+  | { kind: "risk"; person: TeamPerson; count: number }
+  | { kind: "due"; task: BoardTask; count: number };
+export const URGENT_FOCUS: readonly TeamFocus["kind"][] = ["blocked", "over", "waiting", "risk"];
+export function teamFocus(w: Ready): TeamFocus[] {
+  const tasks = boardTasks(w).sort(byDue), people = teamPeople(w), queue = queueTasks(w);
+  const out: TeamFocus[] = [];
+  const blocked = tasks.filter(t => t.status === "blocked");
+  if (blocked.length) out.push({ kind: "blocked", task: blocked[0], count: blocked.length });
+  const over = people.filter(p => p.load.rank === 0);
+  if (over.length) {
+    const p = over[0], { plannedMinutes: a, availableMinutes: b } = p.row;
+    out.push({ kind: "over", person: p, overMinutes: a !== null && b !== null && a > b ? a - b : null, count: over.length });
+  }
+  if (queue.length) out.push({ kind: "waiting", task: queue[0], count: queue.length });
+  const risk = people.filter(p => p.load.rank === 1);
+  if (risk.length) out.push({ kind: "risk", person: risk[0], count: risk.length });
+  const due = tasks.filter(t => dueThisWeek(t, w.weekStart));
+  if (due.length) out.push({ kind: "due", task: due[0], count: due.length });
+  return out;
+}
+/** A project with no task at all gets a "create the first task" start instead of the team view (#2). */
+export const projectIsEmpty = (w: Ready) => w.model.tasks.length === 0 && w.model.unassigned.length === 0;
 /** Assign picker: people who can take the task, most room first (spec B5). */
 export type AssignCandidate = { id: string; label: string; row: WorkspaceRow | null; load: LoadInfo; assigned: boolean; allocationMinutes: number | null };
 export function assignCandidates(w: Ready, task: BoardTask): AssignCandidate[] {
