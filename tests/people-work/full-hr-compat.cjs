@@ -54,7 +54,7 @@ const create = (a,p) => a.c.rpc("work_create_task",{p_project:p,p_title:"Fixture
 async function main() {
   const hr=path.join(root,"supabase/migrations"), work=path.join(root,"db/people-work");
   const migrations=fs.readdirSync(hr).filter(f=>f.endsWith(".sql")).sort();
-  assert.deepEqual(migrations.map(f=>f.slice(0,4)),["0001","0002","0003","0004","0005","0006","0007","0008","0009","0010","0011","0012","0013","0015","0016","0017","0018","0019","0020","0021","0024","0025","0026","0027","0028","0031","0036","0037"],"Migration chain changed; review before applying");
+  assert.deepEqual(migrations.map(f=>f.slice(0,4)),["0001","0002","0003","0004","0005","0006","0007","0008","0009","0010","0011","0012","0013","0015","0016","0017","0018","0019","0020","0021","0024","0025","0026","0027","0028","0031","0036","0037","0038"],"Migration chain changed; review before applying");
   const workMigration="0027_people_work_initial.sql";
   // 0028 (M1 owner account guard) only replaces the 0024 trigger body and comes right after Work;
   // 0031 (DATA-18 leave quota guard) comes after it.
@@ -64,6 +64,8 @@ async function main() {
   assert.equal(migrations[migrations.indexOf("0036_work_project_types.sql")-1],"0031_leave_quota_guard.sql");
   // 0037 (WORK-TYPES-2) only replaces the two 0036 functions and adds settings_defaults.
   assert.equal(migrations[migrations.indexOf("0037_work_project_type_fixes.sql")-1],"0036_work_project_types.sql");
+  // 0038 (WORKROOM-P1-01) converts the task statuses to the Workroom set: todo replaces ready.
+  assert.equal(migrations[migrations.indexOf("0038_workroom_task_status.sql")-1],"0037_work_project_type_fixes.sql");
   const drafts=fs.readdirSync(work).filter(f=>/^draft-(?:00[1-9]|010)-.*\.sql$/.test(f)).sort();
   assert.deepEqual(drafts,["draft-001-task-boundary.sql","draft-002-daily-plan.sql","draft-003-reported-time.sql","draft-004-project-snapshot.sql","draft-005-capacity.sql","draft-006-project-directory.sql","draft-007-project-role-admin.sql","draft-008-enrollment.sql","draft-009-project-creation.sql","draft-010-schedule-provisioning.sql"]);
   // Full HR exercises the exact tracked migration, not a substituted draft.
@@ -113,7 +115,7 @@ async function main() {
   await ok(pm.c.rpc("work_assign_task",{p_task:task,p_employee:member.employee,p_minutes:120}),"PM assignment");
   await ok(pm.c.rpc("work_set_assignment_day",{p_task:task,p_employee:member.employee,p_date:week,p_minutes:90}),"PM plan");
   const own=await ok(create(member,a),"employee task");
-  for(const status of ["ready","in_progress"])await ok(member.c.rpc("work_set_task_status",{p_task:own,p_status:status}),"employee status");
+  for(const status of ["todo","in_progress"])await ok(member.c.rpc("work_set_task_status",{p_task:own,p_status:status}),"employee status");
   await ok(member.c.rpc("work_set_reported_time",{p_task:own,p_date:"2026-12-01",p_minutes:75}),"employee time");
   const snapshot=await ok(pm.c.rpc("work_project_workspace_snapshot",{p_project:a,p_week_start:week}),"full HR workspace");
   assert.ok(snapshot.capacity.rows.some(x=>x.employee_id===member.employee&&x.work_date===week&&x.net_minutes===240),"actual HR half-day capacity");
