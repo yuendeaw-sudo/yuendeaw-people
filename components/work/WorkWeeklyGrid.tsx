@@ -5,6 +5,7 @@ import { COMPANY_HOLIDAYS } from "@/lib/company-calendar";
 import { PROJECT_ONLY, dayShort, dueLabel, hoursText, minutesToHours, type LoadInfo } from "@/lib/work-labels";
 import type { BoardTask, TeamPerson } from "@/lib/work-board";
 import type { WorkspaceDay } from "@/lib/work-workspace";
+import { isClosedStatus } from "@/lib/work-status";
 
 /** R4-2: "day" (ล้นวัน…) is light red like the red day cell it counts with. */
 const TONE: Record<LoadInfo["tone"], string> = {
@@ -60,9 +61,9 @@ function TaskHoursText({ person, taskId }: { person: TeamPerson; taskId: string 
 }
 function TaskButton({ task, minutes, hours, today, onOpen }: { task: BoardTask; minutes?: number; hours?: ReactNode; today: string; onOpen?: (t: BoardTask) => void }) {
   // R3-2: "ส่ง …" so a due date is not read as a day the hours sit on.
-  const due = dueLabel(task.dueDate, today, task.status === "approved" || task.status === "done");
+  const due = dueLabel(task.dueDate, today, isClosedStatus(task.status));
   const body = <><span className="line-clamp-2 break-words text-left text-xs font-semibold">{task.title}</span>
-    <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[12px] text-muted"><StatusBadge status={task.status} />{minutes !== undefined && <span>{hoursText(minutes)}</span>}{hours}<span data-task-due="" className={due.overdue ? "text-red-700" : ""}>{due.text}</span></span></>;
+    <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[12px] text-muted"><StatusBadge status={task.status} blocked={task.blocked && task.status !== "blocked"} />{minutes !== undefined && <span>{hoursText(minutes)}</span>}{hours}<span data-task-due="" className={due.overdue ? "text-red-700" : ""}>{due.text}</span></span></>;
   return onOpen ? <button type="button" onClick={() => onOpen(task)} className="block min-h-11 w-full rounded-lg border border-sand bg-surface p-1.5 text-left hover:bg-sand/40">{body}</button>
     : <div className="rounded-lg border border-sand p-1.5">{body}</div>;
 }
@@ -91,11 +92,11 @@ function LoadLine({ person }: { person: TeamPerson }) {
 }
 /** The nearest open task, blocked work first, so the card says what to look at (RAINBOW #8). */
 function NextTask({ person, today }: { person: TeamPerson; today: string }) {
-  const open = person.tasks.filter(t => t.status !== "approved" && t.status !== "done");
-  const t = open.find(x => x.status === "blocked") ?? open[0];
+  const open = person.tasks.filter(t => !isClosedStatus(t.status));
+  const t = open.find(x => x.blocked) ?? open[0];
   if (!t) return <span className="block text-sm text-muted">ยังไม่มีงานค้าง</span>;
   const due = dueLabel(t.dueDate, today);
-  return <span className="block break-words text-sm">{t.status === "blocked" && <em className="not-italic font-semibold text-red-700">⚠ ติดปัญหา · </em>}{t.title}
+  return <span className="block break-words text-sm">{t.blocked && <em className="not-italic font-semibold text-red-700">⚠ ติดปัญหา · </em>}{t.title}
     <span className={due.overdue ? " text-red-700" : " text-muted"}> · {due.text}</span></span>;
 }
 /** One card per person, overloaded first (order comes from teamPeople). Tap a card for the daily view. */

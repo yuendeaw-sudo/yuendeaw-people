@@ -1,4 +1,5 @@
 import { buildWorkRpc, executeWorkCommand, type WorkOperation, type WorkRpcExecutor, type WorkCommandResult } from "./work-commands";
+import type { StatusSet } from "./work-status";
 
 // Session adapter must derive identity from a verified auth session and Work RPCs,
 // not the legacy owner flag, browser mode or a supplied employee ID.
@@ -7,14 +8,23 @@ export type WorkCommandSession = {
   taskProject:(taskId:string)=>Promise<string|null>;
   canManage:(projectId:string)=>Promise<boolean>;
   isMember:(projectId:string)=>Promise<boolean>;
+  /** work_schema_version() read on the server for this request; never taken from the browser. */
+  statusSet:()=>Promise<StatusSet|null>;
   execute:WorkRpcExecutor;
 };
 export type WorkCommandScope={actorId:string;projectId:string;mode:"manager"|"employee"};
 const denied=():WorkCommandResult=>({ok:false,message:"ไม่สามารถดำเนินการในขอบเขตสิทธิ์นี้ได้"});
+const unknownSet=():WorkCommandResult=>({ok:false,message:"ยังยืนยันรุ่นของระบบงานไม่ได้ กรุณาโหลดหน้าใหม่ก่อนเปลี่ยนสถานะ"});
 export async function dispatchSessionWorkCommand(session:WorkCommandSession,op:WorkOperation,input:Record<string,unknown>,expected?:WorkCommandScope):Promise<WorkCommandResult>{
+  // Only a status change depends on the status set; ask the database, never the browser.
+  let set:StatusSet|null="legacy";
+  if(op==="status"){
+    try{set=await session.statusSet();}catch{set=null;}
+    if(set===null)return unknownSet();
+  }
   // Validate before lookup; revalidate using authoritative per-project mode below.
   let checked;
-  try{checked=buildWorkRpc("manager",op,input);}
+  try{checked=buildWorkRpc("manager",op,input,set);}
   catch{return {ok:false,message:"ข้อมูลไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง"};}
   try{
     const actor=await session.actor();
@@ -26,6 +36,6 @@ export async function dispatchSessionWorkCommand(session:WorkCommandSession,op:W
     if(!manager&&!await session.isMember(project))return denied();
     if(!manager&&op==="plan"&&checked.args.p_employee!==actor.toLowerCase())return denied();
     // SQL rechecks current session, membership, assignment and status atomically.
-    return await executeWorkCommand(manager?"manager":"employee",op,input,session.execute);
+    return await executeWorkCommand(manager?"manager":"employee",op,input,session.execute,set);
   }catch{return denied();}
 }

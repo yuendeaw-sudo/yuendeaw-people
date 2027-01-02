@@ -1,10 +1,12 @@
 const {test}=require("node:test");
+// P1-00: the shared status module is pure; every loaded file gets the real one.
+let statusApi;function workStatus(){return statusApi??=load("lib/work-status.ts");}
 const assert=require("node:assert/strict");
 const fs=require("node:fs"),vm=require("node:vm"),ts=require("typescript");
 function load(path,imports={}){
  const exports={};
  const output=ts.transpileModule(fs.readFileSync(path,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- vm.runInNewContext(output,{exports,require:id=>Object.hasOwn(imports,id)?imports[id]:require(id)});
+ vm.runInNewContext(output,{exports,require:id=>Object.hasOwn(imports,id)?imports[id]:id==="./work-status"?workStatus():require(id)});
  return exports;
 }
 const workload=load("lib/traffic-workload.ts");

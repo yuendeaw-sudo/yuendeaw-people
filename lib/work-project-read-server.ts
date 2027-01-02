@@ -8,6 +8,7 @@ import { decodeProjectSnapshot, type ProjectSnapshot } from "./work-project-snap
 import { COMPANY_HOLIDAYS } from "./company-calendar";
 import { decodeScopedCapacity } from "./work-capacity-snapshot";
 import { buildWorkWorkspace, type WorkWorkspace } from "./work-workspace";
+import { statusSetFromSignal } from "./work-status";
 
 // Defense in depth: a new route or Server Action must not bypass the preview boundary.
 async function createWorkClient(){
@@ -45,14 +46,19 @@ export async function loadSessionProjectWorkspace(projectId:string,weekStart:str
     const actor=await supabase.rpc("work_actor");
     if(actor.error||typeof actor.data!=="string")return {state:"unavailable"};
     const now=new Date().toISOString();
-    const raw=await supabase.rpc("work_project_workspace_snapshot",{p_project:projectId,p_week_start:weekStart});
+    // P1-00: which status set the database accepts, asked once per page load and never
+    // stored in a cookie. A failed answer only hides status buttons; reading still works.
+    const [raw,version]=await Promise.all([
+      supabase.rpc("work_project_workspace_snapshot",{p_project:projectId,p_week_start:weekStart}),
+      (async()=>{try{return await supabase.rpc("work_schema_version");}catch{return {data:null,error:{code:"unknown"}};}})(),
+    ]);
     if(raw.error||!raw.data||typeof raw.data!=="object"||Array.isArray(raw.data))return {state:"unavailable"};
     const data=raw.data as Record<string,unknown>;
     const snapshot=decodeProjectSnapshot(data.work,projectId,actor.data,weekStart,now);
     if(snapshot.state!=="ready")return {state:"unavailable"};
     const scoped=decodeScopedCapacity(data.capacity,snapshot,weekStart,COMPANY_HOLIDAYS);
     if(scoped.state!=="ready")return {state:"unavailable"};
-    return buildWorkWorkspace(snapshot,weekStart,now,scoped.source);
+    return buildWorkWorkspace(snapshot,weekStart,now,scoped.source,statusSetFromSignal(version));
   }catch{return {state:"unavailable"};}
 }
 

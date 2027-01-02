@@ -1,0 +1,75 @@
+// Workroom P1-00: one place for both task status sets (SCHEMA 3.1-3.3).
+// Read side accepts every value from both sets, always. Write side sends only the
+// set the database says it runs (work_schema_version), never a guess from read values.
+// Presentation and pre-checks only: SQL stays the authority for every transition.
+
+export const legacyStatuses = ["backlog","ready","in_progress","review","revision","approved","done","blocked"] as const;
+export const workroomStatuses = ["backlog","todo","in_progress","waiting","review","changes_requested","done","cancelled"] as const;
+export const workStatuses = [...new Set<string>([...legacyStatuses,...workroomStatuses])] as readonly WorkStatus[];
+export type LegacyStatus = typeof legacyStatuses[number];
+export type WorkroomStatus = typeof workroomStatuses[number];
+export type WorkStatus = LegacyStatus | WorkroomStatus;
+/** Which values the database accepts on write. null = unknown: hide status buttons, ask for a reload. */
+export type StatusSet = "legacy" | "workroom";
+
+export const isWorkStatus = (value: unknown): value is WorkStatus =>
+  typeof value === "string" && (workStatuses as readonly string[]).includes(value);
+/** Closed work: not active, not overdue, not counted as load. */
+export const isClosedStatus = (status: string) => status === "approved" || status === "done" || status === "cancelled";
+/** Legacy "blocked" status, or the Workroom is_blocked flag (status stays as it was). */
+export const isBlockedTask = (status: string, flag = false) => status === "blocked" || flag === true;
+
+/** Status set from the server-side work_schema_version() call (plan P1-00, SCHEMA 7, N4).
+ * - a Workroom version >= 1 → "workroom"
+ * - PGRST202 (function not in the schema cache: 0038 not run, or rolled back) → "legacy"
+ * - any other error or value → null (never guess). */
+export function statusSetFromSignal(result: { data: unknown; error: unknown }): StatusSet | null {
+  const error = result.error;
+  if (error !== null && error !== undefined) {
+    return typeof error === "object" && (error as { code?: unknown }).code === "PGRST202" ? "legacy" : null;
+  }
+  return typeof result.data === "number" && Number.isSafeInteger(result.data) && result.data >= 1 ? "workroom" : null;
+}
+
+export const statusesFor = (set: StatusSet): readonly string[] => set === "workroom" ? workroomStatuses : legacyStatuses;
+
+const legacyTransitions: Record<string, readonly string[]> = {
+  backlog:["ready","blocked"],ready:["in_progress","blocked"],in_progress:["review","blocked"],
+  review:["revision","approved"],revision:["in_progress","blocked"],approved:["done","revision"],
+  blocked:["ready","in_progress"],done:[],
+};
+// SCHEMA 3.3. Until 0041 adds work_submit_for_review / work_decide_review (P1-05), the
+// review moves go through work_set_task_status like today. in_progress → done is not
+// offered: requires_approval (0039) defaults to true, so work goes through review.
+const workroomTransitions: Record<string, readonly string[]> = {
+  backlog:["todo","in_progress","cancelled"],
+  todo:["in_progress","backlog","cancelled"],
+  in_progress:["review","waiting","cancelled"],
+  waiting:["in_progress","cancelled"],
+  review:["done","changes_requested","in_progress","cancelled"],
+  changes_requested:["review","cancelled"],
+  done:["in_progress"],
+  cancelled:["backlog"],
+};
+// Targets only a PM (or reviewer) may choose; employees never get these buttons.
+const employeeBlocked: Record<StatusSet, readonly string[]> = {
+  legacy:["approved","done","revision"],
+  workroom:["done","changes_requested","cancelled","backlog"],
+};
+// Sources an employee cannot move out of (PM reopen / restore only).
+const employeeFrozen: Record<StatusSet, readonly string[]> = { legacy:[], workroom:["done","cancelled"] };
+
+export function statusTransitions(set: StatusSet, mode: "employee" | "manager", current: string): string[] {
+  const table = set === "workroom" ? workroomTransitions : legacyTransitions;
+  const next = Object.hasOwn(table, current) ? table[current] : [];
+  if (mode === "manager") return [...next];
+  if (employeeFrozen[set].includes(current)) return [];
+  return next.filter(s => !employeeBlocked[set].includes(s));
+}
+/** Status values an employee may send at all in this set (pre-check before the RPC). */
+export const employeeMaySet = (set: StatusSet, status: string) => !employeeBlocked[set].includes(status);
+
+// Time and self-edit windows. Values of both sets never overlap in meaning, so one list serves both.
+export const selfEditableStatus = (status: string) => status === "backlog" || status === "ready" || status === "todo";
+export const reportableStatus = (status: string) =>
+  ["in_progress","review","revision","blocked","waiting","changes_requested"].includes(status);

@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEve
 import { StatusBadge } from "./WorkTaskOverview";
 import { KANBAN_COLUMNS, WORK_TEXT, dueWords, hoursText, statusActions, type KanbanColumn, type StatusAction } from "@/lib/work-labels";
 import { boardColumns, type BoardTask } from "@/lib/work-board";
+import { isClosedStatus } from "@/lib/work-status";
 import type { WorkCommandMode } from "@/lib/work-commands";
 
 export type CardHandlers = {
@@ -73,14 +74,19 @@ type CardProps = CardHandlers & { task: BoardTask; status: string; mode: WorkCom
 export function BoardCard({ task, status, mode, today, disabled, moving, popped, move, open, report, nextColumn }: CardProps) {
   const titleId = useId();
   const canStatus = task.option?.allowed.includes("status") ?? false;
-  const actions = canStatus ? statusActions(mode, status) : { primary: null, secondary: [], block: null, waiting: status === "review" ? WORK_TEXT.waitingReview : null };
-  const closed = status === "approved" || status === "done";
+  const set = task.option?.statusSet ?? null;
+  const actions = canStatus && set ? statusActions(mode, status, set) : { primary: null, secondary: [], block: null, waiting: status === "review" ? WORK_TEXT.waitingReview : null };
+  const closed = isClosedStatus(status);
   const due = dueWords(task.dueDate, today, closed);
   const swipe = useRef<{ x: number; y: number; id: number } | null>(null);
   const swiped = useRef(false);
   const [dx, setDx] = useState(0);
   const primary = !moving && actions.primary;
-  const secondary = !moving && mode === "manager" && status === "review" ? actions.secondary : [];
+  // Workroom: only "ส่งกลับแก้" sits next to "ผ่าน"; every other move lives in the ⋯ menu.
+  const secondary = moving ? [] : set === "workroom" ? actions.secondary.filter(a => status === "review" && a.status === "changes_requested")
+    : mode === "manager" && status === "review" ? actions.secondary : [];
+  const menuMoves = moving ? [] : set === "workroom" ? actions.secondary.filter(a => !secondary.includes(a))
+    : (mode === "manager" && status === "approved") || status === "blocked" ? actions.secondary : [];
   function down(e: ReactPointerEvent<HTMLElement>) {
     if (e.pointerType === "mouse" || disabled || moving) return;
     swipe.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
@@ -112,7 +118,7 @@ export function BoardCard({ task, status, mode, today, disabled, moving, popped,
       <span id={titleId} className="line-clamp-2 break-words text-[15px] font-semibold text-ink">{task.title}</span>
     </button>
     <p id={titleId + "-meta"} className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-      <StatusBadge status={status} />
+      <StatusBadge status={status} blocked={task.blocked && status !== "blocked"} />
       <span className="break-words">{task.projectName}</span>
       <span aria-hidden="true">·</span>
       <span className={due.overdue ? "font-semibold text-red-700" : ""}>{due.text}</span>
@@ -128,8 +134,7 @@ export function BoardCard({ task, status, mode, today, disabled, moving, popped,
         className="min-h-11 rounded-full border border-sand bg-surface px-3 text-sm font-semibold disabled:opacity-50">{a.label}</button>)}
       <MoreMenu label={"ตัวเลือกเพิ่มเติม: " + task.title} disabled={moving} items={[
         ...(!moving && actions.block ? [{ label: "ติดปัญหา", run: () => move(task, actions.block!), disabled }] : []),
-        ...(!moving && mode === "manager" && status === "approved" ? actions.secondary.map(a => ({ label: a.label, run: () => move(task, a), disabled })) : []),
-        ...(!moving && status === "blocked" ? actions.secondary.map(a => ({ label: a.label, run: () => move(task, a), disabled })) : []),
+        ...menuMoves.map(a => ({ label: a.label, run: () => move(task, a), disabled })),
         ...(task.option?.allowed.includes("report") ? [{ label: "บันทึกเวลา", run: () => report(task), disabled }] : []),
         { label: "ดูรายละเอียด", run: () => open(task), disabled: false },
       ]} />

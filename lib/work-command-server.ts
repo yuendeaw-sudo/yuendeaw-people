@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { workEnabled } from "./work-preview-gate";
 import { dispatchSessionWorkCommand, type WorkCommandScope } from "./work-session-command";
 import type { WorkOperation, WorkCommandResult } from "./work-commands";
+import { statusSetFromSignal } from "./work-status";
 
 // Defense in depth: a new route or Server Action must not bypass the preview boundary.
 async function createWorkClient(){
@@ -39,6 +40,7 @@ export async function runSessionWorkCommand(op:WorkOperation,input:Record<string
         if(result.error)throw new Error("Work permission unavailable");
         return result.data===true;
       },
+      statusSet:async()=>statusSetFromSignal(await supabase.rpc("work_schema_version")),
       execute:async rpc=>{
         const result=await supabase.rpc(rpc.name,rpc.args);
         return {error:result.error};

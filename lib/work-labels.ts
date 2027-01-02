@@ -1,11 +1,14 @@
 // One set of Work words for every screen (spec B6/B7). Presentation only:
 // transitions and permissions stay in lib/work-commands.ts and SQL.
 import { nextWorkStatuses, type WorkCommandMode } from "./work-commands";
-import type { WorkStatus } from "./work-read-model";
+import type { StatusSet, WorkStatus } from "./work-status";
 
+// P1-00: words for both status sets (SCHEMA 3.1). Legacy values keep today's words so
+// nothing changes on screen before 0038; "backlog" moves to "รอวางแผน" with P1-01's screens.
 export const STATUS_LABEL: Record<WorkStatus, string> = {
   backlog: "งานใหม่", ready: "พร้อมทำ", in_progress: "กำลังทำ", review: "รอตรวจ",
   revision: "ส่งกลับแก้", approved: "ผ่านแล้ว", done: "เสร็จ", blocked: "ติดปัญหา",
+  todo: "ต้องทำ", waiting: "รอคนอื่น", changes_requested: "ส่งกลับแก้", cancelled: "ยกเลิก",
 };
 export const statusLabel = (status: string) => (STATUS_LABEL as Record<string, string>)[status] ?? status;
 
@@ -14,10 +17,12 @@ export const KANBAN_COLUMNS: readonly { id: KanbanColumn; label: string }[] = [
   { id: "todo", label: "ต้องทำ" }, { id: "doing", label: "กำลังทำ" },
   { id: "review", label: "รอตรวจ" }, { id: "done", label: "เสร็จ" },
 ];
+/** Board column (SCHEMA 3.1). Workroom: waiting and changes_requested sit in "กำลังทำ".
+ * cancelled is kept in "done" until P1-10 hides it behind a filter, so no task disappears. */
 export function kanbanColumn(status: string): KanbanColumn {
-  if (status === "in_progress") return "doing";
+  if (status === "in_progress" || status === "waiting" || status === "changes_requested") return "doing";
   if (status === "review" || status === "revision") return "review";
-  if (status === "approved" || status === "done") return "done";
+  if (status === "approved" || status === "done" || status === "cancelled") return "done";
   return "todo";
 }
 
@@ -25,17 +30,31 @@ export function kanbanColumn(status: string): KanbanColumn {
 const ACTION_LABEL: Record<string, string> = {
   ready: "พร้อมทำ", in_progress: "เริ่ม ▶", review: "ส่งตรวจ", revision: "ส่งกลับแก้",
   approved: "ผ่าน ✓", done: "ปิดงาน", blocked: "ติดปัญหา",
+  todo: "พร้อมทำ", waiting: "รอคนอื่น", changes_requested: "ส่งกลับแก้", cancelled: "ยกเลิกงาน", backlog: "กลับไปรอวางแผน",
 };
 export type StatusAction = { status: string; label: string };
 const action = (status: string, label = ACTION_LABEL[status] ?? statusLabel(status)): StatusAction => ({ status, label });
 
 /** Card buttons derived only from the existing nextWorkStatuses(); never adds a transition.
  * primary: the one main button. secondary: other moves (except "blocked", which lives in ⋯).
- * waiting: text shown instead of a button (employee review). */
-export function statusActions(mode: WorkCommandMode, status: string): { primary: StatusAction | null; secondary: StatusAction[]; block: StatusAction | null; waiting: string | null } {
-  const next = nextWorkStatuses(mode, status);
+ * waiting: text shown instead of a button (employee review).
+ * set: the server's status set (P1-00). Workroom has no "blocked" move: the flag comes with P1-01. */
+export function statusActions(mode: WorkCommandMode, status: string, set: StatusSet = "legacy"): { primary: StatusAction | null; secondary: StatusAction[]; block: StatusAction | null; waiting: string | null } {
+  const next = nextWorkStatuses(mode, status, set);
   const has = (s: string) => next.includes(s);
   let primary: StatusAction | null = null;
+  if (set === "workroom") {
+    if (status === "backlog" && has("todo")) primary = action("todo");
+    else if (status === "todo" && has("in_progress")) primary = action("in_progress");
+    else if (status === "in_progress" && has("review")) primary = action("review");
+    else if (status === "waiting" && has("in_progress")) primary = action("in_progress", "กลับมาทำ");
+    else if (status === "changes_requested" && has("review")) primary = action("review", "ส่งตรวจอีกครั้ง");
+    else if (status === "review" && has("done")) primary = action("done", "ผ่าน ✓");
+    const word: Record<string, string> = { in_progress: status === "review" ? "ถอนการส่งตรวจ" : status === "done" ? "เปิดงานใหม่" : ACTION_LABEL.in_progress, backlog: status === "cancelled" ? "กู้คืนงาน" : ACTION_LABEL.backlog };
+    const secondary = next.filter(s => s !== primary?.status).map(s => action(s, word[s]));
+    const waiting = status === "review" && !primary ? "รอหัวหน้าตรวจ" : null;
+    return { primary, secondary, block: null, waiting };
+  }
   if (status === "backlog" && has("ready")) primary = action("ready");
   else if (status === "ready" && has("in_progress")) primary = action("in_progress");
   else if (status === "in_progress" && has("review")) primary = action("review");
@@ -205,6 +224,7 @@ export const WORK_TEXT = {
   emptyBoard: "โต๊ะว่าง ☕ ยังไม่มีงานในสัปดาห์นี้",
   emptyQueue: "คิวว่างเกลี้ยง ✨",
   waitingReview: "รอหัวหน้าตรวจ",
+  statusUnknown: "ยังยืนยันรุ่นของระบบงานไม่ได้ จึงซ่อนปุ่มเปลี่ยนสถานะไว้ก่อน กรุณาโหลดหน้าใหม่",
 } as const;
 export const CELEBRATIONS = ["ปิดไปอีกงาน! 🎉", "เคลียร์! ไปเติมกาแฟได้ ☕", "เยี่ยม งานนี้จบแล้ว ✨"] as const;
 /** Server-side messages are kept short; map internal gate text to user words. */

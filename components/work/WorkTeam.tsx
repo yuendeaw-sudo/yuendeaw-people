@@ -138,7 +138,7 @@ export function WorkQueue({ tasks, today, onAssign, onOpen }: { tasks: readonly 
       return <li key={t.id}><article aria-label={t.title} className="flex items-center gap-2 rounded-xl border border-sand bg-surface p-3 shadow-card">
         <button type="button" onClick={() => onOpen(t)} className="block min-h-11 min-w-0 flex-1 text-left">
           <span className="line-clamp-2 break-words font-semibold">{t.title}</span>
-          <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted"><StatusBadge status={t.status} /><span>{hoursText(t.estimateMinutes)}</span><span className={due.overdue ? "font-semibold text-red-700" : ""}>{due.text}</span></span>
+          <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted"><StatusBadge status={t.status} blocked={t.blocked && t.status !== "blocked"} /><span>{hoursText(t.estimateMinutes)}</span><span className={due.overdue ? "font-semibold text-red-700" : ""}>{due.text}</span></span>
         </button>
         {canAssign ? <button type="button" onClick={() => onAssign(t)} aria-label={"ส่งให้… " + t.title}
           className="min-h-11 shrink-0 rounded-full bg-brand px-4 text-sm font-semibold text-ink">ส่งให้…</button>

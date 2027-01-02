@@ -1,3 +1,4 @@
+import { employeeMaySet, statusesFor, statusTransitions, type StatusSet } from "./work-status";
 // Work RPC input contract; database authorization remains authoritative.
 // No actor, role, or service credential is ever sent as an RPC argument.
 export const workOperations = ["create","editOwn","status","assign","unassign","reschedule","plan","report"] as const;
@@ -6,14 +7,9 @@ export type WorkCommandMode = "employee" | "manager";
 type Args = Record<string, string | number | null>;
 export type WorkRpc = { name: string; args: Args };
 const managerOnly = new Set<WorkOperation>(["assign","unassign","reschedule"]);
-const statuses = ["backlog","ready","in_progress","review","revision","approved","done","blocked"];
-const transitions: Record<string, readonly string[]> = {
-  backlog:["ready","blocked"],ready:["in_progress","blocked"],in_progress:["review","blocked"],
-  review:["revision","approved"],revision:["in_progress","blocked"],approved:["done","revision"],
-  blocked:["ready","in_progress"],done:[],
-};
-export function nextWorkStatuses(mode: WorkCommandMode, current: string): string[] {
-  return [...(Object.hasOwn(transitions,current)?transitions[current]:[])].filter(s=>mode==="manager"||!["approved","done","revision"].includes(s));
+/** Moves for the card buttons. set = the server's work_schema_version() answer; null shows none. */
+export function nextWorkStatuses(mode: WorkCommandMode, current: string, set: StatusSet | null = "legacy"): string[] {
+  return set === null ? [] : statusTransitions(set, mode, current);
 }
 export function operationsFor(mode: WorkCommandMode): WorkOperation[] {
   return workOperations.filter(op => mode === "manager" || !managerOnly.has(op));
@@ -59,7 +55,9 @@ function schedule(v: Record<string,unknown>) {
   if (p_start && p_due && p_start > p_due) return invalid();
   return {p_start,p_due};
 }
-export function buildWorkRpc(mode: WorkCommandMode, op: WorkOperation, v: Record<string,unknown>): WorkRpc {
+/** set picks which status values a status change may send (P1-00). Other operations ignore it.
+ * null (database version unknown) rejects every status change before any RPC. */
+export function buildWorkRpc(mode: WorkCommandMode, op: WorkOperation, v: Record<string,unknown>, set: StatusSet | null = "legacy"): WorkRpc {
   if (!["employee","manager"].includes(mode) || !operationsFor(mode).includes(op)) return invalid();
   if (op === "create") return {name:"work_create_task",args:{p_project:uuid(v.project),p_title:title(v.title),p_minutes:mins(v.minutes,1,100800),...schedule(v)}};
   const p_task = uuid(v.task);
@@ -67,7 +65,7 @@ export function buildWorkRpc(mode: WorkCommandMode, op: WorkOperation, v: Record
     case "editOwn": return {name:"work_edit_own_task",args:{p_task,p_title:title(v.title),p_minutes:mins(v.minutes,1,100800),...schedule(v)}};
     case "status": {
       const p_status = str(v.status);
-      if (!statuses.includes(p_status) || (mode==="employee" && ["approved","done","revision"].includes(p_status))) return invalid();
+      if (set === null || !statusesFor(set).includes(p_status) || (mode==="employee" && !employeeMaySet(set,p_status))) return invalid();
       return {name:"work_set_task_status",args:{p_task,p_status}};
     }
     case "assign": return {name:"work_assign_task",args:{p_task,p_employee:uuid(v.employee),p_minutes:mins(v.minutes,1,100800)}};
@@ -83,9 +81,9 @@ export type WorkRpcExecutor = (rpc: WorkRpc) => Promise<{error:unknown}>;
 /** Invoke only with a user-session RPC executor after hosted QA; never a service-role client.
  * Do not auto-retry: a lost response does not prove a mutation failed.
  */
-export async function executeWorkCommand(mode: WorkCommandMode, op: WorkOperation, input: Record<string,unknown>, execute: WorkRpcExecutor): Promise<WorkCommandResult> {
+export async function executeWorkCommand(mode: WorkCommandMode, op: WorkOperation, input: Record<string,unknown>, execute: WorkRpcExecutor, set: StatusSet | null = "legacy"): Promise<WorkCommandResult> {
   let rpc: WorkRpc;
-  try { rpc=buildWorkRpc(mode,op,input); }
+  try { rpc=buildWorkRpc(mode,op,input,set); }
   catch { return {ok:false,message:"ข้อมูลไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง"}; }
   try {
     const result=await execute(rpc);

@@ -166,7 +166,8 @@ test("every Work session adapter fails closed before creating a hosted client", 
       "@/lib/supabase/server":{createClient:async()=>{clientReads++;throw Error("fixture client reached");}},
       "./work-navigation":{loadWorkNavigationState:async load=>({directory:await load(),navigation:unavailable(),initial:unavailable()})},
       "./work-directory":{},"./work-project-snapshot":{},"./company-calendar":{},
-      "./work-capacity-snapshot":{},"./work-workspace":{},"./work-session-command":{}
+      "./work-capacity-snapshot":{},"./work-workspace":{},"./work-session-command":{},
+      "./work-status":{statusSetFromSignal:()=>null}
     };
     const load=path=>{
       const exports={};

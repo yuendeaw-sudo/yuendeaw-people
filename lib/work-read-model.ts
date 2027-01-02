@@ -1,7 +1,8 @@
 import { projectWeeklyWorkload, type WeeklyPerson, type WorkAssignmentPlan, type WeeklyWorkloadRow } from "./traffic-workload";
+import { isBlockedTask, isClosedStatus, isWorkStatus, type WorkStatus } from "./work-status";
 
-export const workStatuses = ["backlog","ready","in_progress","review","revision","approved","done","blocked"] as const;
-export type WorkStatus = typeof workStatuses[number];
+// P1-00: both status sets are always readable; see lib/work-status.ts.
+export { workStatuses, type WorkStatus } from "./work-status";
 export type WorkScope = {
   mode: "employee" | "manager";
   actorId: string;
@@ -12,13 +13,15 @@ export type WorkSource = {
   // All assignment dates (not just the displayed week) must be included.
   complete: true;
   projects: readonly {id:string;name:string}[];
-  tasks: readonly {id:string;project_id:string;title:string;status:WorkStatus;estimate_minutes:number;due_at:string|null;updated_at:string}[];
+  tasks: readonly {id:string;project_id:string;title:string;status:WorkStatus;estimate_minutes:number;due_at:string|null;updated_at:string;is_blocked?:boolean}[];
   assignments: readonly {task_id:string;employee_id:string;allocation_minutes:number}[];
   days: readonly {task_id:string;employee_id:string;work_date:string;planned_minutes:number}[];
   reported: readonly {task_id:string;employee_id:string;work_date:string;reported_minutes:number}[];
 };
 export type WorkTaskCard = {
   id:string; projectId:string; projectName:string; title:string; status:WorkStatus;
+  /** Legacy "blocked" status or the Workroom is_blocked flag. */
+  blocked:boolean;
   estimateMinutes:number; dueDate:string|null; overdue:boolean; stale:boolean;
   assigneeCount:number|null; plannedMinutes:number; reportedMinutes:number;
 };
@@ -27,8 +30,7 @@ export type WorkReadModel =
   | {state:"ready"; mode:WorkScope["mode"]; projects:WorkSource["projects"];
       tasks:WorkTaskCard[]; unassigned:WorkTaskCard[]; workload:WeeklyWorkloadRow[];
       reportedByEmployee: {employeeId:string; minutes:number}[]; dueThisWeek:number; overloaded:number; unknownCapacity:number};
-const closed = (status:WorkStatus) => status==="approved" || status==="done";
-const active = (status:WorkStatus) => !closed(status);
+const active = (status:WorkStatus) => !isClosedStatus(status);
 const key = (...parts:string[]) => JSON.stringify(parts);
 function requireValid(condition:unknown): asserts condition {
   if (!condition) throw new Error("Invalid or incomplete scoped Work snapshot");
@@ -72,7 +74,7 @@ export function buildWorkReadModel(weekStart:string,now:string,scope:WorkScope,p
   for(const p of projects.values()) requireValid(projectIds.has(p.id)&&p.name.trim());
   const tasks=unique(source.tasks,t=>t.id);
   for(const t of tasks.values()){
-    requireValid(projects.has(t.project_id)&&t.title.trim()&&workStatuses.includes(t.status));
+    requireValid(projects.has(t.project_id)&&t.title.trim()&&isWorkStatus(t.status)&&(t.is_blocked===undefined||typeof t.is_blocked==="boolean"));
     minutes(t.estimate_minutes,100800);instant(t.updated_at);if(t.due_at!==null) instant(t.due_at);
   }
   const assignments=unique(source.assignments,a=>key(a.task_id,a.employee_id));
@@ -114,7 +116,7 @@ export function buildWorkReadModel(weekStart:string,now:string,scope:WorkScope,p
   const cards=source.tasks.map(t=>{
     const dueDate=t.due_at===null?null:bangkokDate(t.due_at);
     return {id:t.id,projectId:t.project_id,projectName:projects.get(t.project_id)!.name,title:t.title,status:t.status,
-      estimateMinutes:t.estimate_minutes,dueDate,overdue:active(t.status)&&t.due_at!==null&&instant(t.due_at)<nowMs,
+      blocked:isBlockedTask(t.status,t.is_blocked),estimateMinutes:t.estimate_minutes,dueDate,overdue:active(t.status)&&t.due_at!==null&&instant(t.due_at)<nowMs,
       stale:active(t.status)&&nowMs-instant(t.updated_at)>=86400000,
       assigneeCount:scope.mode==="manager"?(taskAssignees.get(t.id)??0):null,
       plannedMinutes:plannedByTask.get(t.id)??0,reportedMinutes:reportedByTask.get(t.id)??0};

@@ -4,6 +4,7 @@ import type { WorkWorkspace, WorkspaceRow } from "./work-workspace";
 import type { WorkTaskCard } from "./work-read-model";
 import type { WorkTaskOption } from "./work-form-options";
 import { kanbanColumn, loadInfo, type KanbanColumn, type LoadInfo } from "./work-labels";
+import { isClosedStatus } from "./work-status";
 
 type Ready = Extract<WorkWorkspace, { state: "ready" }>;
 export type BoardTask = WorkTaskCard & { option: WorkTaskOption | null; people: readonly string[] };
@@ -46,7 +47,7 @@ export function queueTasks(w: Ready): BoardTask[] {
 export type TeamFilter = "due" | "over" | "risk" | "blocked";
 export type TeamPerson = { row: WorkspaceRow; load: LoadInfo; tasks: BoardTask[] };
 const weekEnd = (weekStart: string) => new Date(Date.parse(weekStart + "T00:00:00Z") + 6 * 86400000).toISOString().slice(0, 10);
-const open = (t: BoardTask) => t.status !== "approved" && t.status !== "done";
+const open = (t: BoardTask) => !isClosedStatus(t.status);
 export const dueThisWeek = (t: BoardTask, weekStart: string) => open(t) && t.dueDate !== null && t.dueDate >= weekStart && t.dueDate <= weekEnd(weekStart);
 
 /** Over the whole week ("ล้นแล้ว") before over on one day ("ล้นวัน…", amber badge) within rank 0 (R3-3). */
@@ -67,14 +68,14 @@ export function teamCounts(w: Ready) {
     due: w.model.dueThisWeek,
     over: people.filter(p => p.load.rank === 0).length,
     risk: people.filter(p => p.load.rank === 1).length,
-    blocked: tasks.filter(t => t.status === "blocked").length,
+    blocked: tasks.filter(t => t.blocked).length,
     waiting: w.model.unassigned.length,
   };
 }
 export function filterTeam(people: readonly TeamPerson[], filter: TeamFilter | null, weekStart: string): TeamPerson[] {
   if (filter === "over") return people.filter(p => p.load.rank === 0);
   if (filter === "risk") return people.filter(p => p.load.rank === 1);
-  if (filter === "blocked") return people.filter(p => p.tasks.some(t => t.status === "blocked"));
+  if (filter === "blocked") return people.filter(p => p.tasks.some(t => t.blocked));
   if (filter === "due") return people.filter(p => p.tasks.some(t => dueThisWeek(t, weekStart)));
   return [...people];
 }
@@ -91,7 +92,7 @@ export const URGENT_FOCUS: readonly TeamFocus["kind"][] = ["blocked", "over", "w
 export function teamFocus(w: Ready): TeamFocus[] {
   const tasks = boardTasks(w).sort(byDue), people = teamPeople(w), queue = queueTasks(w);
   const out: TeamFocus[] = [];
-  const blocked = tasks.filter(t => t.status === "blocked");
+  const blocked = tasks.filter(t => t.blocked);
   if (blocked.length) out.push({ kind: "blocked", task: blocked[0], count: blocked.length });
   const over = people.filter(p => p.load.rank === 0);
   if (over.length) {
