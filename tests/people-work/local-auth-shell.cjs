@@ -105,10 +105,12 @@ async function run({actors,cookies,projectA,projectB,week,sql,uuid}){
      await main.getByRole("heading",{name:"งาน",exact:true,level:1}).waitFor();
      if(heading==="pm"){
       await main.getByRole("tablist",{name:"มุมมอง"}).waitFor();
-      await main.locator("#work-team-heading").waitFor({state:"attached"});
+      // P1-03: a PM opens on "งานถึงไหน".
+      await main.locator("[data-work-progress]").waitFor({state:"attached"});
      }else{
       assert.equal(await main.getByRole("tablist",{name:"มุมมอง"}).count(),0,"employee must not get team/queue tabs");
       assert.equal(await main.locator("#work-team-heading").count(),0);
+      assert.equal(await main.locator("[data-work-progress]").count(),0);
      }
      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"shell viewport overflow");
     }else{
