@@ -22,8 +22,11 @@
 -- in_progress -> blocked) and has 2 people; B8 is blocked with no history.
 begin;
 
+-- Only fake accounts: every login is qa-* on a reserved test domain (people-qa has one
+-- qa-* account on example.test besides the six on example.com · SNOW re-review N6).
 do $$ begin
-  if exists (select 1 from public.app_users where email not like '%@example.com')
+  if exists (select 1 from public.app_users
+             where email not like 'qa-%@example.com' and email not like 'qa-%@example.test')
      or (select count(*) from public.app_users) > 10 then
     raise exception 'people-work-seed: this is not the people-qa database';
   end if;

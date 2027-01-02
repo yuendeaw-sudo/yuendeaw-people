@@ -48,13 +48,15 @@ export function buildWorkFormOptions(snapshot:ProjectSnapshot,now:string,statusS
     const options=roster.map(p=>({id:p.employeeId,label:p.label,allocationMinutes:byEmployee.get(p.employeeId)?.allocation_minutes,planned:plannedByTask.get(t.id)?.get(p.employeeId)??[]}));
     const assigned=options.filter(p=>p.allocationMinutes!==undefined);
     const eligible=manager&&open?options.filter(p=>eligibleIds.has(p.id)):[];
+    const ownWork=manager&&!!own&&!workOwner;
+    // D6 (0038 work_unassign_task): on work under review an assigned PM cannot remove themselves.
+    const staysOn=(id:string)=>statusSet==="workroom"&&t.status==="review"&&ownWork&&id===actor;
     const employees={
       assign:eligible,
-      unassign:manager&&open?assigned.filter(p=>p.planned.length===0):[],
+      unassign:manager&&open?assigned.filter(p=>p.planned.length===0&&!staysOn(p.id)):[],
       plan:open?(manager?assigned.map(p=>eligibleIds.has(p.id)?p:{...p,label:p.label+" (ลดหรือล้างเวลาเดิมเท่านั้น)",cleanupOnly:true}):selfEditable?assigned.filter(p=>p.id===actor):[]):[],
     };
     const allowed:WorkOperation[]=[];
-    const ownWork=manager&&!!own&&!workOwner;
     if(selfEditable)allowed.push("editOwn");
     if(nextWorkStatuses(scope.mode,t.status,statusSet,ownWork).length)allowed.push("status");
     // P1-01: the "ติดปัญหา" flag exists only in the Workroom set, on open work, for a PM or an assignee.

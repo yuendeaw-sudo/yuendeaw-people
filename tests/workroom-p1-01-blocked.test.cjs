@@ -165,6 +165,32 @@ test("D6 message: SQL's own-work refusal gets its own words; other refusals keep
   for(const [error,value] of [[{code:"42501",message:"Work access denied"},"done"],[{code:"22023",message:"Invalid Work status transition"},"done"],[d6,"in_progress"]])
     assert.match((await run(error,value)).message,/บันทึกไม่สำเร็จ/);
 });
+test("D6 N1: 0038 refuses an assigned PM taking themselves off work under review, except the Work owner",()=>{
+  const sql=fs.readFileSync(path.join(__dirname,"..","supabase/migrations/0038_workroom_task_status.sql"),"utf8");
+  const body=sql.slice(sql.indexOf("create or replace function public.work_unassign_task"));
+  const fn=body.slice(0,body.indexOf("end $$;"));
+  assert.match(fn,/if t\.status='review' and p_employee=actor and not public\.work_can_manage\(null::uuid\) then\s*raise exception 'Work reviewer cannot leave work under review' using errcode='42501'/);
+  // The guard runs before anything is deleted or logged.
+  assert.ok(fn.indexOf("cannot leave work under review")<fn.indexOf("delete from public.work_task_assignments"));
+  // The web hides the actor's own name from "ถอนชื่อ" on that work; other people, other statuses,
+  // the Work owner and the legacy set are as before.
+  const unassign=(tasks,owner=false,set="workroom")=>{
+    const r=raw(tasks,"manager");
+    r.assignments=[...r.assignments,...tasks.map(t=>({task_id:t.id,employee_id:actor,allocation_minutes:30}))];
+    return Array.from(workspace(decode(r,project,actor,week,now),week,now,null,set,owner).form.tasks[0].employees.unassign,p=>p.id).sort();
+  };
+  same(unassign([task(1,"review")]),[other]);
+  same(unassign([task(1,"review")],true),[actor,other].sort());
+  same(unassign([task(1,"in_progress")]),[actor,other].sort());
+  same(unassign([task(1,"review")],false,"legacy"),[actor,other].sort());
+});
+test("D6 N1 message: SQL's self-removal refusal gets its own words; other refusals keep the general text",async()=>{
+  const run=(error,op="unassign")=>commands.executeWorkCommand("manager",op,{task:id(101),employee:actor,status:"done"},async()=>({error}),"workroom");
+  const n1={code:"42501",message:"Work reviewer cannot leave work under review"};
+  assert.equal((await run(n1)).message,commands.LEAVE_REVIEW_MESSAGE);
+  assert.match((await run({code:"42501",message:"Work access denied"})).message,/บันทึกไม่สำเร็จ/);
+  assert.match((await run(n1,"status")).message,/บันทึกไม่สำเร็จ/);
+});
 test("page load asks the server once whether the actor is the Work owner (the one D6 exemption)",async()=>{
   const run=async owner=>{
     const log=[];

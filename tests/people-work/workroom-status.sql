@@ -181,16 +181,26 @@ begin
  perform public.work_set_task_status(public.fx_task(14),'changes_requested');
  perform set_config('request.jwt.claim.sub',public.fx_user(2)::text,true);
  perform public.work_set_task_status(public.fx_task(14),'review');
- -- 3. a PM who is not an assignee but sent it to review on someone's behalf: 42501
+ -- 3. N1: the assignee PM cannot take themselves off work under review (then approve it): 42501;
+ --    nothing changes. The Work owner may leave it.
  perform set_config('request.jwt.claim.sub',public.fx_user(1)::text,true);
- perform public.work_unassign_task(public.fx_task(14),public.fx_emp(1));
+ begin perform public.work_unassign_task(public.fx_task(14),public.fx_emp(1)); raise exception 'Assignee PM left work under review';
+ exception when insufficient_privilege then null; end;
+ if not exists (select 1 from public.work_task_assignments where task_id=public.fx_task(14) and employee_id=public.fx_emp(1))
+  then raise exception 'Refused self-removal changed the assignment'; end if;
+ perform set_config('request.jwt.claim.sub',public.fx_user(4)::text,true);
+ perform public.work_unassign_task(public.fx_task(14),public.fx_emp(4));
+ -- 4. a PM who is not an assignee but sent it to review on someone's behalf: 42501
+ --    (the PM withdraws it from review first, then leaves it: allowed outside review)
+ perform set_config('request.jwt.claim.sub',public.fx_user(1)::text,true);
  perform public.work_set_task_status(public.fx_task(14),'in_progress');
+ perform public.work_unassign_task(public.fx_task(14),public.fx_emp(1));
  perform public.work_set_task_status(public.fx_task(14),'review');
  foreach t in array array['done','changes_requested'] loop
   begin perform public.work_set_task_status(public.fx_task(14),t); raise exception 'Sender PM decided review (%)',t;
   exception when insufficient_privilege then null; end;
  end loop;
- -- 4. a PM who neither does the work nor sent it: allowed
+ -- 5. a PM who neither does the work nor sent it: allowed
  perform set_config('request.jwt.claim.sub',public.fx_user(2)::text,true);
  perform public.work_set_task_status(public.fx_task(14),'in_progress');
  perform public.work_set_task_status(public.fx_task(14),'review');

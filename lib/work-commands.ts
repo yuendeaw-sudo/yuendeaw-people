@@ -98,6 +98,13 @@ function selfReview(rpc: WorkRpc, error: unknown): boolean {
   const e = typeof error === "object" && error !== null ? error as {code?: unknown; message?: unknown} : {};
   return e.code === "42501" && typeof e.message === "string" && e.message.includes("cannot review own work");
 }
+/** D6 (0038 work_unassign_task): an assigned PM cannot remove themselves from work under review. */
+export const LEAVE_REVIEW_MESSAGE = "งานนี้รอตรวจอยู่ คุณจึงถอนชื่อตัวเองออกตอนนี้ไม่ได้ ให้ถอนการส่งตรวจก่อน หรือให้หัวหน้าคนอื่นหรือเจ้าของระบบงานตรวจ";
+function leaveReview(rpc: WorkRpc, error: unknown): boolean {
+  if (rpc.name !== "work_unassign_task") return false;
+  const e = typeof error === "object" && error !== null ? error as {code?: unknown; message?: unknown} : {};
+  return e.code === "42501" && typeof e.message === "string" && e.message.includes("cannot leave work under review");
+}
 export type WorkRpcExecutor = (rpc: WorkRpc) => Promise<{error:unknown}>;
 /** Invoke only with a user-session RPC executor after hosted QA; never a service-role client.
  * Do not auto-retry: a lost response does not prove a mutation failed.
@@ -108,7 +115,7 @@ export async function executeWorkCommand(mode: WorkCommandMode, op: WorkOperatio
   catch { return {ok:false,message:"ข้อมูลไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง"}; }
   try {
     const result=await execute(rpc);
-    if (result.error !== null) return {ok:false,message:selfReview(rpc,result.error) ? SELF_REVIEW_MESSAGE : "บันทึกไม่สำเร็จ กรุณาตรวจสอบสิทธิ์ สถานะงาน และข้อมูลล่าสุด"};
+    if (result.error !== null) return {ok:false,message:selfReview(rpc,result.error) ? SELF_REVIEW_MESSAGE : leaveReview(rpc,result.error) ? LEAVE_REVIEW_MESSAGE : "บันทึกไม่สำเร็จ กรุณาตรวจสอบสิทธิ์ สถานะงาน และข้อมูลล่าสุด"};
     return {ok:true};
   } catch {
     return {ok:false,message:"ยังยืนยันผลไม่ได้ กรุณาโหลดข้อมูลล่าสุดก่อนลองอีกครั้ง"};

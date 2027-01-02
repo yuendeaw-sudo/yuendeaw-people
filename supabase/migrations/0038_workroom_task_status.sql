@@ -2,7 +2,7 @@
 -- Plan: Shared/Yuendeaw-Workroom-20270102/plan/SCHEMA.md 3.2, 3.3, 4, 6, 7, 7.1 (B1), 8.1 (M4).
 -- Needs 0027. 0036/0037 are not required. One atomic transaction: a second run without the
 -- rollback stops at step 1 (columns exist) and changes nothing.
--- Not run on any database yet. people-qa first, only after the SQL review passes.
+-- Rehearsed on people-qa only (PR #83). The real database needs the owner's approval.
 -- After it runs on any database (N4):
 --   notify pgrst, 'reload schema';
 --   select public.work_schema_version();  -- must return 1 before the run counts as done
@@ -248,7 +248,8 @@ grant execute on function public.work_set_blocked(uuid,boolean,text) to authenti
 
 -- ---------------------------------------------------------------------------
 -- 8. B1 (SCHEMA 7.1): the five other 0027 functions with fixed status values. Same names,
---    parameters and grants; only the status conditions change (marked "0038:").
+--    parameters and grants; only the status conditions change (marked "0038:"), plus the
+--    D6 guard in work_unassign_task (SCHEMA 3.5: no self-removal from work under review).
 create or replace function public.work_assign_task(p_task uuid,p_employee uuid,p_minutes integer) returns void
 language plpgsql security definer set search_path = '' as $$
 declare actor uuid := public.work_actor(); t public.work_tasks%rowtype; old_minutes integer;
@@ -311,6 +312,11 @@ begin
   if actor is null or not found then raise exception 'Work access denied' using errcode='42501'; end if;
   -- 0038: closed = done or cancelled (cancelled work keeps who worked on it)
   if t.status in ('done','cancelled') then raise exception 'Closed Work allocation cannot be changed' using errcode='22023'; end if;
+  -- 0038 D6 (SNOW re-review N1): a PM on work under review cannot take themselves off it and then
+  -- approve it. Withdraw it from review first, or another PM / the Work owner decides. Owner exempt.
+  if t.status='review' and p_employee=actor and not public.work_can_manage(null::uuid) then
+    raise exception 'Work reviewer cannot leave work under review' using errcode='42501';
+  end if;
   delete from public.work_task_assignments where task_id=p_task and employee_id=p_employee returning allocation_minutes into old_minutes;
   if not found then raise exception 'Work assignment not found' using errcode='22023'; end if;
   update public.work_tasks set updated_at=now(),self_editable=false where id=p_task;
