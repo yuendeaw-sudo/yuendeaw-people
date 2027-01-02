@@ -9,6 +9,8 @@ export type WorkTaskOption = WorkOption & {
   status:string;title:string;minutes:number;start:string;due:string;
   /** Status set for the buttons of this task (P1-00); null = unknown, no status moves. */
   statusSet:StatusSet|null;
+  /** D6: the actor is a PM assigned to this task and not the Work owner (no approve / return buttons). */
+  ownWork:boolean;
   allowed:readonly WorkOperation[];
   employees:Record<"assign"|"unassign"|"plan",readonly WorkEmployeeOption[]>;
   reported:readonly DayMinutes[];
@@ -24,7 +26,8 @@ function bangkok(value:string):string{
  * SQL rechecks every mutation; options are not an authorization boundary.
  * Do not mount on a hosted route before QA and role acceptance.
  */
-export function buildWorkFormOptions(snapshot:ProjectSnapshot,now:string,statusSet:StatusSet|null="legacy"):WorkFormOptions|null{
+/** workOwner: work_can_manage(null) answered true on the server (the one D6 exemption). */
+export function buildWorkFormOptions(snapshot:ProjectSnapshot,now:string,statusSet:StatusSet|null="legacy",workOwner=false):WorkFormOptions|null{
   if(snapshot.state!=="ready"||!Number.isFinite(Date.parse(now)))return null;
   const {scope,model,memberIds,taskDetails,roster,assignments,days,reported}=snapshot;
   const manager=scope.mode==="manager",actor=scope.actorId,member=memberIds.includes(actor);
@@ -51,8 +54,9 @@ export function buildWorkFormOptions(snapshot:ProjectSnapshot,now:string,statusS
       plan:open?(manager?assigned.map(p=>eligibleIds.has(p.id)?p:{...p,label:p.label+" (ลดหรือล้างเวลาเดิมเท่านั้น)",cleanupOnly:true}):selfEditable?assigned.filter(p=>p.id===actor):[]):[],
     };
     const allowed:WorkOperation[]=[];
+    const ownWork=manager&&!!own&&!workOwner;
     if(selfEditable)allowed.push("editOwn");
-    if(nextWorkStatuses(scope.mode,t.status,statusSet).length)allowed.push("status");
+    if(nextWorkStatuses(scope.mode,t.status,statusSet,ownWork).length)allowed.push("status");
     // P1-01: the "ติดปัญหา" flag exists only in the Workroom set, on open work, for a PM or an assignee.
     if(statusSet==="workroom"&&open&&(manager||(member&&!!own)))allowed.push("blocked");
     if(manager)allowed.push("reschedule");
@@ -60,7 +64,7 @@ export function buildWorkFormOptions(snapshot:ProjectSnapshot,now:string,statusS
     if(employees.unassign.length)allowed.push("unassign");
     if(employees.plan.length)allowed.push("plan");
     if(member&&own&&reportableStatus(t.status))allowed.push("report");
-    return {id:t.id,label:t.title,title:t.title,status:t.status,statusSet,minutes:t.estimate_minutes,
+    return {id:t.id,label:t.title,title:t.title,status:t.status,statusSet,ownWork,minutes:t.estimate_minutes,
       start:t.start_at===null?"":bangkok(t.start_at),due:t.due_at===null?"":bangkok(t.due_at),
       allowed,employees,reported:reportedByTask.get(t.id)??[]};
   });

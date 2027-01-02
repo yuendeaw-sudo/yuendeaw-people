@@ -1,4 +1,4 @@
-import { employeeMaySet, statusesFor, statusTransitions, type StatusSet } from "./work-status";
+import { employeeMaySet, reviewDecisions, statusesFor, statusTransitions, type StatusSet } from "./work-status";
 // Work RPC input contract; database authorization remains authoritative.
 // No actor, role, or service credential is ever sent as an RPC argument.
 export const workOperations = ["create","editOwn","status","blocked","assign","unassign","reschedule","plan","report"] as const;
@@ -8,8 +8,8 @@ type Args = Record<string, string | number | boolean | null>;
 export type WorkRpc = { name: string; args: Args };
 const managerOnly = new Set<WorkOperation>(["assign","unassign","reschedule"]);
 /** Moves for the card buttons. set = the server's work_schema_version() answer; null shows none. */
-export function nextWorkStatuses(mode: WorkCommandMode, current: string, set: StatusSet | null = "legacy"): string[] {
-  return set === null ? [] : statusTransitions(set, mode, current);
+export function nextWorkStatuses(mode: WorkCommandMode, current: string, set: StatusSet | null = "legacy", ownWork = false): string[] {
+  return set === null ? [] : statusTransitions(set, mode, current, ownWork);
 }
 export function operationsFor(mode: WorkCommandMode): WorkOperation[] {
   return workOperations.filter(op => mode === "manager" || !managerOnly.has(op));
@@ -91,6 +91,13 @@ export function buildWorkRpc(mode: WorkCommandMode, op: WorkOperation, v: Record
   }
 }
 export type WorkCommandResult = {ok:true} | {ok:false;message:string};
+/** D6 (0038 §7): SQL refuses approve / return by someone who does the work or sent it to review. */
+export const SELF_REVIEW_MESSAGE = "งานนี้คุณเป็นคนทำหรือเป็นคนส่งตรวจ จึงให้ผ่านหรือส่งกลับเองไม่ได้ ให้หัวหน้าคนอื่นหรือเจ้าของระบบงานตรวจ";
+function selfReview(rpc: WorkRpc, error: unknown): boolean {
+  if (rpc.name !== "work_set_task_status" || !reviewDecisions.includes(String(rpc.args.p_status))) return false;
+  const e = typeof error === "object" && error !== null ? error as {code?: unknown; message?: unknown} : {};
+  return e.code === "42501" && typeof e.message === "string" && e.message.includes("cannot review own work");
+}
 export type WorkRpcExecutor = (rpc: WorkRpc) => Promise<{error:unknown}>;
 /** Invoke only with a user-session RPC executor after hosted QA; never a service-role client.
  * Do not auto-retry: a lost response does not prove a mutation failed.
@@ -101,7 +108,7 @@ export async function executeWorkCommand(mode: WorkCommandMode, op: WorkOperatio
   catch { return {ok:false,message:"ข้อมูลไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง"}; }
   try {
     const result=await execute(rpc);
-    if (result.error !== null) return {ok:false,message:"บันทึกไม่สำเร็จ กรุณาตรวจสอบสิทธิ์ สถานะงาน และข้อมูลล่าสุด"};
+    if (result.error !== null) return {ok:false,message:selfReview(rpc,result.error) ? SELF_REVIEW_MESSAGE : "บันทึกไม่สำเร็จ กรุณาตรวจสอบสิทธิ์ สถานะงาน และข้อมูลล่าสุด"};
     return {ok:true};
   } catch {
     return {ok:false,message:"ยังยืนยันผลไม่ได้ กรุณาโหลดข้อมูลล่าสุดก่อนลองอีกครั้ง"};

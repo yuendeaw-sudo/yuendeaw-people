@@ -116,19 +116,26 @@ end $$;
 
 -- ---------------------------------------------------------------- transition table (PR #82)
 -- Every pair of the 8 statuses, for a PM, the Work owner and an assigned member.
+-- Before each move out of review, member 2 (the assignee) is the latest to send it to review,
+-- so D6 never applies here: the PM is neither an assignee nor the sender (D6 has its own block).
 do $$
 declare s text[] := array['backlog','todo','in_progress','waiting','review','changes_requested','done','cancelled'];
   allowed jsonb := '{"backlog":["todo","in_progress","cancelled"],"todo":["in_progress","backlog","cancelled"],
     "in_progress":["review","waiting","cancelled"],"waiting":["in_progress","cancelled"],
     "review":["done","changes_requested","in_progress","cancelled"],"changes_requested":["review","cancelled"],
     "done":["in_progress"],"cancelled":["backlog"]}';
-  who integer; f text; t text; expect boolean; ok boolean; n integer := 0; moved integer := 0; before bigint;
+  who integer; f text; t text; expect boolean; ok boolean; n integer := 0; moved integer := 0; sent integer := 0; before bigint;
 begin
   select count(*) into before from public.work_task_events where task_id=public.fx_task(14) and event_type='status';
   foreach who in array array[1,4,2] loop
     perform set_config('request.jwt.claim.sub',public.fx_user(who)::text,true);
     foreach f in array s loop foreach t in array s loop
       update public.work_tasks set status=f where id=public.fx_task(14);
+      if f='review' then
+        insert into public.work_task_events(task_id,actor_user_id,actor_employee_id,event_type,old_value,new_value)
+          values(public.fx_task(14),public.fx_user(2),public.fx_emp(2),'status','{"status":"in_progress"}','{"status":"review"}');
+        sent := sent+1;
+      end if;
       expect := (allowed->f) ? t;
       if who=2 then expect := expect and f not in ('done','cancelled') and t not in ('done','changes_requested','cancelled','backlog'); end if;
       begin perform public.work_set_task_status(public.fx_task(14),t); ok := true;
@@ -142,10 +149,59 @@ begin
     end loop; end loop;
   end loop;
   if n<>192 or moved<>2*19+8 then raise exception 'Matrix size wrong: % pairs, % moves',n,moved; end if;
-  if (select count(*) from public.work_task_events where task_id=public.fx_task(14) and event_type='status')-before<>moved
+  if (select count(*) from public.work_task_events where task_id=public.fx_task(14) and event_type='status')-before<>moved+sent
     then raise exception 'Status events missing'; end if;
   update public.work_tasks set status='backlog' where id=public.fx_task(14);
 end $$;
+
+-- ---------------------------------------------------------------- D6 (SCHEMA 3.3 interim, 3.5)
+-- Nobody approves or returns work they do or were the latest to send to review; only the
+-- Work owner is exempt. Task 14 again: the PM (1) and the Work owner (4) are its assignees
+-- for this block only and are removed at the end.
+insert into public.work_project_members values ('30000000-0000-0000-0000-000000000001',public.fx_emp(4),'member');
+insert into public.work_task_assignments values
+ (public.fx_task(14),'30000000-0000-0000-0000-000000000001',public.fx_emp(1),30),
+ (public.fx_task(14),'30000000-0000-0000-0000-000000000001',public.fx_emp(4),30);
+set role authenticated;
+do $$
+declare t text;
+begin
+ -- member 2 does the work and sends it to review
+ perform set_config('request.jwt.claim.sub',public.fx_user(2)::text,true);
+ perform public.work_set_task_status(public.fx_task(14),'in_progress');
+ perform public.work_set_task_status(public.fx_task(14),'review');
+ -- 1. a PM who is an assignee: 42501
+ perform set_config('request.jwt.claim.sub',public.fx_user(1)::text,true);
+ foreach t in array array['done','changes_requested'] loop
+  begin perform public.work_set_task_status(public.fx_task(14),t); raise exception 'Assignee PM decided review (%)',t;
+  exception when insufficient_privilege then null; end;
+ end loop;
+ -- 2. the Work owner who is an assignee: allowed
+ perform set_config('request.jwt.claim.sub',public.fx_user(4)::text,true);
+ perform public.work_set_task_status(public.fx_task(14),'changes_requested');
+ perform set_config('request.jwt.claim.sub',public.fx_user(2)::text,true);
+ perform public.work_set_task_status(public.fx_task(14),'review');
+ -- 3. a PM who is not an assignee but sent it to review on someone's behalf: 42501
+ perform set_config('request.jwt.claim.sub',public.fx_user(1)::text,true);
+ perform public.work_unassign_task(public.fx_task(14),public.fx_emp(1));
+ perform public.work_set_task_status(public.fx_task(14),'in_progress');
+ perform public.work_set_task_status(public.fx_task(14),'review');
+ foreach t in array array['done','changes_requested'] loop
+  begin perform public.work_set_task_status(public.fx_task(14),t); raise exception 'Sender PM decided review (%)',t;
+  exception when insufficient_privilege then null; end;
+ end loop;
+ -- 4. a PM who neither does the work nor sent it: allowed
+ perform set_config('request.jwt.claim.sub',public.fx_user(2)::text,true);
+ perform public.work_set_task_status(public.fx_task(14),'in_progress');
+ perform public.work_set_task_status(public.fx_task(14),'review');
+ perform set_config('request.jwt.claim.sub',public.fx_user(1)::text,true);
+ perform public.work_set_task_status(public.fx_task(14),'done');
+ if (select status from public.work_tasks where id=public.fx_task(14))<>'done' then raise exception 'D6 allowed move not written'; end if;
+end $$;
+reset role;
+update public.work_tasks set status='backlog' where id=public.fx_task(14);
+delete from public.work_task_assignments where task_id=public.fx_task(14) and employee_id in (public.fx_emp(1),public.fx_emp(4));
+delete from public.work_project_members where employee_id=public.fx_emp(4);
 
 set role authenticated;
 -- ---------------------------------------------------------------- B1 · member 2 (SCHEMA 7.1)

@@ -11,7 +11,8 @@ begin;
 
 -- ---------------------------------------------------------------------------
 -- 1. Flag columns (SCHEMA 4). The flag is not a status: the status stays as it was.
---    blocked_by is empty only for rows flagged by this conversion (no person did it).
+--    blocked_by is empty only for rows this conversion flags without a "blocked" status
+--    event (no person is known); a row with that history keeps the person who moved it.
 alter table public.work_tasks
   add column is_blocked boolean not null default false,
   add column blocked_reason text,
@@ -162,6 +163,9 @@ grant execute on function public.work_schema_version() to authenticated;
 --    (work_can_read_task) and cannot choose done, changes_requested, cancelled or backlog,
 --    nor move work out of done or cancelled. in_progress → done is not offered: work goes
 --    through review. Until 0041 (P1-05) the review moves stay here, as in 0027.
+--    D6 (SCHEMA 3.3 interim table, 3.5): review → done or changes_requested is refused
+--    with 42501 when the actor is an assignee of the task or made its latest move to
+--    review. Only the Work owner is exempt (nobody above to check the work).
 --    Moving to done or cancelled clears the flag, with its own "blocked" event.
 create or replace function public.work_set_task_status(p_task uuid,p_status text) returns void
 language plpgsql security definer set search_path = '' as $$
@@ -182,6 +186,13 @@ begin
     else false end,false)
     or (not manager and (t.status in ('done','cancelled') or p_status in ('done','changes_requested','cancelled','backlog'))) then
     raise exception 'Invalid Work status transition' using errcode='22023';
+  end if;
+  if t.status='review' and p_status in ('done','changes_requested') and not public.work_can_manage(null::uuid) and (
+    exists(select 1 from public.work_task_assignments a where a.task_id=p_task and a.employee_id=actor)
+    or actor is not distinct from (select e.actor_employee_id from public.work_task_events e
+      where e.task_id=p_task and e.event_type='status' and e.new_value->>'status'='review'
+      order by e.id desc limit 1)) then
+    raise exception 'Work reviewer cannot review own work' using errcode='42501';
   end if;
   closing := p_status in ('done','cancelled');
   update public.work_tasks set status=p_status,updated_at=now(),self_editable=self_editable and p_status in ('backlog','todo'),

@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { StatusBadge } from "./WorkTaskOverview";
-import { KANBAN_COLUMNS, WORK_TEXT, dueWords, flagLabel, hoursText, statusActions, type KanbanColumn, type StatusAction } from "@/lib/work-labels";
-import { boardColumns, type BoardTask } from "@/lib/work-board";
+import { KANBAN_COLUMNS, WORK_TEXT, cancelledLink, dueWords, flagLabel, hoursText, statusActions, type KanbanColumn, type StatusAction } from "@/lib/work-labels";
+import { boardColumns, cancelledTasks, type BoardTask } from "@/lib/work-board";
 import { isClosedStatus } from "@/lib/work-status";
 import type { WorkCommandMode } from "@/lib/work-commands";
 
@@ -34,6 +34,9 @@ export function WorkBoard({ mode, tasks, today, disabled, pending, popped, move,
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   const statusOf = (t: BoardTask) => pending?.taskId === t.id ? pending.status : t.status;
   const columns = boardColumns(tasks, statusOf);
+  // Cancelled work sits on no column; one link under "เสร็จ" opens the list (P1-01, full filter P1-10).
+  const cancelled = cancelledTasks(tasks, statusOf);
+  const [showCancelled, setShowCancelled] = useState(false);
   function select(i: number, focus = false) {
     setActive(i);
     const el = scroller.current;
@@ -66,6 +69,15 @@ export function WorkBoard({ mode, tasks, today, disabled, pending, popped, move,
             move={move} open={open} report={report} flag={flag} nextColumn={() => select(Math.min(i + 1, KANBAN_COLUMNS.length - 1))} /></li>)}
         </ul>
         {!columns[c.id].length && <p className="rounded-lg border border-dashed border-sand p-4 text-center text-sm text-muted">ไม่มีงานในคอลัมน์นี้</p>}
+        {c.id === "done" && cancelled.length > 0 && <div data-work-cancelled="" className="mt-2">
+          <button type="button" aria-expanded={showCancelled} aria-controls={id + "-cancelled"} onClick={() => setShowCancelled(v => !v)}
+            className="min-h-11 w-full rounded-lg text-sm font-semibold text-muted underline underline-offset-2">{cancelledLink(cancelled.length)}</button>
+          {showCancelled && <ul id={id + "-cancelled"} aria-label="งานที่ยกเลิก" className="mt-2 space-y-2">
+            {cancelled.map(t => <li key={t.id}><BoardCard task={t} status={statusOf(t)} mode={mode} today={today}
+              disabled={disabled} moving={pending?.taskId === t.id} popped={popped === t.id}
+              move={move} open={open} report={report} flag={flag} nextColumn={() => undefined} /></li>)}
+          </ul>}
+        </div>}
       </section>)}
     </div>
     <p className="text-center text-xs text-muted lg:hidden">แตะหัวคอลัมน์หรือปัดซ้ายเพื่อดูคอลัมน์ถัดไป · ปัดการ์ดไปขวา = ปุ่มหลัก</p>
@@ -77,7 +89,7 @@ export function BoardCard({ task, status, mode, today, disabled, moving, popped,
   const titleId = useId();
   const canStatus = task.option?.allowed.includes("status") ?? false;
   const set = task.option?.statusSet ?? null;
-  const actions = canStatus && set ? statusActions(mode, status, set) : { primary: null, secondary: [], block: null, waiting: status === "review" ? WORK_TEXT.waitingReview : null };
+  const actions = canStatus && set ? statusActions(mode, status, set, task.option?.ownWork ?? false) : { primary: null, secondary: [], block: null, waiting: status === "review" ? WORK_TEXT.waitingReview : null };
   const closed = isClosedStatus(status);
   const due = dueWords(task.dueDate, today, closed);
   const swipe = useRef<{ x: number; y: number; id: number } | null>(null);

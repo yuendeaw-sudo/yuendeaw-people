@@ -1,5 +1,5 @@
 import { buildWorkRpc, executeWorkCommand, type WorkOperation, type WorkRpcExecutor, type WorkCommandResult } from "./work-commands";
-import type { StatusSet } from "./work-status";
+import { STATUS_SET_CHANGED, isWorkStatus, statusesFor, type StatusSet } from "./work-status";
 
 // Session adapter must derive identity from a verified auth session and Work RPCs,
 // not the legacy owner flag, browser mode or a supplied employee ID.
@@ -25,7 +25,11 @@ export async function dispatchSessionWorkCommand(session:WorkCommandSession,op:W
   // Validate before lookup; revalidate using authoritative per-project mode below.
   let checked;
   try{checked=buildWorkRpc("manager",op,input,set);}
-  catch{return {ok:false,message:"ข้อมูลไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง"};}
+  catch{
+    // A page from before 0038 (or before its rollback) sends the other set: say so, the page reloads.
+    const other=(op==="status"&&isWorkStatus(input.status)&&!statusesFor(set).includes(input.status))||(op==="blocked"&&set!=="workroom");
+    return {ok:false,message:other?STATUS_SET_CHANGED:"ข้อมูลไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง"};
+  }
   try{
     const actor=await session.actor();
     if(!actor||(expected&&actor!==expected.actorId))return denied();

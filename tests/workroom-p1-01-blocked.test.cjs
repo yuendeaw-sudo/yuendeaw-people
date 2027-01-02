@@ -116,11 +116,125 @@ test("0038 status table matches the web table, move for move, in both roles",()=
   // The web reason limit is the SQL limit.
   assert.match(sql,/between 1 and 500/);
 });
+test("D6: 0038 refuses review decisions by the people on the task and the latest sender, except the Work owner",()=>{
+  const sql=fs.readFileSync(path.join(__dirname,"..","supabase/migrations/0038_workroom_task_status.sql"),"utf8");
+  const body=sql.slice(sql.indexOf("create or replace function public.work_set_task_status"));
+  const fn=body.slice(0,body.indexOf("end $$;"));
+  const rule=fn.match(/if t\.status='review' and p_status in \(([^)]*)\) and not public\.work_can_manage\(null::uuid\) and \(([\s\S]*?)\) then\s*raise exception 'Work reviewer cannot review own work' using errcode='42501'/);
+  assert.ok(rule,"D6 rule not found");
+  same(rule[1].split(",").map(x=>x.trim().replace(/^'|'$/g,"")),[...status.reviewDecisions]);
+  assert.match(rule[2],/work_task_assignments a where a\.task_id=p_task and a\.employee_id=actor/);
+  assert.match(rule[2],/e\.event_type='status' and e\.new_value->>'status'='review'\s*order by e\.id desc limit 1/);
+  // D6 runs after the table check: a refused pair stays 22023, a D6 refusal is 42501.
+  assert.ok(fn.indexOf("'Invalid Work status transition'")<fn.indexOf("cannot review own work"));
+});
+
+// ---------- D6 on the web: no approve / return buttons on work the PM does ----------
+const pmOn=(tasks,owner=false)=>{
+  const r=raw(tasks,"manager");
+  r.assignments=[...r.assignments,...tasks.map(t=>({task_id:t.id,employee_id:actor,allocation_minutes:30}))];
+  return workspace(decode(r,project,actor,week,now),week,now,null,"workroom",owner);
+};
+test("D6 buttons: a PM assigned to the task gets no approve / return; the Work owner and other PMs do",()=>{
+  same(status.statusTransitions("workroom","manager","review",true),["in_progress","cancelled"]);
+  same(status.statusTransitions("workroom","manager","review",false),["done","changes_requested","in_progress","cancelled"]);
+  // Only review work changes; the legacy set and employees are as before.
+  for(const s of workroom.filter(x=>x!=="review")) same(status.statusTransitions("workroom","manager",s,true),status.statusTransitions("workroom","manager",s),s);
+  same(status.statusTransitions("legacy","manager","review",true),status.statusTransitions("legacy","manager","review"));
+  same(status.statusTransitions("workroom","employee","review",true),status.statusTransitions("workroom","employee","review"));
+  const own=pmOn([task(1,"review")]).form.tasks[0],owner=pmOn([task(1,"review")],true).form.tasks[0],other=build([task(1,"review")],"workroom").form.tasks[0];
+  assert.equal(own.ownWork,true);assert.equal(owner.ownWork,false);assert.equal(other.ownWork,false);
+  const a=labels.statusActions("manager","review","workroom",own.ownWork);
+  assert.equal(a.primary,null);assert.equal(a.waiting,"รอหัวหน้าคนอื่นตรวจ (คุณเป็นคนทำงานนี้)");
+  same(a.secondary.map(x=>x.status),["in_progress","cancelled"]);
+  assert.equal(labels.statusActions("manager","review","workroom",false).primary.status,"done");
+  // Card and sheet follow the option.
+  const [card]=board.boardTasks(pmOn([task(1,"review")]));
+  const html=h(BoardCard,{task:card,status:"review",mode:"manager",today:"2026-12-10",disabled:false,moving:false,popped:false,move:noop,open:noop,report:noop,nextColumn:noop});
+  assert.doesNotMatch(html,/ผ่าน ✓|ส่งกลับแก้/);assert.match(html,/รอหัวหน้าคนอื่นตรวจ/);
+  const sheet=h(TaskSheetD6,sheetProps(card));
+  assert.doesNotMatch(sheet,/ผ่าน ✓|ส่งกลับแก้/);assert.match(sheet,/ถอนการส่งตรวจ/);
+  const [mine]=board.boardTasks(pmOn([task(1,"review")],true));
+  assert.match(h(BoardCard,{task:mine,status:"review",mode:"manager",today:"2026-12-10",disabled:false,moving:false,popped:false,move:noop,open:noop,report:noop,nextColumn:noop}),/ผ่าน ✓/);
+});
+test("D6 message: SQL's own-work refusal gets its own words; other refusals keep the general text",async()=>{
+  const run=(error,value="done")=>commands.executeWorkCommand("manager","status",{task:id(101),status:value},async()=>({error}),"workroom");
+  const d6={code:"42501",message:"Work reviewer cannot review own work"};
+  assert.equal((await run(d6)).message,commands.SELF_REVIEW_MESSAGE);
+  assert.equal((await run(d6,"changes_requested")).message,commands.SELF_REVIEW_MESSAGE);
+  for(const [error,value] of [[{code:"42501",message:"Work access denied"},"done"],[{code:"22023",message:"Invalid Work status transition"},"done"],[d6,"in_progress"]])
+    assert.match((await run(error,value)).message,/บันทึกไม่สำเร็จ/);
+});
+test("page load asks the server once whether the actor is the Work owner (the one D6 exemption)",async()=>{
+  const run=async owner=>{
+    const log=[];
+    const client={auth:{getUser:async()=>({data:{user:{id:"fixture"}},error:null})},
+      rpc:async(name,args)=>{
+        log.push([name,args]);
+        if(name==="work_actor")return {data:actor,error:null};
+        if(name==="work_schema_version")return {data:1,error:null};
+        if(name==="work_can_manage")return owner;
+        if(name==="work_project_workspace_snapshot"){const r=raw([task(1,"review")],"manager");r.assignments=[{task_id:id(101),employee_id:actor,allocation_minutes:30}];return {data:{work:r,capacity:{}},error:null};}
+        return {data:null,error:null};
+      }};
+    const w=await createLoader({"server-only":{},"./work-preview-gate":{workEnabled:()=>true},"@/lib/supabase/server":{createClient:async()=>client},
+      "./work-capacity-snapshot":{decodeScopedCapacity:()=>({state:"ready",source:null})}})("lib/work-project-read-server.ts").loadSessionProjectWorkspace(project,week);
+    same(log.filter(([n])=>n==="work_can_manage").map(([,a])=>a),[{p_project:null}]);
+    return w.form.tasks[0].ownWork;
+  };
+  assert.equal(await run({data:true,error:null}),false);
+  assert.equal(await run({data:false,error:null}),true);
+  assert.equal(await run({data:null,error:{code:"XX000"}}),true);
+});
+
+// ---------- a page opened before 0038 (or before its rollback) ----------
+test("stale page: the other set's value or a flag after rollback says the system changed, sends nothing",async()=>{
+  const run=async(version,op,input)=>{
+    const log=[];
+    const session={statusSet:async()=>version,actor:async()=>actor,taskProject:async()=>project,
+      canManage:async()=>true,isMember:async()=>true,execute:async rpc=>{log.push(rpc);return {error:null};}};
+    const r=await load("lib/work-session-command.ts").dispatchSessionWorkCommand(session,op,{task:id(101),...input});
+    return {message:r.message,sent:log.length};
+  };
+  const changed="ระบบงานอัปเดตแล้ว กรุณาลองอีกครั้ง";
+  assert.equal(status.STATUS_SET_CHANGED,changed);
+  for(const [version,op,input] of [["workroom","status",{status:"ready"}],["workroom","status",{status:"approved"}],
+    ["legacy","status",{status:"todo"}],["legacy","status",{status:"cancelled"}],["legacy","blocked",{blocked:"1",reason:"รอ"}]])
+    same(await run(version,op,input),{message:changed,sent:0},version+" "+JSON.stringify(input));
+  // A value from no set, or a bad flag, is still just invalid input.
+  for(const [op,input] of [["status",{status:"bogus"}],["blocked",{blocked:"yes",reason:"x"}]])
+    same(await run("workroom",op,input),{message:"ข้อมูลไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง",sent:0},JSON.stringify(input));
+});
+
+// ---------- cancelled work is off the board, one link away ----------
+test("board: cancelled work sits on no column; a link under เสร็จ shows the count and opens the list",()=>{
+  const w=build([task(1,"todo"),task(2,"cancelled"),task(3,"done"),task(4,"cancelled")],"workroom");
+  const tasks=board.boardTasks(w),cols=board.boardColumns(tasks);
+  same(Object.values(cols).flat().map(t=>t.id).sort(),[id(101),id(103)]);
+  same(board.cancelledTasks(tasks).map(t=>t.id),[id(102),id(104)]);
+  // A pending move to cancelled leaves the column at once (the undo bar still shows).
+  same(board.cancelledTasks(tasks,t=>t.id===id(101)?"cancelled":t.status).map(t=>t.id),[id(101),id(102),id(104)]);
+  assert.equal(labels.cancelledLink(2),"ดูงานที่ยกเลิก (2)");
+  const props={mode:"manager",tasks,today:"2026-12-10",disabled:false,pending:null,popped:null,move:noop,open:noop,report:noop};
+  const shut=h(WorkBoardD6,props);
+  assert.match(shut,/data-work-cancelled=""[\s\S]*aria-expanded="false"[^>]*>ดูงานที่ยกเลิก \(2\)</);
+  assert.doesNotMatch(shut,/Fixture 2|Fixture 4/);assert.match(shut,/Fixture 1/);
+  // Opened (the first useState(false) of the board is the list): the cards come back with กู้คืนงาน.
+  let first=true;
+  const openReact={...React,useState:init=>{const r=React.useState(init);if(init===false&&first){first=false;return [true,r[1]];}return r;}};
+  const {WorkBoard:OpenBoard}=createLoader({react:openReact})("components/work/WorkBoard.tsx");
+  const opened=h(OpenBoard,props);
+  assert.match(opened,/aria-expanded="true"/);assert.match(opened,/Fixture 2[\s\S]*Fixture 4/);
+  // No cancelled work, no link.
+  assert.doesNotMatch(h(WorkBoardD6,{...props,tasks:board.boardTasks(build([task(1,"todo")],"workroom"))}),/data-work-cancelled/);
+});
 
 // ---------- screen (static markup only) ----------
 const React=require("react"),{renderToStaticMarkup}=require("react-dom/server");
 const h=(c,p)=>renderToStaticMarkup(React.createElement(c,p));
 const noop=()=>{};
+const {BoardCard,WorkBoard:WorkBoardD6}=load("components/work/WorkBoard.tsx");
+const {TaskSheet:TaskSheetD6}=load("components/work/WorkSheets.tsx");
 const sheetProps=t=>({task:t,mode:"manager",today:"2026-12-10",weekStart:week,week,people:null,disabled:false,run:async()=>({ok:true}),move:noop,assign:noop,onClose:noop});
 test("screen: flag form asks for a reason; a flagged task shows it and can be cleared",()=>{
   const {TaskSheet,BlockedForm}=load("components/work/WorkSheets.tsx");

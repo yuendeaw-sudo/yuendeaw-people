@@ -3,6 +3,8 @@
 -- One atomic transaction. After it runs:
 --   notify pgrst, 'reload schema';
 --   select public.work_schema_version();  -- must now fail: the function is gone (web reads the old set)
+--   delete from supabase_migrations.schema_migrations where version = '0038';  -- only if 0038 was recorded there
+--   (docs/migrations.md "ตารางบันทึกในฐาน"): the registry must not say 0038 is still in place.
 --
 -- What is folded and how it comes back:
 --   todo → ready · waiting → in_progress · changes_requested → revision · cancelled → done
@@ -11,6 +13,9 @@
 --   every task's value before the rollback goes to work_rollback_0038_status first;
 --   running 0038 again restores it for tasks nobody moved in between (the current value wins).
 -- Kept on purpose: work_status_migration_0038, work_rollback_0038_status (evidence, owner read only).
+--   Their append-only trigger goes with the others (SCHEMA 8.1): the tables stay, but between this
+--   rollback and the next 0038 run only the app roles are stopped by RLS and grants; the SQL editor
+--   can change them. This is what lets QA seed rows be removed after a rollback (their FK to work_tasks).
 -- Events written after 0038 with new types stay; the old event check returns as NOT VALID,
 -- so only new rows must use the 7 old types.
 begin;

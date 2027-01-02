@@ -15,9 +15,11 @@
 --   qa-intern  member of project A only, 240 min/day (load 80%)
 --   qa-hr      member of project B only, no capacity schedule (load unknown)
 --
--- A6 checklist: 2 projects, 8 + 7 tasks, every status, 1 blocked (A4),
+-- A6 checklist: 2 projects, 8 + 8 tasks, every status, 2 blocked (A4, B8),
 -- 1 overdue (A6), 2 unassigned (A5, B3), 1 overloaded person (qa-staff),
 -- 1 person on leave (qa-staff2, 2027-01-07), 1 long title (B1, ~80 chars).
+-- For 0038 (SCHEMA 8.2 step 1 · SNOW L6): A4 is blocked with history (a status event
+-- in_progress -> blocked) and has 2 people; B8 is blocked with no history.
 begin;
 
 do $$ begin
@@ -75,7 +77,8 @@ select * from (values
   ('B4','B','เขียนบทความแนะนำร้าน','review',240,'2027-01-05 09:00+07','2027-01-06 18:00+07'),
   ('B5','B','ทดสอบฟอร์มสั่งของ','in_progress',300,'2027-01-06 09:00+07','2027-01-12 18:00+07'),
   ('B6','B','รวบรวมรูปร้าน','done',120,'2026-12-21 09:00+07','2026-12-21 18:00+07'),
-  ('B7','B','แก้สีปุ่มสั่งซื้อ','revision',120,'2027-01-07 09:00+07','2027-01-11 18:00+07')
+  ('B7','B','แก้สีปุ่มสั่งซื้อ','revision',120,'2027-01-07 09:00+07','2027-01-11 18:00+07'),
+  ('B8','B','ขอใบเสนอราคาป้ายหน้าร้าน (รอผู้ขายตอบ)','blocked',60,'2027-01-05 09:00+07','2027-01-12 18:00+07')
 ) v(code,p,title,status,est,start_at,due_at);
 
 insert into public.work_tasks (id, project_id, title, status, estimate_minutes, start_at, due_at, created_by, self_editable, created_at)
@@ -100,7 +103,9 @@ select * from (values
   ('A6','qa-staff2',120),('A7','qa-staff',60),
   ('A8','qa-staff',60),('A8','qa-staff2',60),('A8','qa-intern',60),
   ('B1','qa-staff',1200),('B2','qa-hr',240),('B4','qa-staff2',240),('B5','qa-staff2',300),
-  ('B6','qa-hr',120),('B7','qa-staff',120)
+  ('B6','qa-hr',120),('B7','qa-staff',120),
+  -- A4 has a second person (no planned days); B8 is qa-hr's blocked task
+  ('A4','qa-staff2',60),('B8','qa-hr',60)
 ) v(code,k,minutes);
 
 insert into public.work_task_assignments (task_id, project_id, employee_id, allocation_minutes)
@@ -115,6 +120,16 @@ from qa_assign a join qa_who w using (k) cross join (select uid, emp from qa_who
 where not exists (select 1 from public.work_task_events e
   where e.task_id = md5('qa-work-task-' || a.code)::uuid and e.event_type = 'assignment'
     and e.new_value->>'employee_id' = w.emp::text);
+
+-- 4b. A4's history: qa-intern moved it from in_progress to blocked (0038 turns it back into
+--     in_progress with the flag, time and person from this event). B8 has none (0038 -> todo + flag).
+insert into public.work_task_events (task_id, actor_user_id, actor_employee_id, event_type, old_value, new_value, created_at)
+select md5('qa-work-task-A4')::uuid, w.uid, w.emp, 'status',
+  jsonb_build_object('status','in_progress'), jsonb_build_object('status','blocked','seed','qa'), '2026-12-22 14:00+07'
+from qa_who w
+where w.k = 'qa-intern'
+  and not exists (select 1 from public.work_task_events e
+    where e.task_id = md5('qa-work-task-A4')::uuid and e.event_type = 'status' and e.new_value->>'status' = 'blocked');
 
 -- 5. Planned days for the test week.
 insert into public.work_assignment_days (task_id, employee_id, work_date, planned_minutes)

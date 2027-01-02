@@ -37,7 +37,8 @@ test("read: blocked is the legacy status or the Workroom flag; cancelled counts 
   const w=build([task(1,"blocked"),task(2,"todo",{is_blocked:true}),task(3,"in_progress"),task(4,"cancelled"),task(5,"done")],"workroom");
   same(w.model.tasks.map(t=>t.blocked),[true,true,false,false,false]);
   same(w.model.tasks.map(t=>t.overdue),[true,true,true,false,false]);
-  same(w.model.tasks.map(t=>labels.kanbanColumn(t.status)),["todo","todo","doing","done","done"]);
+  // P1-01: cancelled is on no board column (listed behind "ดูงานที่ยกเลิก (n)").
+  same(w.model.tasks.map(t=>labels.kanbanColumn(t.status)),["todo","todo","doing",null,"done"]);
   const board=load("lib/work-board.ts");
   assert.equal(board.teamCounts(w).blocked,2);
   for(const s of ["waiting","changes_requested"]) assert.equal(labels.kanbanColumn(s),"doing");
@@ -163,6 +164,7 @@ test("status command reads the set on the server and never trusts the browser",a
   assert.equal((await run({data:1,error:null},"todo")).sent,true);
   const stale=await run({data:1,error:null},"ready",{statusSet:"legacy"});
   assert.equal(stale.ok,false);assert.equal(stale.sent,false);
+  assert.equal(stale.message,"ระบบงานอัปเดตแล้ว กรุณาลองอีกครั้ง");
   const unknown=await run({data:null,error:{code:"XX000"}},"backlog");
   assert.equal(unknown.ok,false);assert.equal(unknown.sent,false);assert.match(unknown.message,/โหลดหน้าใหม่/);
   // Non-status operations do not ask for the version.

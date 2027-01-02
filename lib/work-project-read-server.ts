@@ -48,9 +48,11 @@ export async function loadSessionProjectWorkspace(projectId:string,weekStart:str
     const now=new Date().toISOString();
     // P1-00: which status set the database accepts, asked once per page load and never
     // stored in a cookie. A failed answer only hides status buttons; reading still works.
-    const [raw,version]=await Promise.all([
+    // D6: the Work owner is the one person who may approve work they also do; any failure = not owner.
+    const [raw,version,owner]=await Promise.all([
       supabase.rpc("work_project_workspace_snapshot",{p_project:projectId,p_week_start:weekStart}),
       (async()=>{try{return await supabase.rpc("work_schema_version");}catch{return {data:null,error:{code:"unknown"}};}})(),
+      (async()=>{try{const r=await supabase.rpc("work_can_manage",{p_project:null});return !r.error&&r.data===true;}catch{return false;}})(),
     ]);
     if(raw.error||!raw.data||typeof raw.data!=="object"||Array.isArray(raw.data))return {state:"unavailable"};
     const data=raw.data as Record<string,unknown>;
@@ -58,7 +60,7 @@ export async function loadSessionProjectWorkspace(projectId:string,weekStart:str
     if(snapshot.state!=="ready")return {state:"unavailable"};
     const scoped=decodeScopedCapacity(data.capacity,snapshot,weekStart,COMPANY_HOLIDAYS);
     if(scoped.state!=="ready")return {state:"unavailable"};
-    return buildWorkWorkspace(snapshot,weekStart,now,scoped.source,statusSetFromSignal(version));
+    return buildWorkWorkspace(snapshot,weekStart,now,scoped.source,statusSetFromSignal(version),owner);
   }catch{return {state:"unavailable"};}
 }
 
