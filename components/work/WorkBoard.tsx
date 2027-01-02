@@ -89,7 +89,7 @@ export function BoardCard({ task, status, mode, today, disabled, moving, popped,
   const titleId = useId();
   const canStatus = task.option?.allowed.includes("status") ?? false;
   const set = task.option?.statusSet ?? null;
-  const actions = canStatus && set ? statusActions(mode, status, set, task.option?.ownWork ?? false) : { primary: null, secondary: [], block: null, waiting: status === "review" ? WORK_TEXT.waitingReview : null };
+  const actions = canStatus && set ? statusActions(mode, status, set, task.option?.ownWork ?? false, (task.option?.directDone ?? false) && status === task.status) : { primary: null, secondary: [], block: null, waiting: status === "review" ? WORK_TEXT.waitingReview : null };
   const closed = isClosedStatus(status);
   const due = dueWords(task.dueDate, today, closed);
   const swipe = useRef<{ x: number; y: number; id: number } | null>(null);

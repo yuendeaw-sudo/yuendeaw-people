@@ -35,7 +35,8 @@ const ACTION_LABEL: Record<string, string> = {
   approved: "ผ่าน ✓", done: "ปิดงาน", blocked: "ติดปัญหา",
   todo: "พร้อมทำ", waiting: "รอคนอื่น", changes_requested: "ส่งกลับแก้", cancelled: "ยกเลิกงาน", backlog: "กลับไปรอวางแผน",
 };
-export type StatusAction = { status: string; label: string };
+/** direct: in_progress → done for work that needs no check (0039); the command says so to the server. */
+export type StatusAction = { status: string; label: string; direct?: boolean };
 /** Words for the flag command (P1-01): the same button edits or clears a flag that is already up. */
 export const flagLabel = (blocked: boolean) => blocked ? "แก้/ปลดป้ายติดปัญหา" : "ติดปัญหา…";
 const action = (status: string, label = ACTION_LABEL[status] ?? statusLabel(status)): StatusAction => ({ status, label });
@@ -45,13 +46,15 @@ const action = (status: string, label = ACTION_LABEL[status] ?? statusLabel(stat
  * waiting: text shown instead of a button (employee review).
  * set: the server's status set (P1-00). Workroom has no "blocked" move: the "ติดปัญหา" flag is its
  * own command (op "blocked" → work_set_blocked, P1-01) and needs a reason, so it opens the task sheet. */
-export function statusActions(mode: WorkCommandMode, status: string, set: StatusSet = "legacy", ownWork = false): { primary: StatusAction | null; secondary: StatusAction[]; block: StatusAction | null; waiting: string | null } {
-  const next = nextWorkStatuses(mode, status, set, ownWork);
+export function statusActions(mode: WorkCommandMode, status: string, set: StatusSet = "legacy", ownWork = false, directDone = false): { primary: StatusAction | null; secondary: StatusAction[]; block: StatusAction | null; waiting: string | null } {
+  const direct = set === "workroom" && directDone && status === "in_progress";
+  const next = nextWorkStatuses(mode, status, set, ownWork, direct).filter(s => !(direct && s === "review"));
   const has = (s: string) => next.includes(s);
   let primary: StatusAction | null = null;
   if (set === "workroom") {
     if (status === "backlog" && has("todo")) primary = action("todo");
     else if (status === "todo" && has("in_progress")) primary = action("in_progress");
+    else if (direct && has("done")) primary = { status: "done", label: "เสร็จแล้ว ✓", direct: true };
     else if (status === "in_progress" && has("review")) primary = action("review");
     else if (status === "waiting" && has("in_progress")) primary = action("in_progress", "กลับมาทำ");
     else if (status === "changes_requested" && has("review")) primary = action("review", "ส่งตรวจอีกครั้ง");
@@ -235,7 +238,6 @@ export const WORK_TEXT = {
   saved: "บันทึกแล้ว ✓",
   disabled: "ระบบงานยังไม่เปิดใช้",
   emptyBoard: "โต๊ะว่าง ☕ ยังไม่มีงานในสัปดาห์นี้",
-  emptyQueue: "คิวว่างเกลี้ยง ✨",
   waitingReview: "รอหัวหน้าตรวจ",
   waitingOtherReview: "รอหัวหน้าคนอื่นตรวจ (คุณเป็นคนทำงานนี้)",
   statusUnknown: "ยังยืนยันรุ่นของระบบงานไม่ได้ จึงซ่อนปุ่มเปลี่ยนสถานะไว้ก่อน กรุณาโหลดหน้าใหม่",

@@ -1,11 +1,12 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { WorkBoard, tabKeys } from "./WorkBoard";
-import { WorkQueue, WorkTeam } from "./WorkTeam";
-import { AssignSheet, CreateSheet, ReportSheet, SettingsSheet, TaskSheet, type Panel, type RunWork } from "./WorkSheets";
+import { WorkTeam } from "./WorkTeam";
+import { WorkProgress } from "./WorkProgress";
+import { AddPeople, AssignSheet, CreateSheet, ReportSheet, SettingsSheet, TaskSheet, type Panel, type RunWork } from "./WorkSheets";
 import { Confetti, useWorkEffects } from "./WorkEffects";
 import { CELEBRATIONS, WORK_TEXT, moveLabel, statusLabel, userMessage, weekPhrase, type StatusAction } from "@/lib/work-labels";
-import { assignCandidates, mineTasks, projectIsEmpty, queueTasks, teamCounts, teamFocus, teamPeople, viewsFor, boardTasks, type BoardTask, type WorkView } from "@/lib/work-board";
+import { assignCandidates, mineTasks, progressGroups, progressSummary, projectIsEmpty, teamCounts, teamFocus, teamPeople, viewsFor, boardTasks, type BoardTask, type WorkView } from "@/lib/work-board";
 import { buildWorkRpc, type WorkOperation, type WorkCommandResult } from "@/lib/work-commands";
 import { isClosedStatus } from "@/lib/work-status";
 import type { WorkWorkspace } from "@/lib/work-workspace";
@@ -21,7 +22,7 @@ type Props = {
 };
 type SheetState = { kind: "task" | "report" | "assign"; taskId: string; panel?: Panel } | { kind: "create" | "settings" } | null;
 type Notice = { text: string; tone: "ok" | "error" } | null;
-const VIEW_LABEL: Record<WorkView, string> = { mine: "งานฉัน", team: "ทีม", queue: "คิว" };
+const VIEW_LABEL: Record<WorkView, string> = { progress: "งานถึงไหน", mine: "งานฉัน", team: "ทีม" };
 const UNDO_MS = 4000;
 
 /** Work page body (spec B1–B8). Every write goes through submit() and is followed by a
@@ -45,7 +46,7 @@ export function WorkProjectWorkspace({ initial, submit, reload, view: requested,
   const pendingId = pending?.task.id ?? null;
   const mode = data.state === "ready" ? data.model.mode : "employee";
   const views = viewsFor(mode);
-  const view: WorkView = requested && views.includes(requested) ? requested : views[views.length > 1 ? 1 : 0];
+  const view: WorkView = requested && views.includes(requested) ? requested : views[0];
 
   useEffect(() => () => { if (timer.current) window.clearTimeout(timer.current); }, []);
   // R5-4: while a move waits, focus sits on "เลิกทำ" so a keyboard user reaches it at once
@@ -117,7 +118,7 @@ export function WorkProjectWorkspace({ initial, submit, reload, view: requested,
   }
   async function commit(task: BoardTask, action: StatusAction) {
     hold?.(false);
-    const message = await run("status", { task: task.id, status: action.status });
+    const message = await run("status", { task: task.id, status: action.status, ...(action.direct ? { direct: "1" } : {}) });
     setPending(null);
     if (message !== null) { setNotice({ text: message, tone: "error" }); return; }
     if (action.status !== "cancelled" && isClosedStatus(action.status)) {
@@ -148,9 +149,14 @@ export function WorkProjectWorkspace({ initial, submit, reload, view: requested,
   const canCreate = data.form.projects.length > 0;
   // RAINBOW #2: an empty project's team view has its own "+ สร้างงานแรก", so the other create buttons step aside.
   const empty = mode === "manager" && projectIsEmpty(data);
-  const showCreate = canCreate && !(empty && view === "team");
+  const showCreate = canCreate && !(empty && (view === "team" || view === "progress"));
   const open = (t: BoardTask) => setSheet({ kind: "task", taskId: t.id });
-  const queue = mode === "manager" ? queueTasks(data) : [];
+  const summary = mode === "manager" ? progressSummary(data) : null;
+  // Nobody in the project can take work (no assignable member): say so and offer to add people (P1-03).
+  const noPeople = mode === "manager" && data.form.createPeople.length === 0;
+  const addPeople = <AddPeople isOwner={isOwner} projectId={data.projectId} />;
+  const whoOf = (t: BoardTask) => t.people.map(id => names.get(id) ?? "พนักงาน").join(", ");
+  const urgent = summary ? summary.blocked + summary.review : 0;
   const projectName = data.model.projects[0]?.name ?? "";
   const week = weekPhrase(data.weekStart, data.todayWeek);
   // On phones the floating "+ งานใหม่" button sits bottom-right; notices and the undo bar sit above it, and pb-28 keeps the last card clear.
@@ -172,16 +178,17 @@ export function WorkProjectWorkspace({ initial, submit, reload, view: requested,
     {views.length > 1 && <div role="tablist" aria-label="มุมมอง" className="grid grid-cols-3 gap-1 rounded-full bg-sand/60 p-1 sm:inline-grid sm:w-auto">
       {views.map((v, i) => <button key={v} ref={el => { viewTabs.current[i] = el; }} id={"work-view-" + v} type="button" role="tab" aria-selected={view === v} aria-controls="work-view-panel"
         tabIndex={view === v ? 0 : -1} onClick={() => chooseView(v)} onKeyDown={e => tabKeys(e, i, views.length, n => chooseView(views[n], true))}
-        className={"min-h-11 rounded-full px-4 text-sm font-semibold " + (view === v ? "bg-surface text-ink shadow-card" : "text-muted")}>
-        {VIEW_LABEL[v]}{v === "queue" && queue.length > 0 && <>{" "}<span data-work-queue-count="" className="ml-0.5 inline-flex min-w-5 items-center justify-center rounded-full bg-brand px-1.5 text-xs font-bold text-ink">{queue.length}</span></>}</button>)}
+        className={"min-h-11 rounded-full px-2 text-sm font-semibold sm:px-4 " + (view === v ? "bg-surface text-ink shadow-card" : "text-muted")}>
+        {VIEW_LABEL[v]}{v === "progress" && urgent > 0 && <>{" "}<span data-work-progress-count="" aria-label={"ต้องดู " + urgent + " งาน"} className="ml-0.5 inline-flex min-w-5 items-center justify-center rounded-full bg-brand px-1.5 text-xs font-bold text-ink">{urgent}</span></>}</button>)}
     </div>}
     <div id="work-view-panel" role={views.length > 1 ? "tabpanel" : undefined} aria-labelledby={views.length > 1 ? "work-view-" + view : undefined}>
       {view === "mine" && <WorkBoard mode={mode} tasks={mineTasks(data)} today={today} disabled={locked}
         pending={pending ? { taskId: pending.task.id, status: pending.action.status } : null} popped={popped}
         move={move} open={open} report={t => setSheet({ kind: "report", taskId: t.id })} flag={t => setSheet({ kind: "task", taskId: t.id, panel: "blocked" })} />}
-      {view === "team" && <WorkTeam people={teamPeople(data)} counts={teamCounts(data)} focus={teamFocus(data)} empty={empty} weekStart={data.weekStart} week={week} today={today} onOpen={open} onQueue={() => chooseView("queue")}
+      {view === "team" && <WorkTeam people={teamPeople(data)} counts={teamCounts(data)} focus={teamFocus(data)} empty={empty} weekStart={data.weekStart} week={week} today={today} onOpen={open} onQueue={() => chooseView("progress")}
         onCreate={canCreate ? () => { if (!locked) setSheet({ kind: "create" }); } : undefined} />}
-      {view === "queue" && <WorkQueue tasks={queue} today={today} onOpen={open} onAssign={t => setSheet({ kind: "assign", taskId: t.id })} />}
+      {view === "progress" && summary && <WorkProgress groups={progressGroups(data)} summary={summary} today={today} names={whoOf} empty={empty} noPeople={noPeople} addPeople={addPeople}
+        onOpen={open} onAssign={t => setSheet({ kind: "assign", taskId: t.id })} onCreate={canCreate ? () => { if (!locked) setSheet({ kind: "create" }); } : undefined} />}
     </div>
     {showCreate && <button type="button" disabled={locked} onClick={() => setSheet({ kind: "create" })}
       className="fixed bottom-5 right-4 z-30 min-h-14 rounded-full bg-brand px-5 text-base font-bold text-ink shadow-card disabled:opacity-60 lg:hidden">+ งานใหม่</button>}
@@ -203,8 +210,9 @@ export function WorkProjectWorkspace({ initial, submit, reload, view: requested,
     {sheet?.kind === "task" && sheetTask && <TaskSheet key={sheetTask.id + ":" + (sheet.panel ?? "")} task={sheetTask} mode={mode} today={today} weekStart={data.weekStart} week={week} people={peopleOf(sheetTask)} disabled={locked} initialPanel={sheet.panel ?? null}
       run={run} move={move} assign={t => setSheet({ kind: "assign", taskId: t.id })} onClose={() => setSheet(null)} />}
     {sheet?.kind === "report" && sheetTask && <ReportSheet task={sheetTask} today={today} run={run} onClose={() => setSheet(null)} />}
-    {sheet?.kind === "assign" && sheetTask && <AssignSheet task={sheetTask} candidates={assignCandidates(data, sheetTask)} week={week} run={run} onClose={() => setSheet(null)} />}
-    {sheet?.kind === "create" && <CreateSheet projects={data.form.projects} projectId={data.projectId} run={run} onClose={() => setSheet(null)} />}
+    {sheet?.kind === "assign" && sheetTask && <AssignSheet task={sheetTask} candidates={assignCandidates(data, sheetTask)} week={week} run={run} onClose={() => setSheet(null)} noPeople={noPeople} addPeople={addPeople} />}
+    {sheet?.kind === "create" && <CreateSheet projects={data.form.projects} projectId={data.projectId} run={run} onClose={() => setSheet(null)}
+      mode={mode} schemaVersion={data.schemaVersion} people={data.form.createPeople} today={today} addPeople={addPeople} />}
     {sheet?.kind === "settings" && <SettingsSheet effectsOff={effects.off} reduced={effects.reduced} setEffectsOff={effects.setEffectsOff} isOwner={isOwner} onClose={() => setSheet(null)} />}
   </div>;
 }

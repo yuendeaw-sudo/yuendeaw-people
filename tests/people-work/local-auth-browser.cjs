@@ -22,11 +22,12 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
  };
  const settings=(actor,width,project,selectedWeek=week)=>open(actor,width,project,selectedWeek,"/work/settings");
  const noOverflow=async(page,label)=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),label+" viewport overflow");
- // kind: "pm" (has the มุมมอง tabs, opens on ทีม) or "employee" (only งานฉัน).
- const ready=async(page,kind,width,view="team")=>{
+ // kind: "pm" (has the มุมมอง tabs, opens on งานถึงไหน since P1-03) or "employee" (only งานฉัน).
+ const ready=async(page,kind,width,view="progress")=>{
   await page.getByRole("heading",{name:"งาน",exact:true,level:1}).waitFor();
   if(kind==="pm"){
    await page.getByRole("tablist",{name:"มุมมอง"}).waitFor();
+   if(view==="progress")await page.locator("[data-work-progress]").waitFor({state:"attached"});
    if(view==="team"){
     await page.locator("#work-team-heading").waitFor({state:"attached"});
     // An empty project shows the first-task card instead of the team (RAINBOW simplify #2).
@@ -47,8 +48,13 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
  const fillCreate=async(page,title)=>{
   await page.locator("button:visible",{hasText:/^\+ (งานใหม่|สร้างงานแรก)$/}).click();
   const sheet=sheetOf(page);
-  await sheet.locator("[name=project]").selectOption(projectA);
+  // P1-03: the project field shows only when there is more than one project to choose.
+  const project=sheet.locator("select[name=project]");
+  if(await project.count())await project.selectOption(projectA);
+  else assert.equal(await sheet.locator("input[type=hidden][name=project]").inputValue(),projectA);
   await sheet.locator("[name=title]").fill(title);
+  // P1-03: hours sit under "เพิ่มเติม" (folded).
+  await sheet.locator("[data-create-more] summary").click();
   await sheet.locator("[name=hours]").fill("2");
   return sheet;
  };
@@ -78,8 +84,8 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
   await closed(page);
  };
  const assignFromQueue=async(page,title,employee,hours)=>{
-  await view(page,/^คิว/);
-  await page.getByRole("button",{name:"ส่งให้… "+title,exact:true}).click();
+  await view(page,/^งานถึงไหน/);
+  await page.getByRole("button",{name:"เลือกคนทำ "+title,exact:true}).click();
   const sheet=sheetOf(page);
   await sheet.locator("input[type=radio][value='"+employee+"']").check();
   await sheet.locator("[name=hours]").fill(hours);
@@ -129,8 +135,8 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
      const first=await choose(a.page),stale=await choose(b.page);
      if(!emptyOnly){
       stage("PM reads unprovisioned week "+width);
-      pmView=await open(pm,width,projectA,scheduleWeek);
-      await ready(pmView.page,"pm",width);
+      pmView=await open(pm,width,projectA,scheduleWeek,"/work","team");
+      await ready(pmView.page,"pm",width,"team");
       await dayHas(0,/พร้อม ไม่ทราบ/);
      }
      await first.locator("[name=scheduleDay0]").fill("480");
@@ -146,7 +152,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
       stage("PM refresh sees owner-provisioned scoped capacity "+width);
       await pmView.page.reload();
       await pmView.page.locator('body[data-work-hydrated="true"]').waitFor({state:"attached"});
-      await ready(pmView.page,"pm",width);
+      await ready(pmView.page,"pm",width,"team");
       await dayHas(0,/พร้อม 8 ชม\./);
       await dayHas(1,/พร้อม 0 ชม\./);
       await dayHas(2,/พร้อม ไม่ทราบ/);
@@ -194,7 +200,7 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
      if(pmView){
       await pmView.page.reload();
       await pmView.page.locator('body[data-work-hydrated="true"]').waitFor({state:"attached"});
-      await ready(pmView.page,"pm",width);
+      await ready(pmView.page,"pm",width,"team");
       await dayHas(3,/พร้อม 2 ชม\./);
       await dayHas(4,/พร้อม 4 ชม\./);
       const scoped=await net(pm);
@@ -431,10 +437,10 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
     sql("update public.app_users set is_active=true where id="+uuid(member.id)+";");
     if(cleaner)await cleaner.context.close();
    }
-   const restored=await open(pm,width,projectA,week,"/work","queue");
+   const restored=await open(pm,width,projectA,week,"/work","progress");
    try{
-    await ready(restored.page,"pm",width,"queue");
-    await restored.page.getByRole("button",{name:"ส่งให้… "+title,exact:true}).click();
+    await ready(restored.page,"pm",width,"progress");
+    await restored.page.getByRole("button",{name:"เลือกคนทำ "+title,exact:true}).click();
     await sheetOf(restored.page).locator("input[type=radio][value='"+member.employee+"']").waitFor();
     assert.deepEqual(restored.errors,[]);
    }finally{await restored.context.close();}

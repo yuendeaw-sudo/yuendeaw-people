@@ -8,7 +8,7 @@ import { decodeProjectSnapshot, type ProjectSnapshot } from "./work-project-snap
 import { COMPANY_HOLIDAYS } from "./company-calendar";
 import { decodeScopedCapacity } from "./work-capacity-snapshot";
 import { buildWorkWorkspace, type WorkWorkspace } from "./work-workspace";
-import { statusSetFromSignal } from "./work-status";
+import { schemaVersionFromSignal, statusSetFromSignal } from "./work-status";
 
 // Defense in depth: a new route or Server Action must not bypass the preview boundary.
 async function createWorkClient(){
@@ -60,7 +60,7 @@ export async function loadSessionProjectWorkspace(projectId:string,weekStart:str
     if(snapshot.state!=="ready")return {state:"unavailable"};
     const scoped=decodeScopedCapacity(data.capacity,snapshot,weekStart,COMPANY_HOLIDAYS);
     if(scoped.state!=="ready")return {state:"unavailable"};
-    return buildWorkWorkspace(snapshot,weekStart,now,scoped.source,statusSetFromSignal(version),owner);
+    return buildWorkWorkspace(snapshot,weekStart,now,scoped.source,statusSetFromSignal(version),owner,schemaVersionFromSignal(version));
   }catch{return {state:"unavailable"};}
 }
 

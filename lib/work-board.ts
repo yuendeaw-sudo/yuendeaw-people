@@ -8,15 +8,18 @@ import { isClosedStatus } from "./work-status";
 
 type Ready = Extract<WorkWorkspace, { state: "ready" }>;
 export type BoardTask = WorkTaskCard & { option: WorkTaskOption | null; people: readonly string[] };
-export type WorkView = "mine" | "team" | "queue";
+/** P1-03: "งานถึงไหน" (progress) replaces the old queue tab; work nobody has is its own group there. */
+export type WorkView = "progress" | "mine" | "team";
 
 export function viewsFor(mode: "employee" | "manager"): WorkView[] {
-  return mode === "manager" ? ["mine", "team", "queue"] : ["mine"];
+  return mode === "manager" ? ["progress", "mine", "team"] : ["mine"];
 }
-/** Employees only ever get "mine", whatever ?view= says. Managers start on "team". */
+/** Employees only ever get "mine", whatever ?view= says. Managers start on "progress".
+ * An old link with ?view=queue opens "progress" (the queue is its "ยังไม่มีคนทำ" group). */
 export function resolveView(mode: "employee" | "manager", requested: unknown): WorkView {
   const views = viewsFor(mode);
-  return typeof requested === "string" && (views as string[]).includes(requested) ? requested as WorkView : views[views.length > 1 ? 1 : 0];
+  const asked = requested === "queue" ? "progress" : requested;
+  return typeof asked === "string" && (views as string[]).includes(asked) ? asked as WorkView : views[0];
 }
 
 export function boardTasks(w: Ready): BoardTask[] {
@@ -43,6 +46,62 @@ export const cancelledTasks = (tasks: readonly BoardTask[], statusOf: (t: BoardT
 export function queueTasks(w: Ready): BoardTask[] {
   const ids = new Set(w.model.unassigned.map(t => t.id));
   return boardTasks(w).filter(t => ids.has(t.id)).sort(byDue);
+}
+
+/** Late = open and the due date (Bangkok) is before today (SCHEMA 3.6). Work sent for a check counts
+ * for the PM overview (L6, with a "รอตรวจ" badge); the team page leaves it out for the person (owner seq 2494).
+ * Work sent back (changes_requested) and still late counts again. */
+export const isLateTask = (t: Pick<BoardTask, "status" | "dueDate">, today: string) =>
+  !isClosedStatus(t.status) && t.dueDate !== null && t.dueDate < today;
+export const isLateForDoer = (t: Pick<BoardTask, "status" | "dueDate">, today: string) =>
+  isLateTask(t, today) && t.status !== "review";
+export const lateDays = (t: Pick<BoardTask, "dueDate">, today: string) =>
+  t.dueDate === null ? 0 : Math.max(0, Math.round((Date.parse(today + "T00:00:00Z") - Date.parse(t.dueDate + "T00:00:00Z")) / 86400000));
+
+/** "งานถึงไหน" groups, in this order; every task sits in exactly one (the first that fits). */
+export type ProgressGroupKey = "blocked" | "review" | "noone" | "doing" | "notStarted" | "done" | "cancelled";
+export const PROGRESS_ORDER: readonly ProgressGroupKey[] = ["blocked", "review", "noone", "doing", "notStarted", "done", "cancelled"];
+export const PROGRESS_FOLDED: readonly ProgressGroupKey[] = ["done", "cancelled"];
+const DOING = ["in_progress", "waiting", "changes_requested", "revision"];
+const NOT_STARTED = ["backlog", "todo", "ready"];
+export function progressGroupOf(t: BoardTask): ProgressGroupKey {
+  if (t.status === "cancelled") return "cancelled";
+  if (isClosedStatus(t.status)) return "done";
+  if (t.blocked) return "blocked";
+  if (t.status === "review") return "review";
+  if (t.people.length === 0) return "noone";
+  if (DOING.includes(t.status)) return "doing";
+  if (NOT_STARTED.includes(t.status)) return "notStarted";
+  return "doing";
+}
+export type ProgressGroup = { key: ProgressGroupKey; tasks: BoardTask[] };
+/** Late work first, then by due date. Empty groups are left out (except none: the page shows them as needed). */
+export function progressGroups(w: Ready): ProgressGroup[] {
+  const today = w.form.today, all = boardTasks(w);
+  const sort = (a: BoardTask, b: BoardTask) => Number(isLateTask(b, today)) - Number(isLateTask(a, today)) || byDue(a, b);
+  return PROGRESS_ORDER.map(key => ({ key, tasks: all.filter(t => progressGroupOf(t) === key).sort(sort) })).filter(g => g.tasks.length > 0);
+}
+/** PM overview numbers. late includes work waiting for a check (lateReview of them, L6). */
+export function progressSummary(w: Ready) {
+  const today = w.form.today, all = boardTasks(w);
+  const late = all.filter(t => isLateTask(t, today));
+  return {
+    blocked: all.filter(t => progressGroupOf(t) === "blocked").length,
+    review: all.filter(t => progressGroupOf(t) === "review").length,
+    noone: all.filter(t => progressGroupOf(t) === "noone").length,
+    late: late.length,
+    lateReview: late.filter(t => t.status === "review").length,
+  };
+}
+/** Team card numbers for one person (UX-NOTES vTeam): open work, doing, not started, late for the person. */
+export function personStats(p: Pick<TeamPerson, "tasks">, today: string) {
+  const openTasks = p.tasks.filter(t => !isClosedStatus(t.status));
+  return {
+    open: openTasks.length,
+    doing: openTasks.filter(t => DOING.includes(t.status)).length,
+    notStarted: openTasks.filter(t => NOT_STARTED.includes(t.status)).length,
+    late: openTasks.filter(t => isLateForDoer(t, today)).length,
+  };
 }
 
 /** over = "ล้นแล้ว" or "ล้นวัน…" (rank 0, hours on days already over: the week or one day, R3-3);

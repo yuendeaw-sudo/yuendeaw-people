@@ -1,6 +1,6 @@
 import { nextWorkStatuses, type WorkCommandMode, type WorkOperation } from "./work-commands";
-import type { ProjectSnapshot } from "./work-project-snapshot";
-import { isClosedStatus, reportableStatus, selfEditableStatus, type StatusSet } from "./work-status";
+import type { ProjectSnapshot, TaskPriority } from "./work-project-snapshot";
+import { hasTaskFields, isClosedStatus, reportableStatus, selfEditableStatus, type StatusSet } from "./work-status";
 
 export type WorkOption = {id:string;label:string};
 type DayMinutes = {date:string;minutes:number};
@@ -16,8 +16,16 @@ export type WorkTaskOption = WorkOption & {
   allowed:readonly WorkOperation[];
   employees:Record<"assign"|"unassign"|"plan",readonly WorkEmployeeOption[]>;
   reported:readonly DayMinutes[];
+  /** P1-03 (0039). null = not sent (before 0039): the page says nothing about checking. */
+  requiresApproval:boolean|null;priority:TaskPriority|null;
+  /** The primary person (0039 role); null = none, or before 0039. */
+  primaryId:string|null;
+  /** in_progress → done is offered (0039, requires_approval = false, a PM or a person on the task). */
+  directDone:boolean;
 };
-export type WorkFormOptions = {mode:WorkCommandMode;statusSet:StatusSet|null;projects:readonly WorkOption[];tasks:readonly WorkTaskOption[];today:string};
+/** schemaVersion: work_schema_version() (0 = before 0038, 1 = 0038, 2 = 0039; null = unknown).
+ * createPeople: who a PM can name when creating (assignable members); [] for an employee. */
+export type WorkFormOptions = {mode:WorkCommandMode;statusSet:StatusSet|null;schemaVersion:number|null;projects:readonly WorkOption[];tasks:readonly WorkTaskOption[];today:string;createPeople:readonly WorkOption[]};
 
 function bangkok(value:string):string{
   const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bangkok",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(value));
@@ -29,7 +37,8 @@ function bangkok(value:string):string{
  * Do not mount on a hosted route before QA and role acceptance.
  */
 /** workOwner: work_can_manage(null) answered true on the server (the one D6 exemption). */
-export function buildWorkFormOptions(snapshot:ProjectSnapshot,now:string,statusSet:StatusSet|null="legacy",workOwner=false):WorkFormOptions|null{
+export const defaultSchemaVersion=(set:StatusSet|null):number|null=>set==="legacy"?0:set==="workroom"?1:null;
+export function buildWorkFormOptions(snapshot:ProjectSnapshot,now:string,statusSet:StatusSet|null="legacy",workOwner=false,schemaVersion:number|null=defaultSchemaVersion(statusSet)):WorkFormOptions|null{
   if(snapshot.state!=="ready"||!Number.isFinite(Date.parse(now)))return null;
   const {scope,model,memberIds,taskDetails,roster,assignments,days,reported}=snapshot;
   const manager=scope.mode==="manager",actor=scope.actorId,member=memberIds.includes(actor);
@@ -59,9 +68,11 @@ export function buildWorkFormOptions(snapshot:ProjectSnapshot,now:string,statusS
       // 0039: days need the person's hours first (work_set_assignment_day refuses an empty one).
       plan:open?(manager?assigned.filter(p=>p.allocationMinutes!==null).map(p=>eligibleIds.has(p.id)?p:{...p,label:p.label+" (ลดหรือล้างเวลาเดิมเท่านั้น)",cleanupOnly:true}):selfEditable?assigned.filter(p=>p.id===actor&&p.allocationMinutes!==null):[]):[],
     };
+    // 0039 §8: work that needs no check may go in_progress → done (SQL rechecks the flag and the person).
+    const directDone=statusSet==="workroom"&&hasTaskFields(schemaVersion)&&t.requires_approval===false&&t.status==="in_progress"&&(manager||(member&&!!own));
     const allowed:WorkOperation[]=[];
     if(selfEditable)allowed.push("editOwn");
-    if(nextWorkStatuses(scope.mode,t.status,statusSet,ownWork).length)allowed.push("status");
+    if(nextWorkStatuses(scope.mode,t.status,statusSet,ownWork,directDone).length)allowed.push("status");
     // P1-01: the "ติดปัญหา" flag exists only in the Workroom set, on open work, for a PM or an assignee.
     if(statusSet==="workroom"&&open&&(manager||(member&&!!own)))allowed.push("blocked");
     if(manager)allowed.push("reschedule");
@@ -71,7 +82,9 @@ export function buildWorkFormOptions(snapshot:ProjectSnapshot,now:string,statusS
     if(member&&own&&reportableStatus(t.status))allowed.push("report");
     return {id:t.id,label:t.title,title:t.title,status:t.status,statusSet,ownWork,minutes:t.estimate_minutes,
       start:t.start_at===null?"":bangkok(t.start_at),due:t.due_at===null?"":bangkok(t.due_at),
-      allowed,employees,reported:reportedByTask.get(t.id)??[]};
+      allowed,employees,reported:reportedByTask.get(t.id)??[],
+      requiresApproval:t.requires_approval,priority:t.priority,primaryId:rows.find(a=>a.role==="primary")?.employee_id??null,directDone};
   });
-  return {mode:scope.mode,statusSet,projects:model.projects.map(p=>({id:p.id,label:p.name})),tasks,today:bangkok(now).slice(0,10)};
+  const createPeople=manager?roster.filter(p=>p.assignable).map(p=>({id:p.employeeId,label:p.label})):[];
+  return {mode:scope.mode,statusSet,schemaVersion,projects:model.projects.map(p=>({id:p.id,label:p.name})),tasks,today:bangkok(now).slice(0,10),createPeople};
 }
