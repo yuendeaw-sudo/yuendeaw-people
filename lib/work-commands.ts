@@ -1,10 +1,10 @@
 import { employeeMaySet, statusesFor, statusTransitions, type StatusSet } from "./work-status";
 // Work RPC input contract; database authorization remains authoritative.
 // No actor, role, or service credential is ever sent as an RPC argument.
-export const workOperations = ["create","editOwn","status","assign","unassign","reschedule","plan","report"] as const;
+export const workOperations = ["create","editOwn","status","blocked","assign","unassign","reschedule","plan","report"] as const;
 export type WorkOperation = typeof workOperations[number];
 export type WorkCommandMode = "employee" | "manager";
-type Args = Record<string, string | number | null>;
+type Args = Record<string, string | number | boolean | null>;
 export type WorkRpc = { name: string; args: Args };
 const managerOnly = new Set<WorkOperation>(["assign","unassign","reschedule"]);
 /** Moves for the card buttons. set = the server's work_schema_version() answer; null shows none. */
@@ -36,6 +36,13 @@ function mins(value: unknown, min: number, max: number): number {
   if (!Number.isSafeInteger(n) || n < min || n > max) return invalid();
   return n;
 }
+/** "ติดปัญหา" reason (SCHEMA 4): 1-500 characters after trimming, as work_set_blocked checks. */
+export const BLOCKED_REASON_MAX = 500;
+function reason(value: unknown): string {
+  const s = str(value);
+  if (!s || [...s].length > BLOCKED_REASON_MAX) return invalid();
+  return s;
+}
 function date(value: unknown): string {
   const s = str(value);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || s < "1900-01-01" || s > "9998-12-31") return invalid();
@@ -55,8 +62,9 @@ function schedule(v: Record<string,unknown>) {
   if (p_start && p_due && p_start > p_due) return invalid();
   return {p_start,p_due};
 }
-/** set picks which status values a status change may send (P1-00). Other operations ignore it.
- * null (database version unknown) rejects every status change before any RPC. */
+/** set picks which status values a status change may send (P1-00) and whether the
+ * "ติดปัญหา" flag exists (P1-01, Workroom only). Other operations ignore it.
+ * null (database version unknown) rejects every status or flag change before any RPC. */
 export function buildWorkRpc(mode: WorkCommandMode, op: WorkOperation, v: Record<string,unknown>, set: StatusSet | null = "legacy"): WorkRpc {
   if (!["employee","manager"].includes(mode) || !operationsFor(mode).includes(op)) return invalid();
   if (op === "create") return {name:"work_create_task",args:{p_project:uuid(v.project),p_title:title(v.title),p_minutes:mins(v.minutes,1,100800),...schedule(v)}};
@@ -67,6 +75,12 @@ export function buildWorkRpc(mode: WorkCommandMode, op: WorkOperation, v: Record
       const p_status = str(v.status);
       if (set === null || !statusesFor(set).includes(p_status) || (mode==="employee" && !employeeMaySet(set,p_status))) return invalid();
       return {name:"work_set_task_status",args:{p_task,p_status}};
+    }
+    case "blocked": {
+      // The flag exists only from 0038 (Workroom set); legacy and unknown sets send nothing.
+      if (set !== "workroom" || (v.blocked !== "1" && v.blocked !== "0")) return invalid();
+      return v.blocked === "1" ? {name:"work_set_blocked",args:{p_task,p_blocked:true,p_reason:reason(v.reason)}}
+        : {name:"work_set_blocked",args:{p_task,p_blocked:false,p_reason:null}};
     }
     case "assign": return {name:"work_assign_task",args:{p_task,p_employee:uuid(v.employee),p_minutes:mins(v.minutes,1,100800)}};
     case "unassign": return {name:"work_unassign_task",args:{p_task,p_employee:uuid(v.employee)}};

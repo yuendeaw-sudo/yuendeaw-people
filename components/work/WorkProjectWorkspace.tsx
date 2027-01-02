@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { WorkBoard, tabKeys } from "./WorkBoard";
 import { WorkQueue, WorkTeam } from "./WorkTeam";
-import { AssignSheet, CreateSheet, ReportSheet, SettingsSheet, TaskSheet, type RunWork } from "./WorkSheets";
+import { AssignSheet, CreateSheet, ReportSheet, SettingsSheet, TaskSheet, type Panel, type RunWork } from "./WorkSheets";
 import { Confetti, useWorkEffects } from "./WorkEffects";
 import { CELEBRATIONS, WORK_TEXT, moveLabel, statusLabel, userMessage, weekPhrase, type StatusAction } from "@/lib/work-labels";
 import { assignCandidates, mineTasks, projectIsEmpty, queueTasks, teamCounts, teamFocus, teamPeople, viewsFor, boardTasks, type BoardTask, type WorkView } from "@/lib/work-board";
@@ -19,7 +19,7 @@ type Props = {
   hold?: (held: boolean) => void;
   toolbar?: ReactNode; isOwner?: boolean;
 };
-type SheetState = { kind: "task" | "report" | "assign"; taskId: string } | { kind: "create" | "settings" } | null;
+type SheetState = { kind: "task" | "report" | "assign"; taskId: string; panel?: Panel } | { kind: "create" | "settings" } | null;
 type Notice = { text: string; tone: "ok" | "error" } | null;
 const VIEW_LABEL: Record<WorkView, string> = { mine: "งานฉัน", team: "ทีม", queue: "คิว" };
 const UNDO_MS = 4000;
@@ -178,7 +178,7 @@ export function WorkProjectWorkspace({ initial, submit, reload, view: requested,
     <div id="work-view-panel" role={views.length > 1 ? "tabpanel" : undefined} aria-labelledby={views.length > 1 ? "work-view-" + view : undefined}>
       {view === "mine" && <WorkBoard mode={mode} tasks={mineTasks(data)} today={today} disabled={locked}
         pending={pending ? { taskId: pending.task.id, status: pending.action.status } : null} popped={popped}
-        move={move} open={open} report={t => setSheet({ kind: "report", taskId: t.id })} />}
+        move={move} open={open} report={t => setSheet({ kind: "report", taskId: t.id })} flag={t => setSheet({ kind: "task", taskId: t.id, panel: "blocked" })} />}
       {view === "team" && <WorkTeam people={teamPeople(data)} counts={teamCounts(data)} focus={teamFocus(data)} empty={empty} weekStart={data.weekStart} week={week} today={today} onOpen={open} onQueue={() => chooseView("queue")}
         onCreate={canCreate ? () => { if (!locked) setSheet({ kind: "create" }); } : undefined} />}
       {view === "queue" && <WorkQueue tasks={queue} today={today} onOpen={open} onAssign={t => setSheet({ kind: "assign", taskId: t.id })} />}
@@ -200,7 +200,7 @@ export function WorkProjectWorkspace({ initial, submit, reload, view: requested,
     <p aria-live="polite" role="status" className="sr-only">{live}</p>
     <Confetti burst={effects.enabled ? burst : 0} />
 
-    {sheet?.kind === "task" && sheetTask && <TaskSheet task={sheetTask} mode={mode} today={today} weekStart={data.weekStart} week={week} people={peopleOf(sheetTask)} disabled={locked}
+    {sheet?.kind === "task" && sheetTask && <TaskSheet key={sheetTask.id + ":" + (sheet.panel ?? "")} task={sheetTask} mode={mode} today={today} weekStart={data.weekStart} week={week} people={peopleOf(sheetTask)} disabled={locked} initialPanel={sheet.panel ?? null}
       run={run} move={move} assign={t => setSheet({ kind: "assign", taskId: t.id })} onClose={() => setSheet(null)} />}
     {sheet?.kind === "report" && sheetTask && <ReportSheet task={sheetTask} today={today} run={run} onClose={() => setSheet(null)} />}
     {sheet?.kind === "assign" && sheetTask && <AssignSheet task={sheetTask} candidates={assignCandidates(data, sheetTask)} week={week} run={run} onClose={() => setSheet(null)} />}

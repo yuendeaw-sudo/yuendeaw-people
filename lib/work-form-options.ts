@@ -53,6 +53,8 @@ export function buildWorkFormOptions(snapshot:ProjectSnapshot,now:string,statusS
     const allowed:WorkOperation[]=[];
     if(selfEditable)allowed.push("editOwn");
     if(nextWorkStatuses(scope.mode,t.status,statusSet).length)allowed.push("status");
+    // P1-01: the "ติดปัญหา" flag exists only in the Workroom set, on open work, for a PM or an assignee.
+    if(statusSet==="workroom"&&open&&(manager||(member&&!!own)))allowed.push("blocked");
     if(manager)allowed.push("reschedule");
     if(employees.assign.length)allowed.push("assign");
     if(employees.unassign.length)allowed.push("unassign");

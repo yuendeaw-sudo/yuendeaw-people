@@ -3,9 +3,9 @@ import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Modal, ModalTitle } from "@/components/Modal";
 import { WorkTaskFacts } from "./WorkTaskOverview";
 import { LoadBadge } from "./WorkWeeklyGrid";
-import { PROJECT_ONLY, WORK_TEXT, assignHoursHint, assignHoursProblem, assignWarning, dateShort, hoursText, hoursToMinutes, keepTogether, minutesToHours, statusActions, type StatusAction } from "@/lib/work-labels";
+import { PROJECT_ONLY, WORK_TEXT, assignHoursHint, flagLabel, assignHoursProblem, assignWarning, dateShort, hoursText, hoursToMinutes, keepTogether, minutesToHours, statusActions, type StatusAction } from "@/lib/work-labels";
 import type { AssignCandidate, BoardTask } from "@/lib/work-board";
-import type { WorkCommandMode, WorkOperation } from "@/lib/work-commands";
+import { BLOCKED_REASON_MAX, type WorkCommandMode, type WorkOperation } from "@/lib/work-commands";
 import type { WorkOption } from "@/lib/work-form-options";
 
 /** Runs one command, then the workspace reloads. Resolves to null when saved, else a message.
@@ -79,8 +79,8 @@ function dueFrom(data: FormData) {
 }
 
 // ---------- task detail ----------
-type Panel = "editOwn" | "reschedule" | "unassign" | "plan" | "report";
-const OPS: [WorkOperation, string][] = [["editOwn", "แก้ไข"], ["reschedule", "เปลี่ยนกำหนดส่ง"], ["assign", "มอบหมาย"], ["unassign", "ถอนผู้รับผิดชอบ"], ["plan", "จัดเวลารายวัน"], ["report", "บันทึกเวลา"]];
+export type Panel = "editOwn" | "reschedule" | "unassign" | "plan" | "report" | "blocked";
+const OPS: [WorkOperation, string][] = [["blocked", "ติดปัญหา…"], ["editOwn", "แก้ไข"], ["reschedule", "เปลี่ยนกำหนดส่ง"], ["assign", "มอบหมาย"], ["unassign", "ถอนผู้รับผิดชอบ"], ["plan", "จัดเวลารายวัน"], ["report", "บันทึกเวลา"]];
 
 export function TaskSheet({ task, mode, today, weekStart, week, people, disabled, initialPanel, run, move, assign, onClose }: {
   task: BoardTask; mode: WorkCommandMode; today: string; weekStart: string; week: string; people: readonly string[] | null; disabled: boolean;
@@ -101,16 +101,17 @@ export function TaskSheet({ task, mode, today, weekStart, week, people, disabled
     </div> : task.status === "review" && <p className="mt-4 text-sm text-muted">{WORK_TEXT.waitingReview}</p>}
     {ops.length > 0 && option && <div className="mt-5 border-t border-sand pt-4">
       <h3 className="mb-2 text-sm font-semibold">จัดการงาน</h3>
-      <div className="flex flex-wrap gap-2">{ops.map(([op, label]) => op === "assign"
+      <div className="flex flex-wrap gap-2">{ops.map(([op, opLabel]) => { const label = op === "blocked" ? flagLabel(task.blocked) : opLabel; return op === "assign"
         ? <button key={op} type="button" disabled={disabled} onClick={() => assign(task)} className={quietBtn}>{label}</button>
         : <button key={op} type="button" disabled={disabled} aria-expanded={panel === op} onClick={() => setPanel(panel === op ? null : op as Panel)}
-          className={quietBtn + (panel === op ? " border-ink" : "")}>{label}</button>)}</div>
+          className={quietBtn + (panel === op ? " border-ink" : "")}>{label}</button>; })}</div>
       <div className="mt-3">
         {panel === "editOwn" && <EditOwnForm task={task} run={run} done={onClose} />}
         {panel === "reschedule" && <RescheduleForm task={task} run={run} done={onClose} />}
         {panel === "unassign" && <UnassignForm task={task} run={run} done={onClose} />}
         {panel === "plan" && <PlanForm task={task} weekStart={weekStart} today={today} run={run} done={onClose} />}
         {panel === "report" && <ReportForm task={task} today={today} run={run} done={onClose} />}
+        {panel === "blocked" && <BlockedForm task={task} run={run} done={onClose} />}
       </div>
     </div>}
   </Sheet>;
@@ -132,6 +133,32 @@ function EditOwnForm({ task, run, done }: { task: BoardTask; run: RunWork; done:
     <DueFields due={option.due} start={option.start} withStart />
     <Problem error={error} />
     <button type="submit" className={primaryBtn + " w-full"}>{busy ? "กำลังบันทึก…" : "บันทึกการแก้ไข"}</button>
+  </fieldset></form>;
+}
+/** "ติดปัญหา" flag (SCHEMA 3.1, 4): a sign on the card, not a status; the work stays where it is.
+ * A reason is required. An assignee or the PM can raise it, change the reason, or clear it. */
+export function BlockedForm({ task, run, done }: { task: BoardTask; run: RunWork; done: () => void }) {
+  const flagged = task.blocked;
+  const [reason, setReason] = useState(task.blockedReason ?? "");
+  const { busy, error, setError, send } = useSend(run, done);
+  const length = [...reason.trim()].length;
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!length) return setError("บอกสั้น ๆ ว่าติดอะไร เพื่อให้คนอื่นช่วยได้");
+    if (length > BLOCKED_REASON_MAX) return setError("เหตุผลยาวเกิน " + BLOCKED_REASON_MAX + " ตัวอักษร");
+    void send("blocked", { task: task.id, blocked: "1", reason: reason.trim() }, flagged ? "แก้เหตุผลแล้ว ✓" : "ติดป้ายติดปัญหาแล้ว · หัวหน้าจะเห็นในหน้าทีม");
+  }
+  return <form onSubmit={submit} aria-label={flagged ? "แก้หรือปลดป้ายติดปัญหา" : "ติดป้ายติดปัญหา"}><fieldset disabled={busy} className="space-y-3">
+    <p className={note}>ป้ายนี้ไม่เปลี่ยนสถานะงาน งานยังอยู่ที่เดิม แค่บอกทีมว่าตอนนี้ไปต่อไม่ได้</p>
+    <label className={labelCls}><span>ติดอะไร</span>
+      <textarea className={field + " min-h-24 py-2"} name="reason" required maxLength={BLOCKED_REASON_MAX} value={reason}
+        onChange={e => setReason(e.target.value)} aria-describedby="work-blocked-count" placeholder="เช่น รอไฟล์จากลูกค้า" />
+      <span id="work-blocked-count" className={"block font-normal " + note}>{length}/{BLOCKED_REASON_MAX} ตัวอักษร</span>
+    </label>
+    <Problem error={error} />
+    <button type="submit" className={primaryBtn + " w-full"}>{busy ? "กำลังบันทึก…" : flagged ? "บันทึกเหตุผลใหม่" : "ติดป้ายติดปัญหา"}</button>
+    {flagged && <button type="button" onClick={() => void send("blocked", { task: task.id, blocked: "0" }, "ปลดป้ายแล้ว ✓ ไปต่อได้")}
+      className={quietBtn + " w-full"}>ปลดป้าย · ไปต่อได้แล้ว</button>}
   </fieldset></form>;
 }
 function RescheduleForm({ task, run, done }: { task: BoardTask; run: RunWork; done: () => void }) {

@@ -1,4 +1,7 @@
 -- People Work fake data for the people-qa database ONLY (never production).
+-- Statuses here are the legacy set (0027). Run this seed before 0038 (0038 converts the rows)
+-- or after the 0038 rollback; it does not load on a 0038 database. After 0038 the audit logs
+-- are append-only, so the commented cleanup at the end stops at work_task_events.
 -- Run after 0026 + 0027. Idempotent: fixed ids, "on conflict do nothing".
 -- Test week: Mon 2027-01-04 .. Sun 2027-01-10 -> open /work?week=2027-01-04.
 -- (lib/company-calendar.ts publishes 2027 only, so 2026 weeks show capacity as unknown.)

@@ -33,12 +33,15 @@ const ACTION_LABEL: Record<string, string> = {
   todo: "พร้อมทำ", waiting: "รอคนอื่น", changes_requested: "ส่งกลับแก้", cancelled: "ยกเลิกงาน", backlog: "กลับไปรอวางแผน",
 };
 export type StatusAction = { status: string; label: string };
+/** Words for the flag command (P1-01): the same button edits or clears a flag that is already up. */
+export const flagLabel = (blocked: boolean) => blocked ? "แก้/ปลดป้ายติดปัญหา" : "ติดปัญหา…";
 const action = (status: string, label = ACTION_LABEL[status] ?? statusLabel(status)): StatusAction => ({ status, label });
 
 /** Card buttons derived only from the existing nextWorkStatuses(); never adds a transition.
  * primary: the one main button. secondary: other moves (except "blocked", which lives in ⋯).
  * waiting: text shown instead of a button (employee review).
- * set: the server's status set (P1-00). Workroom has no "blocked" move: the flag comes with P1-01. */
+ * set: the server's status set (P1-00). Workroom has no "blocked" move: the "ติดปัญหา" flag is its
+ * own command (op "blocked" → work_set_blocked, P1-01) and needs a reason, so it opens the task sheet. */
 export function statusActions(mode: WorkCommandMode, status: string, set: StatusSet = "legacy"): { primary: StatusAction | null; secondary: StatusAction[]; block: StatusAction | null; waiting: string | null } {
   const next = nextWorkStatuses(mode, status, set);
   const has = (s: string) => next.includes(s);

@@ -10,6 +10,8 @@ on:
       - 'supabase/rollback/0036_*'
       - 'supabase/migrations/0037_work_project_type_fixes.sql'
       - 'supabase/rollback/0037_*'
+      - 'supabase/migrations/0038_workroom_task_status.sql'
+      - 'supabase/rollback/0038_*'
       - '.github/workflows/traffic-board-work-db-qa.yml'
   pull_request:
     paths:
@@ -20,6 +22,8 @@ on:
       - 'supabase/rollback/0036_*'
       - 'supabase/migrations/0037_work_project_type_fixes.sql'
       - 'supabase/rollback/0037_*'
+      - 'supabase/migrations/0038_workroom_task_status.sql'
+      - 'supabase/rollback/0038_*'
       - '.github/workflows/traffic-board-work-db-qa.yml'
 permissions:
   contents: read
@@ -68,3 +72,25 @@ jobs:
         env:
           PGPASSWORD: disposable-fixture-only
         run: psql -h 127.0.0.1 -U postgres -d work_test -v ON_ERROR_STOP=1 -f tests/people-work/project-types.sql
+  workroom-status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: disposable-fixture-only
+          POSTGRES_DB: work_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d work_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: "WORKROOM-P1-01 · 0038 statuses, flag, append-only logs, rollback and second run in disposable PostgreSQL"
+        env:
+          PGPASSWORD: disposable-fixture-only
+        run: psql -h 127.0.0.1 -U postgres -d work_test -v ON_ERROR_STOP=1 -f tests/people-work/workroom-status.sql

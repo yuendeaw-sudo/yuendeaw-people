@@ -16,9 +16,9 @@ export type WorkCommandScope={actorId:string;projectId:string;mode:"manager"|"em
 const denied=():WorkCommandResult=>({ok:false,message:"ไม่สามารถดำเนินการในขอบเขตสิทธิ์นี้ได้"});
 const unknownSet=():WorkCommandResult=>({ok:false,message:"ยังยืนยันรุ่นของระบบงานไม่ได้ กรุณาโหลดหน้าใหม่ก่อนเปลี่ยนสถานะ"});
 export async function dispatchSessionWorkCommand(session:WorkCommandSession,op:WorkOperation,input:Record<string,unknown>,expected?:WorkCommandScope):Promise<WorkCommandResult>{
-  // Only a status change depends on the status set; ask the database, never the browser.
+  // Only status and flag changes depend on the status set; ask the database, never the browser.
   let set:StatusSet|null="legacy";
-  if(op==="status"){
+  if(op==="status"||op==="blocked"){
     try{set=await session.statusSet();}catch{set=null;}
     if(set===null)return unknownSet();
   }

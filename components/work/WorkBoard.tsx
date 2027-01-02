@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { StatusBadge } from "./WorkTaskOverview";
-import { KANBAN_COLUMNS, WORK_TEXT, dueWords, hoursText, statusActions, type KanbanColumn, type StatusAction } from "@/lib/work-labels";
+import { KANBAN_COLUMNS, WORK_TEXT, dueWords, flagLabel, hoursText, statusActions, type KanbanColumn, type StatusAction } from "@/lib/work-labels";
 import { boardColumns, type BoardTask } from "@/lib/work-board";
 import { isClosedStatus } from "@/lib/work-status";
 import type { WorkCommandMode } from "@/lib/work-commands";
@@ -10,6 +10,8 @@ export type CardHandlers = {
   move: (task: BoardTask, action: StatusAction) => void;
   open: (task: BoardTask) => void;
   report: (task: BoardTask) => void;
+  /** P1-01: opens the task sheet on the "ติดปัญหา" panel (reason required, so never a one-tap move). */
+  flag?: (task: BoardTask) => void;
 };
 type Props = CardHandlers & {
   mode: WorkCommandMode; tasks: readonly BoardTask[]; today: string; disabled: boolean;
@@ -25,7 +27,7 @@ export function tabKeys(event: KeyboardEvent<HTMLElement>, index: number, count:
 }
 
 /** "งานฉัน": 4 columns; swipeable full-width columns below 1024px, side by side above. */
-export function WorkBoard({ mode, tasks, today, disabled, pending, popped, move, open, report }: Props) {
+export function WorkBoard({ mode, tasks, today, disabled, pending, popped, move, open, report, flag }: Props) {
   const id = useId();
   const [active, setActive] = useState(0);
   const scroller = useRef<HTMLDivElement>(null);
@@ -61,7 +63,7 @@ export function WorkBoard({ mode, tasks, today, disabled, pending, popped, move,
         <ul className="space-y-2">
           {columns[c.id].map(t => <li key={t.id}><BoardCard task={t} status={statusOf(t)} mode={mode} today={today}
             disabled={disabled} moving={pending?.taskId === t.id} popped={popped === t.id}
-            move={move} open={open} report={report} nextColumn={() => select(Math.min(i + 1, KANBAN_COLUMNS.length - 1))} /></li>)}
+            move={move} open={open} report={report} flag={flag} nextColumn={() => select(Math.min(i + 1, KANBAN_COLUMNS.length - 1))} /></li>)}
         </ul>
         {!columns[c.id].length && <p className="rounded-lg border border-dashed border-sand p-4 text-center text-sm text-muted">ไม่มีงานในคอลัมน์นี้</p>}
       </section>)}
@@ -71,7 +73,7 @@ export function WorkBoard({ mode, tasks, today, disabled, pending, popped, move,
 }
 
 type CardProps = CardHandlers & { task: BoardTask; status: string; mode: WorkCommandMode; today: string; disabled: boolean; moving: boolean; popped: boolean; nextColumn: () => void };
-export function BoardCard({ task, status, mode, today, disabled, moving, popped, move, open, report, nextColumn }: CardProps) {
+export function BoardCard({ task, status, mode, today, disabled, moving, popped, move, open, report, flag, nextColumn }: CardProps) {
   const titleId = useId();
   const canStatus = task.option?.allowed.includes("status") ?? false;
   const set = task.option?.statusSet ?? null;
@@ -134,6 +136,7 @@ export function BoardCard({ task, status, mode, today, disabled, moving, popped,
         className="min-h-11 rounded-full border border-sand bg-surface px-3 text-sm font-semibold disabled:opacity-50">{a.label}</button>)}
       <MoreMenu label={"ตัวเลือกเพิ่มเติม: " + task.title} disabled={moving} items={[
         ...(!moving && actions.block ? [{ label: "ติดปัญหา", run: () => move(task, actions.block!), disabled }] : []),
+        ...(!moving && flag && task.option?.allowed.includes("blocked") ? [{ label: flagLabel(task.blocked), run: () => flag(task), disabled }] : []),
         ...menuMoves.map(a => ({ label: a.label, run: () => move(task, a), disabled })),
         ...(task.option?.allowed.includes("report") ? [{ label: "บันทึกเวลา", run: () => report(task), disabled }] : []),
         { label: "ดูรายละเอียด", run: () => open(task), disabled: false },
