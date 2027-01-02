@@ -3,10 +3,11 @@ import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Modal, ModalTitle } from "@/components/Modal";
 import { WorkTaskFacts } from "./WorkTaskOverview";
 import { LoadBadge } from "./WorkWeeklyGrid";
-import { PROJECT_ONLY, WORK_TEXT, assignHoursHint, flagLabel, assignHoursProblem, assignWarning, dateShort, hoursText, hoursToMinutes, keepTogether, minutesToHours, statusActions, type StatusAction } from "@/lib/work-labels";
+import { PROJECT_ONLY, WORK_TEXT, assignHoursHint, flagLabel, assignHoursProblem, assignWarning, dateShort, hoursText, hoursToMinutes, kanbanColumn, keepTogether, minutesToHours, mondayOf, statusActions, type StatusAction } from "@/lib/work-labels";
 import type { AssignCandidate, BoardTask } from "@/lib/work-board";
 import { BLOCKED_REASON_MAX, type WorkCommandMode, type WorkOperation } from "@/lib/work-commands";
 import type { WorkOption } from "@/lib/work-form-options";
+import { hasTaskFields, isClosedStatus } from "@/lib/work-status";
 
 /** Runs one command, then the workspace reloads. Resolves to null when saved, else a message.
  * saved: optional words for the notice, e.g. "มอบให้ … 8 ชม. แล้ว ✓" (default WORK_TEXT.saved). */
@@ -55,9 +56,9 @@ function minutesFrom(value: FormDataEntryValue | null, min: number, maxHours: nu
   if (minutes === null || minutes < min || minutes > maxHours * 60) return { error: "ใส่ชั่วโมงเป็นตัวเลข " + (min ? "ตั้งแต่ 0.25" : "ตั้งแต่ 0") + " ถึง " + maxHours + " ชม." };
   return String(minutes);
 }
-function HoursInput({ label, value, onChange, max, min = 0.25, name = "hours", hint, describedBy, invalid }: { label: string; value: string; onChange: (v: string) => void; max: number; min?: number; name?: string; hint?: string; describedBy?: string; invalid?: boolean }) {
+function HoursInput({ label, value, onChange, max, min = 0.25, name = "hours", hint, describedBy, invalid, optional = false }: { label: string; value: string; onChange: (v: string) => void; max: number; min?: number; name?: string; hint?: string; describedBy?: string; invalid?: boolean; optional?: boolean }) {
   return <label className={labelCls}><span>{label}</span>
-    <input className={field} type="number" inputMode="decimal" name={name} required min={min} max={max} step={0.25} value={value} onChange={e => onChange(e.target.value)}
+    <input className={field} type="number" inputMode="decimal" name={name} required={!optional} min={min} max={max} step={0.25} value={value} onChange={e => onChange(e.target.value)}
       aria-describedby={describedBy} aria-invalid={invalid || undefined} />
     {hint && <span className={"block font-normal " + note}>{hint}</span>}
   </label>;
@@ -82,6 +83,28 @@ function dueFrom(data: FormData) {
 export type Panel = "editOwn" | "reschedule" | "unassign" | "plan" | "report" | "blocked";
 const OPS: [WorkOperation, string][] = [["blocked", "ติดปัญหา…"], ["editOwn", "แก้ไข"], ["reschedule", "เปลี่ยนกำหนดส่ง"], ["assign", "มอบหมาย"], ["unassign", "ถอนผู้รับผิดชอบ"], ["plan", "จัดเวลารายวัน"], ["report", "บันทึกเวลา"]];
 
+/** P1-03: where the work is, in 4 steps (ยังไม่เริ่ม → กำลังทำ → รอตรวจ → เสร็จ). Work that needs no
+ * check (0039) says "ไม่ต้องตรวจ" on step 3. Cancelled work has no step. */
+export function TaskSteps({ status, requiresApproval }: { status: string; requiresApproval: boolean | null }) {
+  const column = kanbanColumn(status);
+  if (column === null) return <p data-task-steps="cancelled" className="mt-3 rounded-lg bg-sand/60 p-2 text-sm font-semibold text-muted">ยกเลิกแล้ว</p>;
+  const steps = ["ยังไม่เริ่ม", "กำลังทำ", requiresApproval === false ? "ไม่ต้องตรวจ" : "รอตรวจ", "เสร็จ"];
+  const at = ["todo", "doing", "review", "done"].indexOf(column);
+  return <ol aria-label="ขั้นของงาน" data-task-steps={column} className="mt-3 grid grid-cols-4 gap-1">{steps.map((label, i) =>
+    <li key={label} aria-current={i === at ? "step" : undefined} className="min-w-0 text-center">
+      <span aria-hidden="true" className={"block h-1.5 rounded-full " + (i <= at ? (i === at ? "bg-brand" : "bg-ink/70") : "bg-sand")} />
+      <span className={"mt-1 block break-words text-xs " + (i === at ? "font-bold text-ink" : "text-muted")}>{label}{i === at && <span className="sr-only"> (ตอนนี้)</span>}</span>
+    </li>)}</ol>;
+}
+/** Adding people to a project (P1-03). Today only the Work owner can, on the settings page;
+ * a PM adding people themselves waits for P1-04 (0040). */
+export function AddPeople({ isOwner, projectId }: { isOwner: boolean; projectId: string }) {
+  return isOwner ? <a data-add-people="" href={"/work/settings?project=" + encodeURIComponent(projectId)} className={quietBtn + " inline-flex items-center"}>+ เพิ่มคนในโปรเจกต์</a>
+    : <p data-add-people="ask" className={note}>ขอให้เจ้าของระบบงานเพิ่มคนเข้าโปรเจกต์นี้</p>;
+}
+/** The pair that sits next to the main button (UX-NOTES): "ส่งกลับแก้" next to "ผ่าน ✓", "รอคนอื่น" next to "ส่งตรวจ". */
+const paired = (status: string, next: string) => (status === "review" && (next === "changes_requested" || next === "revision")) || (status === "in_progress" && next === "waiting");
+
 export function TaskSheet({ task, mode, today, weekStart, week, people, disabled, initialPanel, run, move, assign, onClose }: {
   task: BoardTask; mode: WorkCommandMode; today: string; weekStart: string; week: string; people: readonly string[] | null; disabled: boolean;
   initialPanel?: Panel | null; run: RunWork; move: (t: BoardTask, a: StatusAction) => void; assign: (t: BoardTask) => void; onClose: () => void;
@@ -89,16 +112,38 @@ export function TaskSheet({ task, mode, today, weekStart, week, people, disabled
   const [panel, setPanel] = useState<Panel | null>(initialPanel ?? null);
   const allowed = task.option?.allowed ?? [];
   const set = task.option?.statusSet ?? null;
-  const actions = allowed.includes("status") && set ? statusActions(mode, task.status, set, task.option?.ownWork ?? false) : null;
-  const moves = actions ? [actions.primary, ...actions.secondary, actions.block].filter((a): a is StatusAction => a !== null) : [];
+  const actions = allowed.includes("status") && set ? statusActions(mode, task.status, set, task.option?.ownWork ?? false, task.option?.directDone ?? false) : null;
+  const open = !isClosedStatus(task.status);
+  // A PM on open work nobody has: the main button is "เลือกคนทำ"; status moves wait in the fold.
+  const pick = mode === "manager" && open && task.people.length === 0 && allowed.includes("assign");
+  const main = pick ? null : actions?.primary ?? null;
+  const pair = main && actions ? actions.secondary.filter(a => paired(task.status, a.status)) : [];
+  const rest = actions ? [...(pick && actions.primary ? [actions.primary] : []), ...actions.secondary.filter(a => !pair.includes(a)), ...(actions.block ? [actions.block] : [])] : [];
+  // No main button (waiting for a check): the one or two moves left are shown, not folded.
+  const unfold = !pick && !main;
   const ops = OPS.filter(([op]) => allowed.includes(op));
   const option = task.option;
+  const go = (a: StatusAction) => { onClose(); move(task, a); };
+  const moveBtn = (a: StatusAction, cls: string) => <button key={a.status} type="button" disabled={disabled} onClick={() => go(a)} className={cls}>{a.label}</button>;
+  const waiting = actions?.waiting ?? (task.status === "review" ? WORK_TEXT.waitingReview : null);
   return <Sheet title={task.title} onClose={onClose}>
-    <WorkTaskFacts task={task} today={today} people={people} week={week} />
-    {moves.length > 0 ? <div role="group" aria-label="เปลี่ยนสถานะ" className="mt-4 flex flex-wrap gap-2">
-      {moves.map(a => <button key={a.status} type="button" disabled={disabled} onClick={() => { onClose(); move(task, a); }}
-        className={(a === actions?.primary ? primaryBtn : quietBtn) + " flex-1"}>{a.label}</button>)}
-    </div> : task.status === "review" && <p className="mt-4 text-sm text-muted">{WORK_TEXT.waitingReview}</p>}
+    <TaskSteps status={task.status} requiresApproval={option?.requiresApproval ?? null} />
+    <div data-task-main="" className="mt-4 space-y-2">
+      {pick && <button type="button" disabled={disabled} onClick={() => assign(task)} className={primaryBtn + " min-h-12 w-full text-base"}>เลือกคนทำ</button>}
+      {main && <div role="group" aria-label="เปลี่ยนสถานะ" className="flex gap-2">
+        {pair.map(a => moveBtn(a, quietBtn + " min-h-12 flex-1"))}
+        {moveBtn(main, primaryBtn + " min-h-12 flex-[2] text-base")}
+      </div>}
+      {!main && !pick && waiting && <p data-task-waiting="" className="text-sm text-muted">{waiting}</p>}
+      {unfold && rest.length > 0 && <div role="group" aria-label="เปลี่ยนสถานะ" className="flex flex-wrap gap-2">{rest.map(a => moveBtn(a, quietBtn + " flex-1"))}</div>}
+      {!unfold && rest.length > 0 && <details data-task-more-status="" className="rounded-xl border border-sand px-3">
+        <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">เปลี่ยนสถานะอื่น…</summary>
+        <div role="group" aria-label="เปลี่ยนสถานะอื่น" className="flex flex-wrap gap-2 pb-3">{rest.map(a => moveBtn(a, quietBtn + " flex-1"))}</div>
+      </details>}
+      {!actions && !pick && open && set !== null && !waiting && <p data-task-readonly="" className={note}>คุณดูงานนี้ได้ แต่เปลี่ยนสถานะไม่ได้</p>}
+    </div>
+    <div className="mt-4"><WorkTaskFacts task={task} today={today} people={people} week={week} /></div>
+    {option?.requiresApproval === false && <p data-task-no-check="" className={"mt-2 " + note}>งานนี้ไม่ต้องตรวจ กดเสร็จได้เลย</p>}
     {ops.length > 0 && option && <div className="mt-5 border-t border-sand pt-4">
       <h3 className="mb-2 text-sm font-semibold">จัดการงาน</h3>
       <div className="flex flex-wrap gap-2">{ops.map(([op, opLabel]) => { const label = op === "blocked" ? flagLabel(task.blocked) : opLabel; return op === "assign"
@@ -254,7 +299,9 @@ function KeepTogether({ text }: { text: string }) {
   return <>{keepTogether(text).map((part, i) => i % 2 ? <span key={i} className="whitespace-nowrap">{part}</span> : part)}</>;
 }
 /** People with the most room first; the warning never blocks (spec B5). */
-export function AssignSheet({ task, candidates, week, run, onClose }: { task: BoardTask; candidates: readonly AssignCandidate[]; week: string; run: RunWork; onClose: () => void }) {
+export function AssignSheet({ task, candidates, week, run, onClose, noPeople = false, addPeople }: { task: BoardTask; candidates: readonly AssignCandidate[]; week: string; run: RunWork; onClose: () => void;
+  /** The project has nobody who can take work (P1-03): say so and offer to add people, no dead end. */
+  noPeople?: boolean; addPeople?: ReactNode }) {
   const [employee, setEmployee] = useState(candidates[0]?.id ?? "");
   const chosen = candidates.find(c => c.id === employee) ?? null;
   const [hours, setHours] = useState<string | null>(null);
@@ -275,6 +322,13 @@ export function AssignSheet({ task, candidates, week, run, onClose }: { task: Bo
     if (typeof m !== "string") return setError(m.error);
     if (chosen) void send("assign", { task: task.id, employee: chosen.id, minutes: m }, "มอบให้ " + chosen.label.replace(/ \(.*\)$/, "") + " " + hoursText(Number(m)) + " แล้ว ✓");
   }
+  if (noPeople && !candidates.length) return <Sheet title={"ส่งให้… " + task.title} onClose={onClose}>
+    <div data-work-no-people="" className="space-y-2 rounded-xl border border-dashed border-sand p-4 text-center">
+      <p className="font-semibold">โปรเจกต์นี้ยังไม่มีคนในทีม</p>
+      <p className={note}>เพิ่มคนเข้าโปรเจกต์ก่อน แล้วค่อยเลือกคนทำงานนี้</p>
+      {addPeople}
+    </div>
+  </Sheet>;
   return <Sheet title={"ส่งให้… " + task.title} onClose={onClose}>
     <form onSubmit={submit} noValidate><fieldset disabled={busy} className="space-y-3">
       <fieldset className="space-y-2"><legend className="mb-1 text-sm font-medium">เลือกคน · ว่างมากอยู่บน <span className="font-normal text-muted">· นับ{week} <span className="whitespace-nowrap">{PROJECT_ONLY}</span></span></legend>
@@ -300,23 +354,75 @@ export function AssignSheet({ task, candidates, week, run, onClose }: { task: Bo
 }
 
 // ---------- new task ----------
-export function CreateSheet({ projects, projectId, run, onClose }: { projects: readonly WorkOption[]; projectId: string; run: RunWork; onClose: () => void }) {
-  const [hours, setHours] = useState("1");
+const chip = (on: boolean) => "inline-flex min-h-11 shrink-0 cursor-pointer items-center rounded-full border px-3 text-sm font-semibold focus-within:ring-2 focus-within:ring-ink focus-within:ring-offset-1 " + (on ? "border-ink bg-ink text-white" : "border-sand bg-surface text-ink");
+/** "ส่งวันไหน" quick picks (UX-NOTES drawNew): today, tomorrow, Friday next week, in 2 weeks, none. */
+export function dueChoices(today: string): { id: string; label: string; date: string }[] {
+  return [
+    { id: "today", label: "วันนี้", date: today }, { id: "tomorrow", label: "พรุ่งนี้", date: addDays(today, 1) },
+    { id: "friday", label: "ศ. หน้า", date: addDays(mondayOf(today), 11) }, { id: "2w", label: "อีก 2 สัปดาห์", date: addDays(today, 14) },
+    { id: "none", label: "ไม่กำหนด", date: "" },
+  ];
+}
+const PRIORITY_LABEL: [string, string][] = [["urgent", "▲▲ ด่วนมาก"], ["high", "▲ สูง"], ["normal", "ปกติ"], ["low", "▽ ต่ำ"]];
+/** Create in 3 fields (P1-03): ชื่องาน · ใครทำ · ส่งวันไหน. Hours, priority and time sit under "เพิ่มเติม".
+ * On 0039 (schemaVersion 2) this is one step (createTask names the person, hours optional).
+ * Before 0039 it sends the old create (hours required, default 1); a PM picks the person afterwards. */
+export function CreateSheet({ projects, projectId, run, onClose, mode = "manager", schemaVersion = null, people = [], today, addPeople }: {
+  projects: readonly WorkOption[]; projectId: string; run: RunWork; onClose: () => void;
+  mode?: WorkCommandMode; schemaVersion?: number | null; people?: readonly WorkOption[]; today: string; addPeople?: ReactNode;
+}) {
+  const v2 = hasTaskFields(schemaVersion);
+  const [hours, setHours] = useState(v2 ? "" : "1");
+  const [due, setDue] = useState("");
+  const [primary, setPrimary] = useState("");
+  const [priority, setPriority] = useState("normal");
   const { busy, error, setError, send } = useSend(run, onClose);
+  const choices = dueChoices(today);
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const data = new FormData(e.currentTarget), minutes = minutesFrom(hours, 1, 1680);
+    const data = new FormData(e.currentTarget), title = String(data.get("title") ?? "").trim();
+    if (!title) return setError("ใส่ชื่องานก่อน");
+    const project = String(data.get("project") ?? "");
+    const minutes = v2 && !hours.trim() ? "" : minutesFrom(hours, 1, 1680);
     if (typeof minutes !== "string") return setError(minutes.error);
-    void send("create", { project: String(data.get("project") ?? ""), title: String(data.get("title") ?? ""), minutes, start: "", due: dueFrom(data) }, "สร้างงานแล้ว ✓");
+    if (!v2) return void send("create", { project, title, minutes, start: "", due: dueFrom(data) }, "สร้างงานแล้ว ✓");
+    const who = mode === "manager" ? people.find(p => p.id === primary) ?? null : null;
+    const saved = "สร้าง “" + title + "” " + (mode === "employee" ? "แล้ว ✓" : who ? "และส่งให้ " + who.label + " แล้ว ✓" : "แล้ว · ยังไม่มีคนทำ");
+    void send("createTask", { project, title, ...(who ? { primary: who.id } : {}), minutes, priority, start: "", due: dueFrom(data) }, saved);
   }
+  const chosenProject = projects.some(p => p.id === projectId) ? projectId : projects[0]?.id ?? "";
   return <Sheet title="งานใหม่" onClose={onClose}>
-    <form onSubmit={submit}><fieldset disabled={busy} className="space-y-3">
-      <label className={labelCls}><span>ชื่องาน</span><input className={field} name="title" required maxLength={200} /></label>
-      <label className={labelCls}><span>โปรเจกต์</span><select className={field} name="project" defaultValue={projects.some(p => p.id === projectId) ? projectId : projects[0]?.id}>{projects.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
-      <HoursInput label="ประมาณการ (ชม.)" value={hours} onChange={setHours} max={1680} />
-      <DueFields due="" />
+    <form onSubmit={submit} noValidate aria-label="สร้างงานใหม่"><fieldset disabled={busy} className="space-y-4">
+      <label className={labelCls}><span>ชื่องาน</span><input className={field} name="title" required maxLength={200} placeholder="เช่น ตัดคลิปสั้น ชุดที่ 3" /></label>
+      {projects.length > 1 ? <label className={labelCls}><span>โปรเจกต์</span><select className={field} name="project" defaultValue={chosenProject}>{projects.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}</select></label>
+        : <input type="hidden" name="project" value={chosenProject} />}
+      <div data-create-who="" className="space-y-1"><p className="text-sm font-medium">ใครทำ</p>
+        {mode === "employee" ? <p className={note}><b className="text-ink">คนทำ: คุณ</b> · พนักงานสร้างงานให้ตัวเองได้เท่านั้น</p>
+          : !v2 ? <p className={note}>สร้างงานก่อน แล้วเลือกคนทำจากกลุ่ม “ยังไม่มีคนทำ”</p>
+          : people.length ? <div role="radiogroup" aria-label="ใครทำ" className="flex flex-wrap gap-2">
+            {[{ id: "", label: "ยังไม่เลือก" }, ...people].map(p => <label key={p.id || "none"} className={chip(primary === p.id)}>
+              <input type="radio" name="primary" value={p.id} checked={primary === p.id} onChange={() => setPrimary(p.id)} className="sr-only" />{p.label}</label>)}
+          </div>
+          : <div data-work-no-people="" className="space-y-2 rounded-xl border border-dashed border-sand p-3"><p className="text-sm">โปรเจกต์นี้ยังไม่มีคน งานจะรอคนทำไว้ก่อน</p>{addPeople}</div>}
+      </div>
+      <div className="space-y-1"><p className="text-sm font-medium" id="work-create-due">ส่งวันไหน</p>
+        <div role="group" aria-labelledby="work-create-due" className="flex flex-wrap gap-2">{choices.map(c =>
+          <button key={c.id} type="button" aria-pressed={due === c.date} onClick={() => setDue(c.date)} className={chip(due === c.date)}>{c.label}</button>)}</div>
+        <label className={labelCls}><span className="sr-only">วันที่ส่ง</span><input className={field} type="date" name="dueDate" value={due} onChange={e => setDue(e.target.value)} min="1900-01-01" max="9998-12-31" aria-label="วันที่ส่ง" /></label>
+      </div>
+      <details data-create-more="" className="rounded-xl border border-sand px-3">
+        <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold">เพิ่มเติม <span className="ml-1 font-normal text-muted">· ชั่วโมง{v2 ? " ความสำคัญ" : ""} เวลาส่ง</span></summary>
+        <div className="space-y-3 pb-3">
+          <HoursInput label={v2 ? "ประเมินเวลา (ชม.) · ไม่ใส่ก็ได้" : "ประเมินเวลา (ชม.)"} value={hours} onChange={setHours} max={1680} optional={v2} />
+          {v2 && <div className="space-y-1"><p className="text-sm font-medium">ความสำคัญ</p>
+            <div role="radiogroup" aria-label="ความสำคัญ" className="flex flex-wrap gap-2">{PRIORITY_LABEL.map(([id, label]) => <label key={id} className={chip(priority === id)}>
+              <input type="radio" name="priority" value={id} checked={priority === id} onChange={() => setPriority(id)} className="sr-only" />{label}</label>)}</div></div>}
+          <label className={labelCls}><span>เวลาส่ง</span><input className={field + " w-32"} type="time" name="dueTime" defaultValue="18:00" /></label>
+          <p className={note}>เวลาไทย · ไม่ใส่เวลา = 18:00</p>
+        </div>
+      </details>
       <Problem error={error} />
-      <button type="submit" className={primaryBtn + " w-full"}>{busy ? "กำลังบันทึก…" : "สร้างงาน"}</button>
+      <button type="submit" className={primaryBtn + " min-h-12 w-full text-base"}>{busy ? "กำลังบันทึก…" : "สร้างงาน"}</button>
     </fieldset></form>
   </Sheet>;
 }

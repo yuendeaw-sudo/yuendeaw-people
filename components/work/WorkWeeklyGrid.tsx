@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { StatusBadge } from "./WorkTaskOverview";
 import { COMPANY_HOLIDAYS } from "@/lib/company-calendar";
 import { PROJECT_ONLY, dayShort, dueLabel, estimateText, hoursText, minutesToHours, type LoadInfo } from "@/lib/work-labels";
-import type { BoardTask, TeamPerson } from "@/lib/work-board";
+import { isLateForDoer, isLateTask, lateDays, personStats, type BoardTask, type TeamPerson } from "@/lib/work-board";
 import type { WorkspaceDay } from "@/lib/work-workspace";
 import { isClosedStatus } from "@/lib/work-status";
 
@@ -59,9 +59,15 @@ function TaskHoursText({ person, taskId }: { person: TeamPerson; taskId: string 
     {pending > 0 && <span className="font-semibold text-amber-ink">ค้าง {hoursText(pending)}</span>}
     {week === 0 && pending === 0 && own && <span>มอบ {estimateText(own.assignedMinutes)}</span>}</span>;
 }
+/** Team page (owner seq 2494): work already sent for a check is not the person's lateness. It says
+ * "ส่งแล้ว · เลยวันส่ง N วัน" in plain colour instead of red "เลยกำหนด". */
+export function teamDue(task: BoardTask, today: string): { text: string; overdue: boolean } {
+  if (isLateTask(task, today) && !isLateForDoer(task, today)) return { text: "ส่งแล้ว · เลยวันส่ง " + lateDays(task, today) + " วัน", overdue: false };
+  return dueLabel(task.dueDate, today, isClosedStatus(task.status));
+}
 function TaskButton({ task, minutes, hours, today, onOpen }: { task: BoardTask; minutes?: number; hours?: ReactNode; today: string; onOpen?: (t: BoardTask) => void }) {
   // R3-2: "ส่ง …" so a due date is not read as a day the hours sit on.
-  const due = dueLabel(task.dueDate, today, isClosedStatus(task.status));
+  const due = teamDue(task, today);
   const body = <><span className="line-clamp-2 break-words text-left text-xs font-semibold">{task.title}</span>
     <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[12px] text-muted"><StatusBadge status={task.status} blocked={task.blocked && task.status !== "blocked"} />{minutes !== undefined && <span>{hoursText(minutes)}</span>}{hours}<span data-task-due="" className={due.overdue ? "text-red-700" : ""}>{due.text}</span></span></>;
   return onOpen ? <button type="button" onClick={() => onOpen(task)} className="block min-h-11 w-full rounded-lg border border-sand bg-surface p-1.5 text-left hover:bg-sand/40">{body}</button>
@@ -95,9 +101,16 @@ function NextTask({ person, today }: { person: TeamPerson; today: string }) {
   const open = person.tasks.filter(t => !isClosedStatus(t.status));
   const t = open.find(x => x.blocked) ?? open[0];
   if (!t) return <span className="block text-sm text-muted">ยังไม่มีงานค้าง</span>;
-  const due = dueLabel(t.dueDate, today);
+  const due = teamDue(t, today);
   return <span className="block break-words text-sm">{t.blocked && <em className="not-italic font-semibold text-red-700">⚠ ติดปัญหา · </em>}{t.title}
     <span className={due.overdue ? " text-red-700" : " text-muted"}> · {due.text}</span></span>;
+}
+/** งานค้าง · กำลังทำ · ยังไม่เริ่ม · เลยกำหนด (UX-NOTES vTeam); late leaves out work sent for a check. */
+function PersonStats({ person, today }: { person: TeamPerson; today: string }) {
+  const s = personStats(person, today);
+  return <span data-person-stats="" className="flex flex-wrap gap-x-3 text-xs text-muted">
+    <span>งานค้าง <b className="text-ink">{s.open}</b></span><span>กำลังทำ <b className="text-ink">{s.doing}</b></span><span>ยังไม่เริ่ม <b className="text-ink">{s.notStarted}</b></span>
+    <span data-person-late={s.late} className={s.late > 0 ? "font-semibold text-red-700" : ""}>เลยกำหนด <b>{s.late}</b></span></span>;
 }
 /** One card per person, overloaded first (order comes from teamPeople). Tap a card for the daily view. */
 export function PeopleCards({ people, weekStart, week = "สัปดาห์นี้", today, onOpen, openId, setOpenId, emptyText = TEAM_EMPTY }: { people: readonly TeamPerson[]; weekStart: string; week?: string; today: string; onOpen?: (t: BoardTask) => void; openId?: string | null; setOpenId?: (id: string | null) => void; emptyText?: string }) {
@@ -112,6 +125,7 @@ export function PeopleCards({ people, weekStart, week = "สัปดาห์�
         <span className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1"><span className="break-words font-semibold">{p.row.label}</span><LoadBadge load={p.load} /></span>
         <LoadBar load={p.load} />
         <LoadLine person={p} />
+        <PersonStats person={p} today={today} />
         {closed.size > 0 && <span className="block text-xs font-semibold text-ink">หยุดบริษัท {closed.size} วัน</span>}
         <NextTask person={p} today={today} />
         <span className="block text-xs text-muted">{expanded ? "ซ่อนรายวัน ▴" : "ดูรายวัน ▾"}</span>

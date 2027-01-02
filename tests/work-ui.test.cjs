@@ -29,7 +29,7 @@ function workspace(mode="manager",list=[task(1,"ready",{people:[pm]}),task(2,"re
  const tasks=list.map(t=>t.card);
  return {state:"ready",actorId:mode==="manager"?pm:ann,projectId:project,weekStart:week,statusSet:"legacy",
   model:{state:"ready",mode,projects:[{id:project,name:"Fixture project"}],tasks,unassigned:mode==="manager"?tasks.filter(t=>t.assigneeCount===0):[],workload:[],dueThisWeek:3,overloaded:1,unknownCapacity:0,reportedByEmployee:[]},
-  form:{mode,statusSet:"legacy",projects:[{id:project,label:"Fixture project"}],tasks:list.map(t=>t.option),today},
+  form:{mode,statusSet:"legacy",schemaVersion:0,projects:[{id:project,label:"Fixture project"}],tasks:list.map(t=>t.option),today,createPeople:mode==="manager"?[person(ann,"Ann"),person(bee,"Bee"),person(cat,"Cat")]:[]},
   rows:[row(ann,"Ann",600,2400,3),row(bee,"Bee",2700,2400),row(cat,"Cat",600,2400),row(pm,"Pm",null,null)],
   taskPeople:Object.fromEntries(list.map(t=>[t.card.id,t.people]))};
 }
@@ -78,10 +78,12 @@ test("hours, due words, week range and load words",()=>{
  assert.equal(labels.assignWarning(2500,2400,[],240,"สัปดาห์นี้"),"ล้นแล้วสัปดาห์นี้ · รวมงานนี้เกิน 5.67 ชม. · ครั้งนี้เพิ่ม 4 ชม. (เฉพาะโปรเจกต์นี้)");
  assert.equal(labels.userMessage("QA disabled"),"ระบบงานยังไม่เปิดใช้");
 });
-test("employees only get งานฉัน; managers start on ทีม",()=>{
- same(board.viewsFor("employee"),["mine"]);
- for(const v of [undefined,"team","queue","mine","x"])assert.equal(board.resolveView("employee",v),"mine");
- assert.equal(board.resolveView("manager",undefined),"team");assert.equal(board.resolveView("manager","queue"),"queue");assert.equal(board.resolveView("manager","x"),"team");
+test("employees only get งานฉัน; managers start on งานถึงไหน (P1-03)",()=>{
+ same(board.viewsFor("employee"),["mine"]);same(board.viewsFor("manager"),["progress","mine","team"]);
+ for(const v of [undefined,"team","queue","progress","mine","x"])assert.equal(board.resolveView("employee",v),"mine");
+ assert.equal(board.resolveView("manager",undefined),"progress");assert.equal(board.resolveView("manager","x"),"progress");
+ // An old link to the queue tab opens "งานถึงไหน" (its "ยังไม่มีคนทำ" group).
+ assert.equal(board.resolveView("manager","queue"),"progress");assert.equal(board.resolveView("manager","team"),"team");
 });
 test("team: overloaded first, counts, filters; queue by due; assign by most room",()=>{
  const w=workspace();
@@ -106,16 +108,14 @@ test("board renders four columns, tabs, and role-correct buttons",()=>{
  assert.match(h(WorkBoard,{...props("employee",staff),tasks:[]}),/โต๊ะว่าง ☕ ยังไม่มีงานในสัปดาห์นี้/);
 });
 test("team grid shows words, plan / ready, and company holidays without scores",()=>{
- const {WorkTeam,WorkQueue}=load("components/work/WorkTeam.tsx");
+ const {WorkTeam}=load("components/work/WorkTeam.tsx");
  const w=workspace();
  const html=h(WorkTeam,{people:board.teamPeople(w),counts:board.teamCounts(w),focus:board.teamFocus(w),weekStart:week,week:"สัปดาห์นี้",today,onOpen(){},onQueue(){}});
  for(const chip of ["ล้น 2","ติดปัญหา 1"])assert.match(html,new RegExp("</span>"+chip+"</button>"));
  assert.doesNotMatch(html,/อาจล้น 0|ส่งสัปดาห์นี้ 3/,"zero chips and the due chip stay hidden");
- assert.match(html,/ทำอันนี้ก่อน · ติดปัญหา/);assert.match(html,/ยังไม่มีคนรับ/);
+ assert.match(html,/ทำอันนี้ก่อน · ติดปัญหา/);assert.match(html,/ยังไม่มีคนทำ/);
  assert.match(html,/<table/);assert.match(html,/<article/);assert.match(html,/แผน 10 ชม\. \/ พร้อม 8 ชม\./);assert.match(html,/ป้ายในหน้านี้หมายถึงอะไร/);
  assert.ok(html.indexOf("Bee")<html.indexOf("Ann"));assert.doesNotMatch(html,/คะแนน|อันดับ|score/i);
- assert.match(h(WorkQueue,{tasks:[],today,onAssign(){},onOpen(){}}),/คิวว่างเกลี้ยง ✨/);
- assert.match(h(WorkQueue,{tasks:board.queueTasks(w),today,onAssign(){},onOpen(){}}),/ส่งให้…/);
  const {WorkWeeklyGrid}=load("components/work/WorkWeeklyGrid.tsx");
  const nyw="2026-12-28",ny=board.teamPeople({...w,rows:[row(ann,"Ann",0,2400)].map(r=>({...r,days:r.days.map((d,i)=>({...d,date:new Date(Date.parse(nyw+"T00:00:00Z")+i*86400000).toISOString().slice(0,10)}))}))});
  assert.match(h(WorkWeeklyGrid,{people:ny,weekStart:nyw,today}),/หยุดบริษัท 1 วัน/);
@@ -123,7 +123,7 @@ test("team grid shows words, plan / ready, and company holidays without scores",
 test("sheets use hours, due date first with 18:00 default, and daily-total time",()=>{
  const sheets=load("components/work/WorkSheets.tsx");
  const w=workspace();
- const create=h(sheets.CreateSheet,{projects:w.form.projects,projectId:project,run:async()=>null,onClose(){}});
+ const create=h(sheets.CreateSheet,{projects:w.form.projects,projectId:project,run:async()=>null,onClose(){},today});
  assert.match(create,/name="hours"/);assert.match(create,/step="0.25"/);assert.match(create,/type="date"/);assert.match(create,/value="18:00"/);assert.doesNotMatch(create,/นาที\)/);
  const t={...board.boardTasks(w)[0],option:{...board.boardTasks(w)[0].option,allowed:["status","report"],status:"in_progress"},status:"in_progress"};
  const report=h(sheets.ReportForm,{task:t,today,run:async()=>null,done(){}});
@@ -142,7 +142,9 @@ test("workspace: employee sees no team or queue, even when asked; manager sees v
  const staff=h(WorkProjectWorkspace,{...base,initial:workspace("employee",[task(1,"ready")]),view:"team"});
  assert.doesNotMatch(staff,/aria-label="มุมมอง"/);assert.doesNotMatch(staff,/กรองคน|ทำอันนี้ก่อน|คิวรอคนรับ|Bee/);assert.match(staff,/คอลัมน์งาน/);
  const lead=h(WorkProjectWorkspace,{...base,initial:workspace()});
- assert.match(lead,/aria-label="มุมมอง"/);assert.match(lead,/aria-selected="true"[^>]*>ทีม/);assert.match(lead,/aria-label="กรองคน"/);assert.match(lead,/ทำอันนี้ก่อน/);
+ assert.match(lead,/aria-label="มุมมอง"/);assert.match(lead,/aria-selected="true"[^>]*>งานถึงไหน/);assert.match(lead,/data-work-progress=""/);
+ const team=h(WorkProjectWorkspace,{...base,initial:workspace(),view:"team"});
+ assert.match(team,/aria-selected="true"[^>]*>ทีม/);assert.match(team,/aria-label="กรองคน"/);assert.match(team,/ทำอันนี้ก่อน/);
  assert.match(lead,/\+ งานใหม่/);assert.match(lead,/aria-live="polite"/);
  assert.match(h(WorkProjectWorkspace,{...base,initial:{state:"unavailable"}}),/โหลดข้อมูลไม่สำเร็จ/);
 });
@@ -167,7 +169,9 @@ test("simplify #2/#5: an empty project shows the first-task card and hides the f
  const base={submit:async()=>({ok:true}),reload:async()=>({state:"unavailable"})};
  const w=workspace("manager",[]);
  assert.ok(board.projectIsEmpty(w));assert.ok(!board.projectIsEmpty(workspace()));
- const html=h(WorkProjectWorkspace,{...base,initial:w});
+ const first=h(WorkProjectWorkspace,{...base,initial:w});
+ assert.match(first,/data-work-progress="empty"/);assert.match(first,/\+ สร้างงานแรก/);assert.doesNotMatch(first,/\+ งานใหม่/);
+ const html=h(WorkProjectWorkspace,{...base,initial:w,view:"team"});
  assert.match(html,/โปรเจกต์นี้ยังไม่มีงาน/);assert.match(html,/\+ สร้างงานแรก/);assert.match(html,/ขั้นตอนเริ่มโปรเจกต์/);
  assert.match(html,/ยังไม่มีงานให้สรุป/);assert.doesNotMatch(html,/\+ งานใหม่/);assert.doesNotMatch(html,/role="group" aria-label="กรองคน"/);
  const {PeopleCards,TEAM_FILTER_EMPTY}=load("components/work/WorkWeeklyGrid.tsx");
@@ -184,7 +188,7 @@ test("simplify #6/#8: no duplicate visible project title; person cards say hours
  const team=h(load("components/work/WorkWeeklyGrid.tsx").PeopleCards,{people:board.teamPeople(workspace()),weekStart:week,week:"สัปดาห์นี้",today,onOpen(){}});
  assert.match(team,/งาน 45 \/ 40 ชม\./);assert.match(team,/เกิน 5 ชม\./);assert.match(team,/⚠ ติดปัญหา · <\/em>Task 3/);assert.match(team,/ดูรายวัน ▾/);
 });
-test("PR81 A/B/C/D: no scope on cards, the daily table shows ▾/▴, same-rank people by work hours, queue count pill",()=>{
+test("PR81 A/B/C/D: no scope on cards, the daily table shows ▾/▴, same-rank people by work hours, count pill (P1-03: on งานถึงไหน)",()=>{
  const grid=load("components/work/WorkWeeklyGrid.tsx");
  const many=board.teamPeople({...workspace(),rows:[row(ann,"Amy",480,2400),row(bee,"Zed",2100,2400),row(cat,"Kay",2100,2400)]});
  same(many.map(p=>p.row.label),["Kay","Zed","Amy"],"most work hours first, then by name");
@@ -196,6 +200,8 @@ test("PR81 A/B/C/D: no scope on cards, the daily table shows ▾/▴, same-rank 
  assert.match(fold,/ตารางรายวันทั้งทีม<span aria-hidden="true" data-fold="closed" class="group-open:hidden">▾<\/span><span aria-hidden="true" data-fold="open" class="hidden group-open:inline">▴<\/span><\/summary>/);
  const {WorkProjectWorkspace}=load("components/work/WorkProjectWorkspace.tsx");
  const html=h(WorkProjectWorkspace,{submit:async()=>({ok:true}),reload:async()=>({state:"unavailable"}),initial:workspace()});
- assert.match(html,/>คิว <span data-work-queue-count="" class="[^"]*bg-brand[^"]*">1<\/span><\/button>/);
- assert.doesNotMatch(h(WorkProjectWorkspace,{submit:async()=>({ok:true}),reload:async()=>({state:"unavailable"}),initial:{...workspace(),model:{...workspace().model,unassigned:[]}}}),/data-work-queue-count/);
+ // blocked (Task 3) + waiting for a check (Task 2)
+ assert.match(html,/>งานถึงไหน <span data-work-progress-count="" aria-label="ต้องดู 2 งาน" class="[^"]*bg-brand[^"]*">2<\/span><\/button>/);
+ const calm=workspace("manager",[task(1,"ready",{people:[pm]})]);
+ assert.doesNotMatch(h(WorkProjectWorkspace,{submit:async()=>({ok:true}),reload:async()=>({state:"unavailable"}),initial:calm}),/data-work-progress-count/);
 });

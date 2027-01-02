@@ -31,6 +31,17 @@ export function statusSetFromSignal(result: { data: unknown; error: unknown }): 
   return typeof result.data === "number" && Number.isSafeInteger(result.data) && result.data >= 1 ? "workroom" : null;
 }
 
+/** P1-03: the version number itself (SCHEMA 7). 0 = before 0038 (PGRST202), 1 = 0038, 2 = 0039.
+ * null = unknown (never guess). Screens that need 0039 fields (one-step create with a primary
+ * person, optional hours, work that needs no check) check FIELDS_VERSION. */
+export function schemaVersionFromSignal(result: { data: unknown; error: unknown }): number | null {
+  const set = statusSetFromSignal(result);
+  if (set === "legacy") return 0;
+  return set === "workroom" ? result.data as number : null;
+}
+export const FIELDS_VERSION = 2;
+export const hasTaskFields = (version: number | null | undefined) => typeof version === "number" && version >= FIELDS_VERSION;
+
 export const statusesFor = (set: StatusSet): readonly string[] => set === "workroom" ? workroomStatuses : legacyStatuses;
 /** A page opened before 0038 ran (or before its rollback) sends the other set's values. The server
  * answers with this and the page reloads (it always reloads after a command); no data changes. */
@@ -69,12 +80,16 @@ export const reviewDecisions: readonly string[] = ["done","changes_requested"];
 /** ownWork: the actor is an assignee of this task and not the Work owner (D6). A manager then gets no
  * approve / return buttons on review work. The browser cannot see who sent the work to review;
  * SQL refuses that case too, and the message says why (work-commands.ts). */
-export function statusTransitions(set: StatusSet, mode: "employee" | "manager", current: string, ownWork = false): string[] {
+/** directDone (0039 §8): in_progress → done for work that needs no check (requires_approval = false),
+ * for a PM or a person on the task. Only the form options set it (version 2 and the task's own flag). */
+export function statusTransitions(set: StatusSet, mode: "employee" | "manager", current: string, ownWork = false, directDone = false): string[] {
   const table = set === "workroom" ? workroomTransitions : legacyTransitions;
-  const next = Object.hasOwn(table, current) ? table[current] : [];
+  const base = Object.hasOwn(table, current) ? table[current] : [];
+  const direct = set === "workroom" && directDone && current === "in_progress";
+  const next = direct ? ["done", ...base] : base;
   if (mode === "manager") return set === "workroom" && current === "review" && ownWork ? next.filter(s => !reviewDecisions.includes(s)) : [...next];
   if (employeeFrozen[set].includes(current)) return [];
-  return next.filter(s => !employeeBlocked[set].includes(s));
+  return next.filter(s => (direct && s === "done") || !employeeBlocked[set].includes(s));
 }
 /** Status values an employee may send at all in this set (pre-check before the RPC). */
 export const employeeMaySet = (set: StatusSet, status: string) => !employeeBlocked[set].includes(status);

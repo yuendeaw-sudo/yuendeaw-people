@@ -1,15 +1,15 @@
 import { employeeMaySet, reviewDecisions, statusesFor, statusTransitions, type StatusSet } from "./work-status";
 // Work RPC input contract; database authorization remains authoritative.
 // No actor, role, or service credential is ever sent as an RPC argument.
-export const workOperations = ["create","editOwn","status","blocked","assign","unassign","reschedule","plan","report"] as const;
+export const workOperations = ["create","createTask","editOwn","status","blocked","assign","unassign","reschedule","plan","report"] as const;
 export type WorkOperation = typeof workOperations[number];
 export type WorkCommandMode = "employee" | "manager";
 type Args = Record<string, string | number | boolean | null>;
 export type WorkRpc = { name: string; args: Args };
 const managerOnly = new Set<WorkOperation>(["assign","unassign","reschedule"]);
 /** Moves for the card buttons. set = the server's work_schema_version() answer; null shows none. */
-export function nextWorkStatuses(mode: WorkCommandMode, current: string, set: StatusSet | null = "legacy", ownWork = false): string[] {
-  return set === null ? [] : statusTransitions(set, mode, current, ownWork);
+export function nextWorkStatuses(mode: WorkCommandMode, current: string, set: StatusSet | null = "legacy", ownWork = false, directDone = false): string[] {
+  return set === null ? [] : statusTransitions(set, mode, current, ownWork, directDone);
 }
 export function operationsFor(mode: WorkCommandMode): WorkOperation[] {
   return workOperations.filter(op => mode === "manager" || !managerOnly.has(op));
@@ -43,6 +43,17 @@ function reason(value: unknown): string {
   if (!s || [...s].length > BLOCKED_REASON_MAX) return invalid();
   return s;
 }
+/** P1-03 (0039): optional hours; empty = none ("ยังไม่มีข้อมูล"). */
+function optionalMins(value: unknown, min: number, max: number): number | null {
+  if (value === undefined || value === null || (typeof value === "string" && !value.trim())) return null;
+  return mins(value, min, max);
+}
+export const PRIORITIES = ["low","normal","high","urgent"] as const;
+function priority(value: unknown): string {
+  if (value === undefined || value === null || value === "") return "normal";
+  const s = str(value);
+  return (PRIORITIES as readonly string[]).includes(s) ? s : invalid();
+}
 function date(value: unknown): string {
   const s = str(value);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || s < "1900-01-01" || s > "9998-12-31") return invalid();
@@ -68,12 +79,23 @@ function schedule(v: Record<string,unknown>) {
 export function buildWorkRpc(mode: WorkCommandMode, op: WorkOperation, v: Record<string,unknown>, set: StatusSet | null = "legacy"): WorkRpc {
   if (!["employee","manager"].includes(mode) || !operationsFor(mode).includes(op)) return invalid();
   if (op === "create") return {name:"work_create_task",args:{p_project:uuid(v.project),p_title:title(v.title),p_minutes:mins(v.minutes,1,100800),...schedule(v)}};
+  // P1-03: one step on 0039 (work_create_task overload with p_primary). Hours are optional. An employee
+  // never names a person: SQL makes the creator the primary. The server sends this only on version 2.
+  if (op === "createTask") {
+    const who = v.primary === undefined || v.primary === null || v.primary === "" ? null : uuid(v.primary);
+    if (mode === "employee" && who !== null) return invalid();
+    return {name:"work_create_task",args:{p_project:uuid(v.project),p_title:title(v.title),p_primary:who,
+      p_estimate_minutes:optionalMins(v.minutes,1,100800),p_priority:priority(v.priority),...schedule(v)}};
+  }
   const p_task = uuid(v.task);
   switch (op) {
     case "editOwn": return {name:"work_edit_own_task",args:{p_task,p_title:title(v.title),p_minutes:mins(v.minutes,1,100800),...schedule(v)}};
     case "status": {
       const p_status = str(v.status);
-      if (set === null || !statusesFor(set).includes(p_status) || (mode==="employee" && !employeeMaySet(set,p_status))) return invalid();
+      // direct: the page offered in_progress → done for work that needs no check (0039). Only a pre-check;
+      // SQL refuses it unless the task really has requires_approval = false.
+      const direct = set === "workroom" && p_status === "done" && v.direct === "1";
+      if (set === null || !statusesFor(set).includes(p_status) || (mode==="employee" && !direct && !employeeMaySet(set,p_status))) return invalid();
       return {name:"work_set_task_status",args:{p_task,p_status}};
     }
     case "blocked": {

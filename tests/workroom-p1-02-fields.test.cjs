@@ -17,7 +17,7 @@ const noop=()=>{};
 const id=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const actor=id(1),other=id(2),project=id(3);
 const week="2026-12-07",now="2026-12-10T12:00:00Z";
-// 0039 snapshot rows also carry task_no, priority, requires_approval and role; the web ignores them for now.
+// 0039 snapshot rows also carry task_no, priority, requires_approval and role (read since P1-03).
 const task=(n,s,minutes,extra={})=>({id:id(100+n),project_id:project,title:"Fixture "+n,status:s,estimate_minutes:minutes,start_at:null,
   due_at:"2026-12-12T10:00:00Z",updated_at:now,created_by:actor,self_editable:false,task_no:n,priority:"normal",requires_approval:true,...extra});
 const raw=(tasks,assignments,mode="manager",days=[])=>({complete:true,actorId:actor,mode,projects:[{id:project,name:"Fixture project"}],tasks,
@@ -92,13 +92,13 @@ const estimates=html=>[...html.matchAll(/data-task-estimate=""[^>]*>([^<]*)</g)]
 test("page: one task without hours, the page still loads in every view and shows ยังไม่มีข้อมูล, not 0 ชม.",()=>{
   const {WorkProjectWorkspace}=load("components/work/WorkProjectWorkspace.tsx");
   const base={submit:async()=>({ok:true}),reload:async()=>({state:"unavailable"})};
-  for(const [mode,views] of [["manager",["mine","team","queue"]],["employee",["mine"]]]){
+  for(const [mode,views] of [["manager",["progress","mine","team"]],["employee",["mine"]]]){
     const {w}=ready(mixed(mode),mode);
     for(const view of views){
       const html=h(WorkProjectWorkspace,{...base,initial:w,view});
       assert.doesNotMatch(html,/โหลดข้อมูลไม่สำเร็จ/,mode+" "+view);
       // The PM's own list ("mine") holds only their own tasks; task 1 is person B's.
-      if(mode==="employee"||view==="team") assert.match(html,/Fixture 1/,mode+" "+view);
+      if(mode==="employee"||view==="team"||view==="progress") assert.match(html,/Fixture 1/,mode+" "+view);
       for(const text of estimates(html)) assert.notEqual(text,"0 ชม.",mode+" "+view);
     }
   }
@@ -114,8 +114,9 @@ test("page: one task without hours, the page still loads in every view and shows
   assert.deepEqual(estimates(h(WorkTaskFacts,{task:t1,today:"2026-12-10",people:null,week})),["ยังไม่มีข้อมูล"]);
   // The page with only a task without hours (nothing else to fall back on).
   const lone=ready(raw([task(1,"todo",null)],[]));
-  assert.match(h(WorkProjectWorkspace,{...base,initial:lone.w,view:"queue"}),/Fixture 1/);
-  assert.deepEqual(estimates(h(WorkProjectWorkspace,{...base,initial:lone.w,view:"queue"})),["ชั่วโมง: ยังไม่มีข้อมูล"]);
+  // P1-03: "งานถึงไหน" (formerly the queue tab) lists it without any hours figure, never "0 ชม.".
+  const progress=h(WorkProjectWorkspace,{...base,initial:lone.w,view:"progress"});
+  assert.match(progress,/Fixture 1/);assert.match(progress,/data-progress-group="noone"/);assert.doesNotMatch(progress,/0 ชม\./);
 });
 test("forms: assigning or editing a task without hours starts with an empty hours box",()=>{
   const sheets=load("components/work/WorkSheets.tsx");

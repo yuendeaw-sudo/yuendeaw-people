@@ -1,6 +1,6 @@
 const assert=require("node:assert/strict");
 const {chromium}=require(process.env.WORK_BROWSER_DRIVER+"/node_modules/playwright");
-const url="http://127.0.0.1:4173/";
+const url=process.env.WORK_BROWSER_URL||"http://127.0.0.1:4173/";
 const manager="00000000-0000-4000-8000-000000000001";
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const sheetOf=page=>page.locator("[data-work-sheet]");
@@ -18,10 +18,13 @@ async function create(page,title,hours="2"){
  await page.locator("button:visible",{hasText:/^\+ (งานใหม่|สร้างงานแรก)$/}).click();
  const sheet=sheetOf(page);
  await sheet.getByLabel("ชื่องาน",{exact:true}).fill(title);
- await sheet.locator("[name=hours]").fill(hours);
+ // P1-03: hours sit under "เพิ่มเติม" (folded).
+ if(hours!==null){await sheet.locator("[data-create-more] summary").click();await sheet.locator("[name=hours]").fill(hours);}
  await sheet.getByRole("button",{name:"สร้างงาน",exact:true}).click();
 }
 async function view(page,name){await page.getByRole("tablist",{name:"มุมมอง"}).getByRole("tab",{name}).click();}
+const groupOf=(page,key)=>page.locator(`[data-progress-group=${key}]`);
+const rowOf=(page,title)=>page.locator("article[data-progress-task]").filter({has:page.getByText(title,{exact:true})});
 async function openTask(page,title){
  const button=cardOf(page,title).getByRole("button",{name:title,exact:true});
  await button.click();
@@ -56,7 +59,12 @@ async function watchConfetti(page){
    const page=await browser.newPage({viewport:{width,height:900}});
    const errors=[];page.on("pageerror",e=>errors.push(String(e)));
    await page.goto(url);await ready(page);
-   assert.equal(await page.getByRole("tab",{name:"ทีม",exact:true}).getAttribute("aria-selected"),"true","PM opens on ทีม");
+   assert.equal(await page.getByRole("tab",{name:/^งานถึงไหน/}).getAttribute("aria-selected"),"true","PM opens on งานถึงไหน");
+   await page.locator("[data-work-progress]").waitFor();
+   await noOverflow(page,"progress view");
+   await view(page,"ทีม");
+   await page.waitForURL(/view=team/);
+   await page.locator("[data-work-late-note]").waitFor();
    const grid=page.locator("section[aria-labelledby=work-team-heading]");
    // RAINBOW simplify: one "ทำอันนี้ก่อน" card, person cards on every width; the daily table is folded on wide screens only.
    await grid.locator("[data-work-focus]").waitFor();
@@ -74,19 +82,19 @@ async function watchConfetti(page){
    assert.equal(await page.locator('a[aria-label="สัปดาห์ถัดไป"]').count(),0,"week links are disabled while saving");
    await closed(page);
    await page.waitForFunction(()=>document.querySelector("#work-navigation-project")?.disabled===false);
-   await view(page,/^คิว/);
-   await page.waitForURL(/view=queue/);
-   const queue=page.locator("section[aria-labelledby=work-queue-heading]");
-   await queue.getByRole("article",{name}).waitFor();
-   await noOverflow(page,"queue view");
-   // Queue → assign in 3 taps or fewer: ส่งให้…, (pick person), มอบงาน.
-   await page.getByRole("button",{name:"ส่งให้… "+name,exact:true}).click();
+   await view(page,/^งานถึงไหน/);
+   await page.waitForURL(/view=progress/);
+   await groupOf(page,"noone").getByRole("article",{name}).waitFor();
+   await noOverflow(page,"progress view with work nobody has");
+   // Nobody's work → assign in 3 taps or fewer: เลือกคนทำ, (pick person), มอบงาน.
+   await page.getByRole("button",{name:"เลือกคนทำ "+name,exact:true}).click();
    let sheet=sheetOf(page);
    await sheet.getByRole("radio",{name:/Fixture A/}).check();
    assert.equal(await sheet.locator("[name=hours]").inputValue(),"2","hours default to the estimate");
    await sheet.getByRole("button",{name:"มอบงาน",exact:true}).click();
    await closed(page);
-   await page.locator("#work-view-panel").getByText("คิวว่างเกลี้ยง ✨",{exact:true}).waitFor();
+   await groupOf(page,"noone").waitFor({state:"detached"});
+   await groupOf(page,"notStarted").getByRole("article",{name}).waitFor();
    await view(page,"งานฉัน");
    await cardOf(page,name).waitFor();
    assert.equal(await column(page,name),"ต้องทำ");
@@ -118,7 +126,7 @@ async function watchConfetti(page){
    assert.equal(await fact(sheetOf(page),"แผนสัปดาห์นี้").innerText(),"1.5 ชม.");
    await sheetOf(page).getByRole("button",{name:"ปิด",exact:true}).click();
    await sheetOf(page).waitFor({state:"detached"});
-   console.log("Synthetic browser PM queue assign, daily plan and refused plan passed at "+width+"px");
+   console.log("Synthetic browser PM progress assign, daily plan and refused plan passed at "+width+"px");
    sheet=await manage(page,name,"เปลี่ยนกำหนดส่ง");
    form=sheet.getByRole("form",{name:"เปลี่ยนกำหนดส่ง"});
    await form.locator("[name=start]").fill("2026-12-07T09:00");
@@ -154,10 +162,10 @@ async function watchConfetti(page){
    await form.getByRole("button",{name:"ถอนออกจากงาน",exact:true}).click();
    await closed(page);
    assert.equal(await cardOf(page,name).count(),0);
-   await view(page,/^คิว/);
-   await queue.getByRole("article",{name}).waitFor();
+   await view(page,/^งานถึงไหน/);
+   await groupOf(page,"noone").getByRole("article",{name}).waitFor();
    console.log("Synthetic browser PM schedule round-trip, invalid date, clear and withdrawal passed at "+width+"px");
-   await page.getByRole("button",{name:"ส่งให้… "+name,exact:true}).click();
+   await page.getByRole("button",{name:"เลือกคนทำ "+name,exact:true}).click();
    await sheetOf(page).getByRole("radio",{name:/Fixture A/}).check();
    await sheetOf(page).getByRole("button",{name:"มอบงาน",exact:true}).click();
    await closed(page);
@@ -223,7 +231,7 @@ async function watchConfetti(page){
    assert.equal(await own.getByRole("tablist",{name:"มุมมอง"}).count(),0);
    assert.equal(await own.getByText("Fixture A",{exact:false}).count(),0);
    assert.equal(await own.locator("section[aria-labelledby=work-team-heading]").count(),0);
-   assert.equal(await own.getByRole("button",{name:/^ส่งให้/}).count(),0);
+   assert.equal(await own.getByRole("button",{name:/^(ส่งให้|เลือกคนทำ)/}).count(),0);
    await cardOf(own,"Fixture task").waitFor();
    assert.equal(await status(own,"Fixture task"),"กำลังทำ");
    await noOverflow(own,"employee page");
@@ -267,5 +275,45 @@ async function watchConfetti(page){
    await own.close();
   }
   console.log("Synthetic browser denied refresh and employee scope passed");
+  // P1-03 on a 0039 database: 3-field create with a person, folded extras, groups, 4 steps, direct done.
+  for(const width of [1280,390]){
+   const page=await browser.newPage({viewport:{width,height:900}});
+   const errors=[];page.on("pageerror",e=>errors.push(String(e)));
+   await page.goto(url+"?v=2");await ready(page);
+   await page.locator("[data-work-progress]").waitFor();
+   await page.locator("button:visible",{hasText:/^\+ งานใหม่$/}).click();
+   let sheet=sheetOf(page);
+   await sheet.getByLabel("ชื่องาน",{exact:true}).fill("Fixture v2 "+width);
+   assert.equal(await sheet.locator("[name=hours]").isVisible(),false,"hours start folded under เพิ่มเติม");
+   const who=sheet.getByRole("radiogroup",{name:"ใครทำ"});
+   await who.getByText("Fixture B",{exact:true}).click();
+   assert.equal(await who.getByRole("radio",{name:"Fixture B",exact:true}).isChecked(),true);
+   await sheet.getByRole("button",{name:"พรุ่งนี้",exact:true}).click();
+   assert.equal(await sheet.locator("[name=dueDate]").inputValue(),"2026-12-11");
+   await noOverflow(page,"create sheet v2");
+   if(width===390&&process.env.WORK_BROWSER_SHOTS)await page.screenshot({path:process.env.WORK_BROWSER_SHOTS+"/create-390.png",fullPage:false});
+   await sheet.getByRole("button",{name:"สร้างงาน",exact:true}).click();
+   await page.getByText("สร้าง “Fixture v2 "+width+"” และส่งให้ Fixture B แล้ว ✓").first().waitFor();
+   await closed(page);
+   const row=groupOf(page,"notStarted").getByRole("article",{name:"Fixture v2 "+width});
+   await row.waitFor();
+   assert.match(await row.innerText(),/Fixture B/);
+   assert.match(await row.innerText(),/พรุ่งนี้/);
+   await noOverflow(page,"progress view v2");
+   if(width===390&&process.env.WORK_BROWSER_SHOTS)await page.screenshot({path:process.env.WORK_BROWSER_SHOTS+"/progress-390.png",fullPage:true});
+   // Task sheet: 4 steps, one main button for a PM on someone else's work.
+   await row.getByRole("button").first().click();
+   sheet=sheetOf(page);
+   await sheet.locator("[data-task-steps=todo]").waitFor();
+   assert.deepEqual((await sheet.locator("[data-task-steps] li").allInnerTexts()).map(t=>t.replace(/\s*\(ตอนนี้\)/,"").trim()),["ยังไม่เริ่ม","กำลังทำ","รอตรวจ","เสร็จ"]);
+   assert.equal(await sheet.locator("[data-task-main] [role=group][aria-label=เปลี่ยนสถานะ] button").count(),1);
+   await noOverflow(page,"task sheet v2");
+   if(width===390&&process.env.WORK_BROWSER_SHOTS)await page.screenshot({path:process.env.WORK_BROWSER_SHOTS+"/task-sheet-390.png",fullPage:false});
+   await page.keyboard.press("Escape");
+   await sheetOf(page).waitFor({state:"detached"});
+   assert.deepEqual(errors,[]);
+   await page.close();
+   console.log("Synthetic browser 0039 create, progress groups and task sheet passed at "+width+"px");
+  }
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -1,6 +1,6 @@
 import { buildPersonalCapacity, type CapacitySource } from "./work-capacity";
 import { buildWorkReadModel, type WorkReadModel, type WorkStatus } from "./work-read-model";
-import { buildWorkFormOptions, type WorkFormOptions } from "./work-form-options";
+import { buildWorkFormOptions, defaultSchemaVersion, type WorkFormOptions } from "./work-form-options";
 import type { ProjectSnapshot } from "./work-project-snapshot";
 import { mondayOf } from "./work-labels";
 import { isClosedStatus, type StatusSet } from "./work-status";
@@ -12,17 +12,18 @@ export type WorkspaceDay={date:string;availableMinutes:number|null;plannedMinute
 export type TaskHours={assignedMinutes:number|null;pendingMinutes:number};
 export type WorkspaceRow={employeeId:string;label:string;availableMinutes:number|null;plannedMinutes:number|null;reportedMinutes:number;unplannedMinutes:number|null;pendingMinutes:number;taskHours:Record<string,TaskHours>;overloaded:boolean|null;days:WorkspaceDay[]};
 /** statusSet: what the database accepts on write (work_schema_version); null = unknown, status buttons hidden. */
-export type WorkWorkspace={state:"unavailable"}|{state:"ready";actorId:string;projectId:string;weekStart:string;todayWeek:string;statusSet:StatusSet|null;model:Extract<WorkReadModel,{state:"ready"}>;form:WorkFormOptions;rows:WorkspaceRow[];taskPeople:Record<string,string[]>};
+export type WorkWorkspace={state:"unavailable"}|{state:"ready";actorId:string;projectId:string;weekStart:string;todayWeek:string;statusSet:StatusSet|null;schemaVersion:number|null;model:Extract<WorkReadModel,{state:"ready"}>;form:WorkFormOptions;rows:WorkspaceRow[];taskPeople:Record<string,string[]>};
 const unavailable=():WorkWorkspace=>({state:"unavailable"});
 const key=(...parts:string[])=>JSON.stringify(parts);
 /** Build only on the server from already scoped data. No raw snapshot or HR leave rows are returned.
  * Capacity source must be authorized for exactly this roster and week; null stays unknown.
  * The caller must not mount a live route until hosted role/runtime acceptance.
  */
-export function buildWorkWorkspace(snapshot:ProjectSnapshot,weekStart:string,now:string,capacity:CapacitySource|null,statusSet:StatusSet|null="legacy",workOwner=false):WorkWorkspace{
+/** schemaVersion: work_schema_version() as a number (P1-03); by default derived from statusSet. */
+export function buildWorkWorkspace(snapshot:ProjectSnapshot,weekStart:string,now:string,capacity:CapacitySource|null,statusSet:StatusSet|null="legacy",workOwner=false,schemaVersion:number|null=defaultSchemaVersion(statusSet)):WorkWorkspace{
   if(snapshot.state!=="ready")return unavailable();
   try{
-    const form=buildWorkFormOptions(snapshot,now,statusSet,workOwner);
+    const form=buildWorkFormOptions(snapshot,now,statusSet,workOwner,schemaVersion);
     if(!form)return unavailable();
     const ineligible=new Set(snapshot.scope.mode==="manager"?snapshot.roster.filter(p=>!p.assignable).map(p=>p.employeeId):[]);
     // Company closures normally yield zero even with missing schedule. For a
@@ -66,7 +67,7 @@ export function buildWorkWorkspace(snapshot:ProjectSnapshot,weekStart:string,now
     const rows=model.workload.map(w=>({employeeId:w.employeeId,label:labels.get(w.employeeId)??"พนักงาน",availableMinutes:w.availableMinutes,plannedMinutes:w.plannedMinutes,unplannedMinutes:w.unplannedMinutes,pendingMinutes:pending.get(w.employeeId)??0,taskHours:taskHours.get(w.employeeId)??{},overloaded:w.overloaded,
       reportedMinutes:weeklyReported.get(w.employeeId)??0,days:w.days.map(d=>({...d,reportedMinutes:dailyReported.get(key(w.employeeId,d.date))??0,blocks:blocks.get(key(w.employeeId,d.date))??[]}))}));
     rows.sort((a,b)=>Number(b.overloaded===true)-Number(a.overloaded===true)||a.label.localeCompare(b.label,"th")||a.employeeId.localeCompare(b.employeeId));
-    return {state:"ready",actorId:snapshot.scope.actorId,projectId:snapshot.scope.projectIds[0],weekStart,todayWeek,statusSet,model,form,rows,taskPeople};
+    return {state:"ready",actorId:snapshot.scope.actorId,projectId:snapshot.scope.projectIds[0],weekStart,todayWeek,statusSet,schemaVersion,model,form,rows,taskPeople};
   }catch{return unavailable();}
 }
 export function filterWorkspaceTasks(workspace:Extract<WorkWorkspace,{state:"ready"}>,status:string,employee:string):string[]{
