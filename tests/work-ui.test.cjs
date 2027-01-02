@@ -22,20 +22,21 @@ function row(employeeId,label,planned,available,overDay=-1){
 const person=(pid,label,extra={})=>({id:pid,label,planned:[],...extra});
 function task(n,status,extra={}){
  const tid=id(100+n);
- return {card:{id:tid,projectId:project,projectName:"Fixture project",title:"Task "+n,status,estimateMinutes:120,dueDate:"2026-12-24",overdue:false,stale:false,assigneeCount:1,plannedMinutes:0,reportedMinutes:0,...extra.card},
-  option:{id:tid,label:"Task "+n,title:"Task "+n,status,minutes:120,start:"",due:"2026-12-24T18:00",allowed:extra.allowed??["status"],employees:{assign:extra.assign??[],unassign:[],plan:[]},reported:[]},people:extra.people??[ann]};
+ return {card:{id:tid,projectId:project,projectName:"Fixture project",title:"Task "+n,status,blocked:status==="blocked",estimateMinutes:120,dueDate:"2026-12-24",overdue:false,stale:false,assigneeCount:1,plannedMinutes:0,reportedMinutes:0,...extra.card},
+  option:{id:tid,label:"Task "+n,title:"Task "+n,status,statusSet:extra.set??"legacy",minutes:120,start:"",due:"2026-12-24T18:00",allowed:extra.allowed??["status"],employees:{assign:extra.assign??[],unassign:[],plan:[]},reported:[]},people:extra.people??[ann]};
 }
 function workspace(mode="manager",list=[task(1,"ready",{people:[pm]}),task(2,"review"),task(3,"blocked",{people:[bee]}),task(4,"backlog",{people:[],card:{assigneeCount:0,dueDate:"2026-12-22"},allowed:["status","assign"],assign:[person(ann,"Ann"),person(bee,"Bee"),person(cat,"Cat")]})]){
  const tasks=list.map(t=>t.card);
- return {state:"ready",actorId:mode==="manager"?pm:ann,projectId:project,weekStart:week,
+ return {state:"ready",actorId:mode==="manager"?pm:ann,projectId:project,weekStart:week,statusSet:"legacy",
   model:{state:"ready",mode,projects:[{id:project,name:"Fixture project"}],tasks,unassigned:mode==="manager"?tasks.filter(t=>t.assigneeCount===0):[],workload:[],dueThisWeek:3,overloaded:1,unknownCapacity:0,reportedByEmployee:[]},
-  form:{mode,projects:[{id:project,label:"Fixture project"}],tasks:list.map(t=>t.option),today},
+  form:{mode,statusSet:"legacy",projects:[{id:project,label:"Fixture project"}],tasks:list.map(t=>t.option),today},
   rows:[row(ann,"Ann",600,2400,3),row(bee,"Bee",2700,2400),row(cat,"Cat",600,2400),row(pm,"Pm",null,null)],
   taskPeople:Object.fromEntries(list.map(t=>[t.card.id,t.people]))};
 }
 
 test("status words and kanban columns follow spec B2/B6",()=>{
- same(Object.keys(labels.STATUS_LABEL).sort(),["approved","backlog","blocked","done","in_progress","ready","review","revision"]);
+ // P1-00: words for both status sets (legacy 8 + Workroom 8, 4 shared).
+ same(Object.keys(labels.STATUS_LABEL).sort(),["approved","backlog","blocked","cancelled","changes_requested","done","in_progress","ready","review","revision","todo","waiting"]);
  assert.equal(labels.statusLabel("review"),"รอตรวจ");assert.equal(labels.statusLabel("revision"),"ส่งกลับแก้");
  const col=s=>labels.kanbanColumn(s);
  same(["backlog","ready","blocked"].map(col),["todo","todo","todo"]);

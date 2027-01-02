@@ -1,16 +1,19 @@
 import { nextWorkStatuses, type WorkCommandMode, type WorkOperation } from "./work-commands";
 import type { ProjectSnapshot } from "./work-project-snapshot";
+import { isClosedStatus, reportableStatus, selfEditableStatus, type StatusSet } from "./work-status";
 
 export type WorkOption = {id:string;label:string};
 type DayMinutes = {date:string;minutes:number};
 export type WorkEmployeeOption = WorkOption & {allocationMinutes?:number;planned:readonly DayMinutes[];cleanupOnly?:boolean};
 export type WorkTaskOption = WorkOption & {
   status:string;title:string;minutes:number;start:string;due:string;
+  /** Status set for the buttons of this task (P1-00); null = unknown, no status moves. */
+  statusSet:StatusSet|null;
   allowed:readonly WorkOperation[];
   employees:Record<"assign"|"unassign"|"plan",readonly WorkEmployeeOption[]>;
   reported:readonly DayMinutes[];
 };
-export type WorkFormOptions = {mode:WorkCommandMode;projects:readonly WorkOption[];tasks:readonly WorkTaskOption[];today:string};
+export type WorkFormOptions = {mode:WorkCommandMode;statusSet:StatusSet|null;projects:readonly WorkOption[];tasks:readonly WorkTaskOption[];today:string};
 
 function bangkok(value:string):string{
   const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bangkok",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(value));
@@ -21,7 +24,7 @@ function bangkok(value:string):string{
  * SQL rechecks every mutation; options are not an authorization boundary.
  * Do not mount on a hosted route before QA and role acceptance.
  */
-export function buildWorkFormOptions(snapshot:ProjectSnapshot,now:string):WorkFormOptions|null{
+export function buildWorkFormOptions(snapshot:ProjectSnapshot,now:string,statusSet:StatusSet|null="legacy"):WorkFormOptions|null{
   if(snapshot.state!=="ready"||!Number.isFinite(Date.parse(now)))return null;
   const {scope,model,memberIds,taskDetails,roster,assignments,days,reported}=snapshot;
   const manager=scope.mode==="manager",actor=scope.actorId,member=memberIds.includes(actor);
@@ -36,8 +39,8 @@ export function buildWorkFormOptions(snapshot:ProjectSnapshot,now:string):WorkFo
   for(const d of reported){if(d.employee_id!==actor)continue;const rows=reportedByTask.get(d.task_id)??[];rows.push({date:d.work_date,minutes:d.reported_minutes});reportedByTask.set(d.task_id,rows);}
   const tasks=taskDetails.map(t=>{
     const rows=byTask.get(t.id)??[], own=rows.find(a=>a.employee_id===actor);
-    const open=t.status!=="approved"&&t.status!=="done";
-    const selfEditable=member&&t.created_by===actor&&t.self_editable&&rows.length===1&&!!own&&["backlog","ready"].includes(t.status);
+    const open=!isClosedStatus(t.status);
+    const selfEditable=member&&t.created_by===actor&&t.self_editable&&rows.length===1&&!!own&&selfEditableStatus(t.status);
     const byEmployee=new Map(rows.map(a=>[a.employee_id,a]));
     const options=roster.map(p=>({id:p.employeeId,label:p.label,allocationMinutes:byEmployee.get(p.employeeId)?.allocation_minutes,planned:plannedByTask.get(t.id)?.get(p.employeeId)??[]}));
     const assigned=options.filter(p=>p.allocationMinutes!==undefined);
@@ -49,15 +52,15 @@ export function buildWorkFormOptions(snapshot:ProjectSnapshot,now:string):WorkFo
     };
     const allowed:WorkOperation[]=[];
     if(selfEditable)allowed.push("editOwn");
-    if(nextWorkStatuses(scope.mode,t.status).length)allowed.push("status");
+    if(nextWorkStatuses(scope.mode,t.status,statusSet).length)allowed.push("status");
     if(manager)allowed.push("reschedule");
     if(employees.assign.length)allowed.push("assign");
     if(employees.unassign.length)allowed.push("unassign");
     if(employees.plan.length)allowed.push("plan");
-    if(member&&own&&["in_progress","review","revision","blocked"].includes(t.status))allowed.push("report");
-    return {id:t.id,label:t.title,title:t.title,status:t.status,minutes:t.estimate_minutes,
+    if(member&&own&&reportableStatus(t.status))allowed.push("report");
+    return {id:t.id,label:t.title,title:t.title,status:t.status,statusSet,minutes:t.estimate_minutes,
       start:t.start_at===null?"":bangkok(t.start_at),due:t.due_at===null?"":bangkok(t.due_at),
       allowed,employees,reported:reportedByTask.get(t.id)??[]};
   });
-  return {mode:scope.mode,projects:model.projects.map(p=>({id:p.id,label:p.name})),tasks,today:bangkok(now).slice(0,10)};
+  return {mode:scope.mode,statusSet,projects:model.projects.map(p=>({id:p.id,label:p.name})),tasks,today:bangkok(now).slice(0,10)};
 }

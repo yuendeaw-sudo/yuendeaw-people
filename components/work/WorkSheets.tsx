@@ -88,7 +88,8 @@ export function TaskSheet({ task, mode, today, weekStart, week, people, disabled
 }) {
   const [panel, setPanel] = useState<Panel | null>(initialPanel ?? null);
   const allowed = task.option?.allowed ?? [];
-  const actions = allowed.includes("status") ? statusActions(mode, task.status) : null;
+  const set = task.option?.statusSet ?? null;
+  const actions = allowed.includes("status") && set ? statusActions(mode, task.status, set) : null;
   const moves = actions ? [actions.primary, ...actions.secondary, actions.block].filter((a): a is StatusAction => a !== null) : [];
   const ops = OPS.filter(([op]) => allowed.includes(op));
   const option = task.option;

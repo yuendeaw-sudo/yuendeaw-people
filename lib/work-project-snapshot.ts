@@ -1,4 +1,5 @@
-import { buildWorkReadModel, workStatuses, type WorkSource, type WorkScope, type WorkReadModel, type WorkStatus } from "./work-read-model";
+import { buildWorkReadModel, type WorkSource, type WorkScope, type WorkReadModel } from "./work-read-model";
+import { isWorkStatus } from "./work-status";
 
 export type WorkRosterEntry = {employeeId:string;label:string;assignable:boolean};
 type TaskDetails = WorkSource["tasks"][number] & {start_at:string|null; created_by:string; self_editable:boolean};
@@ -31,11 +32,13 @@ export function decodeProjectSnapshot(raw:unknown,projectId:string,actorId:strin
     const roster=arr(s.roster).map(x=>{const p=record(x);check(typeof p.assignable==="boolean");return {employeeId:uuid(p.employee_id),label:str(p.label),assignable:p.assignable};});
     unique(roster.map(p=>p.employeeId));
     const taskDetails=arr(s.tasks).map(x=>{
-      const t=record(x),status=str(t.status);check(workStatuses.includes(status as WorkStatus)&&typeof t.self_editable==="boolean");
+      // P1-00: either status set is readable; is_blocked (0038) is optional until every snapshot sends it.
+      const t=record(x),status=str(t.status);check(isWorkStatus(status)&&typeof t.self_editable==="boolean");
+      check(t.is_blocked===undefined||typeof t.is_blocked==="boolean");
       const start=nullableTimestamp(t.start_at),due=nullableTimestamp(t.due_at);
       check(start===null||due===null||Date.parse(start)<=Date.parse(due));
-      return {id:uuid(t.id),project_id:uuid(t.project_id),title:str(t.title),status:status as WorkStatus,
-        estimate_minutes:num(t.estimate_minutes),start_at:start,due_at:due,updated_at:timestamp(t.updated_at),
+      return {id:uuid(t.id),project_id:uuid(t.project_id),title:str(t.title),status,
+        is_blocked:t.is_blocked===true,estimate_minutes:num(t.estimate_minutes),start_at:start,due_at:due,updated_at:timestamp(t.updated_at),
         created_by:uuid(t.created_by),self_editable:t.self_editable};
     });
     const assignments=arr(s.assignments).map(x=>{const a=record(x);return {task_id:uuid(a.task_id),employee_id:uuid(a.employee_id),allocation_minutes:num(a.allocation_minutes)};});

@@ -7,6 +7,7 @@ import { Confetti, useWorkEffects } from "./WorkEffects";
 import { CELEBRATIONS, WORK_TEXT, moveLabel, statusLabel, userMessage, weekPhrase, type StatusAction } from "@/lib/work-labels";
 import { assignCandidates, mineTasks, projectIsEmpty, queueTasks, teamCounts, teamFocus, teamPeople, viewsFor, boardTasks, type BoardTask, type WorkView } from "@/lib/work-board";
 import { buildWorkRpc, type WorkOperation, type WorkCommandResult } from "@/lib/work-commands";
+import { isClosedStatus } from "@/lib/work-status";
 import type { WorkWorkspace } from "@/lib/work-workspace";
 
 type Props = {
@@ -88,7 +89,7 @@ export function WorkProjectWorkspace({ initial, submit, reload, view: requested,
   /** Validate locally, send once, then always reload (the response may be lost). */
   const run: RunWork = async (op, input, saved = WORK_TEXT.saved) => {
     if (data.state !== "ready") return WORK_TEXT.invalidProject;
-    try { buildWorkRpc(data.model.mode, op, input); } catch { return "ข้อมูลไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง"; }
+    try { buildWorkRpc(data.model.mode, op, input, data.statusSet); } catch { return "ข้อมูลไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง"; }
     setBusy(true);
     let message: string | null;
     try {
@@ -119,7 +120,7 @@ export function WorkProjectWorkspace({ initial, submit, reload, view: requested,
     const message = await run("status", { task: task.id, status: action.status });
     setPending(null);
     if (message !== null) { setNotice({ text: message, tone: "error" }); return; }
-    if (action.status === "approved" || action.status === "done") {
+    if (action.status !== "cancelled" && isClosedStatus(action.status)) {
       const cheer = CELEBRATIONS[Math.floor(Math.random() * CELEBRATIONS.length)];
       setNotice({ text: WORK_TEXT.saved + " · " + cheer, tone: "ok" });
       if (effects.enabled) { setBurst(b => b + 1); try { navigator.vibrate?.(20); } catch { /* unsupported */ } }
@@ -166,6 +167,8 @@ export function WorkProjectWorkspace({ initial, submit, reload, view: requested,
         <button type="button" onClick={() => setSheet({ kind: "settings" })} className="inline-flex min-h-11 items-center gap-1 rounded-full border border-sand bg-surface px-3 text-sm font-semibold">{isOwner ? "⚙︎ ตั้งค่า" : "✨ ลูกเล่น"}</button>
       </div>
     </header>
+    {data.statusSet === null && <p role="status" data-work-status-unknown="" className="rounded-xl border border-amber bg-amber-soft p-3 text-sm text-amber-ink">{WORK_TEXT.statusUnknown}{" "}
+      <button type="button" onClick={() => window.location.reload()} className="min-h-11 font-semibold underline">โหลดหน้าใหม่</button></p>}
     {views.length > 1 && <div role="tablist" aria-label="มุมมอง" className="grid grid-cols-3 gap-1 rounded-full bg-sand/60 p-1 sm:inline-grid sm:w-auto">
       {views.map((v, i) => <button key={v} ref={el => { viewTabs.current[i] = el; }} id={"work-view-" + v} type="button" role="tab" aria-selected={view === v} aria-controls="work-view-panel"
         tabIndex={view === v ? 0 : -1} onClick={() => chooseView(v)} onKeyDown={e => tabKeys(e, i, views.length, n => chooseView(views[n], true))}
