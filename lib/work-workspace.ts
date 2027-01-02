@@ -18,10 +18,10 @@ const key=(...parts:string[])=>JSON.stringify(parts);
  * Capacity source must be authorized for exactly this roster and week; null stays unknown.
  * The caller must not mount a live route until hosted role/runtime acceptance.
  */
-export function buildWorkWorkspace(snapshot:ProjectSnapshot,weekStart:string,now:string,capacity:CapacitySource|null,statusSet:StatusSet|null="legacy"):WorkWorkspace{
+export function buildWorkWorkspace(snapshot:ProjectSnapshot,weekStart:string,now:string,capacity:CapacitySource|null,statusSet:StatusSet|null="legacy",workOwner=false):WorkWorkspace{
   if(snapshot.state!=="ready")return unavailable();
   try{
-    const form=buildWorkFormOptions(snapshot,now,statusSet);
+    const form=buildWorkFormOptions(snapshot,now,statusSet,workOwner);
     if(!form)return unavailable();
     const ineligible=new Set(snapshot.scope.mode==="manager"?snapshot.roster.filter(p=>!p.assignable).map(p=>p.employeeId):[]);
     // Company closures normally yield zero even with missing schedule. For a

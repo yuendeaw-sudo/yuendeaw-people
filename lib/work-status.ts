@@ -32,6 +32,9 @@ export function statusSetFromSignal(result: { data: unknown; error: unknown }): 
 }
 
 export const statusesFor = (set: StatusSet): readonly string[] => set === "workroom" ? workroomStatuses : legacyStatuses;
+/** A page opened before 0038 ran (or before its rollback) sends the other set's values. The server
+ * answers with this and the page reloads (it always reloads after a command); no data changes. */
+export const STATUS_SET_CHANGED = "ระบบงานอัปเดตแล้ว กรุณาลองอีกครั้ง";
 
 const legacyTransitions: Record<string, readonly string[]> = {
   backlog:["ready","blocked"],ready:["in_progress","blocked"],in_progress:["review","blocked"],
@@ -59,10 +62,17 @@ const employeeBlocked: Record<StatusSet, readonly string[]> = {
 // Sources an employee cannot move out of (PM reopen / restore only).
 const employeeFrozen: Record<StatusSet, readonly string[]> = { legacy:[], workroom:["done","cancelled"] };
 
-export function statusTransitions(set: StatusSet, mode: "employee" | "manager", current: string): string[] {
+/** D6 (SCHEMA 3.3 interim, 3.5; 0038 §7): the decision moves out of review. SQL answers 42501 when
+ * the actor is an assignee of the task or was the latest to send it to review; the Work owner is exempt. */
+export const reviewDecisions: readonly string[] = ["done","changes_requested"];
+
+/** ownWork: the actor is an assignee of this task and not the Work owner (D6). A manager then gets no
+ * approve / return buttons on review work. The browser cannot see who sent the work to review;
+ * SQL refuses that case too, and the message says why (work-commands.ts). */
+export function statusTransitions(set: StatusSet, mode: "employee" | "manager", current: string, ownWork = false): string[] {
   const table = set === "workroom" ? workroomTransitions : legacyTransitions;
   const next = Object.hasOwn(table, current) ? table[current] : [];
-  if (mode === "manager") return [...next];
+  if (mode === "manager") return set === "workroom" && current === "review" && ownWork ? next.filter(s => !reviewDecisions.includes(s)) : [...next];
   if (employeeFrozen[set].includes(current)) return [];
   return next.filter(s => !employeeBlocked[set].includes(s));
 }

@@ -13,7 +13,7 @@ export type WorkSource = {
   // All assignment dates (not just the displayed week) must be included.
   complete: true;
   projects: readonly {id:string;name:string}[];
-  tasks: readonly {id:string;project_id:string;title:string;status:WorkStatus;estimate_minutes:number;due_at:string|null;updated_at:string;is_blocked?:boolean}[];
+  tasks: readonly {id:string;project_id:string;title:string;status:WorkStatus;estimate_minutes:number;due_at:string|null;updated_at:string;is_blocked?:boolean;blocked_reason?:string|null}[];
   assignments: readonly {task_id:string;employee_id:string;allocation_minutes:number}[];
   days: readonly {task_id:string;employee_id:string;work_date:string;planned_minutes:number}[];
   reported: readonly {task_id:string;employee_id:string;work_date:string;reported_minutes:number}[];
@@ -22,6 +22,8 @@ export type WorkTaskCard = {
   id:string; projectId:string; projectName:string; title:string; status:WorkStatus;
   /** Legacy "blocked" status or the Workroom is_blocked flag. */
   blocked:boolean;
+  /** Reason for the Workroom flag (0038); null for legacy "blocked" or no flag. */
+  blockedReason:string|null;
   estimateMinutes:number; dueDate:string|null; overdue:boolean; stale:boolean;
   assigneeCount:number|null; plannedMinutes:number; reportedMinutes:number;
 };
@@ -75,6 +77,7 @@ export function buildWorkReadModel(weekStart:string,now:string,scope:WorkScope,p
   const tasks=unique(source.tasks,t=>t.id);
   for(const t of tasks.values()){
     requireValid(projects.has(t.project_id)&&t.title.trim()&&isWorkStatus(t.status)&&(t.is_blocked===undefined||typeof t.is_blocked==="boolean"));
+    requireValid(t.blocked_reason===undefined||t.blocked_reason===null||(typeof t.blocked_reason==="string"&&t.is_blocked===true&&[...t.blocked_reason].length<=500));
     minutes(t.estimate_minutes,100800);instant(t.updated_at);if(t.due_at!==null) instant(t.due_at);
   }
   const assignments=unique(source.assignments,a=>key(a.task_id,a.employee_id));
@@ -116,7 +119,7 @@ export function buildWorkReadModel(weekStart:string,now:string,scope:WorkScope,p
   const cards=source.tasks.map(t=>{
     const dueDate=t.due_at===null?null:bangkokDate(t.due_at);
     return {id:t.id,projectId:t.project_id,projectName:projects.get(t.project_id)!.name,title:t.title,status:t.status,
-      blocked:isBlockedTask(t.status,t.is_blocked),estimateMinutes:t.estimate_minutes,dueDate,overdue:active(t.status)&&t.due_at!==null&&instant(t.due_at)<nowMs,
+      blocked:isBlockedTask(t.status,t.is_blocked),blockedReason:t.is_blocked===true&&typeof t.blocked_reason==="string"?t.blocked_reason:null,estimateMinutes:t.estimate_minutes,dueDate,overdue:active(t.status)&&t.due_at!==null&&instant(t.due_at)<nowMs,
       stale:active(t.status)&&nowMs-instant(t.updated_at)>=86400000,
       assigneeCount:scope.mode==="manager"?(taskAssignees.get(t.id)??0):null,
       plannedMinutes:plannedByTask.get(t.id)??0,reportedMinutes:reportedByTask.get(t.id)??0};

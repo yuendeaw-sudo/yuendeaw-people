@@ -34,9 +34,12 @@ export function mineTasks(w: Ready): BoardTask[] {
 }
 export function boardColumns(tasks: readonly BoardTask[], statusOf: (t: BoardTask) => string = t => t.status): Record<KanbanColumn, BoardTask[]> {
   const columns: Record<KanbanColumn, BoardTask[]> = { todo: [], doing: [], review: [], done: [] };
-  for (const t of tasks) columns[kanbanColumn(statusOf(t))].push(t);
+  for (const t of tasks) { const c = kanbanColumn(statusOf(t)); if (c) columns[c].push(t); }
   return columns;
 }
+/** Cancelled work: on no column, listed behind "ดูงานที่ยกเลิก (n)" (P1-01; full filter in P1-10). */
+export const cancelledTasks = (tasks: readonly BoardTask[], statusOf: (t: BoardTask) => string = t => t.status) =>
+  tasks.filter(t => statusOf(t) === "cancelled");
 export function queueTasks(w: Ready): BoardTask[] {
   const ids = new Set(w.model.unassigned.map(t => t.id));
   return boardTasks(w).filter(t => ids.has(t.id)).sort(byDue);

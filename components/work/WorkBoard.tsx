@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { StatusBadge } from "./WorkTaskOverview";
-import { KANBAN_COLUMNS, WORK_TEXT, dueWords, hoursText, statusActions, type KanbanColumn, type StatusAction } from "@/lib/work-labels";
-import { boardColumns, type BoardTask } from "@/lib/work-board";
+import { KANBAN_COLUMNS, WORK_TEXT, cancelledLink, dueWords, flagLabel, hoursText, statusActions, type KanbanColumn, type StatusAction } from "@/lib/work-labels";
+import { boardColumns, cancelledTasks, type BoardTask } from "@/lib/work-board";
 import { isClosedStatus } from "@/lib/work-status";
 import type { WorkCommandMode } from "@/lib/work-commands";
 
@@ -10,6 +10,8 @@ export type CardHandlers = {
   move: (task: BoardTask, action: StatusAction) => void;
   open: (task: BoardTask) => void;
   report: (task: BoardTask) => void;
+  /** P1-01: opens the task sheet on the "ติดปัญหา" panel (reason required, so never a one-tap move). */
+  flag?: (task: BoardTask) => void;
 };
 type Props = CardHandlers & {
   mode: WorkCommandMode; tasks: readonly BoardTask[]; today: string; disabled: boolean;
@@ -25,13 +27,16 @@ export function tabKeys(event: KeyboardEvent<HTMLElement>, index: number, count:
 }
 
 /** "งานฉัน": 4 columns; swipeable full-width columns below 1024px, side by side above. */
-export function WorkBoard({ mode, tasks, today, disabled, pending, popped, move, open, report }: Props) {
+export function WorkBoard({ mode, tasks, today, disabled, pending, popped, move, open, report, flag }: Props) {
   const id = useId();
   const [active, setActive] = useState(0);
   const scroller = useRef<HTMLDivElement>(null);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   const statusOf = (t: BoardTask) => pending?.taskId === t.id ? pending.status : t.status;
   const columns = boardColumns(tasks, statusOf);
+  // Cancelled work sits on no column; one link under "เสร็จ" opens the list (P1-01, full filter P1-10).
+  const cancelled = cancelledTasks(tasks, statusOf);
+  const [showCancelled, setShowCancelled] = useState(false);
   function select(i: number, focus = false) {
     setActive(i);
     const el = scroller.current;
@@ -61,9 +66,18 @@ export function WorkBoard({ mode, tasks, today, disabled, pending, popped, move,
         <ul className="space-y-2">
           {columns[c.id].map(t => <li key={t.id}><BoardCard task={t} status={statusOf(t)} mode={mode} today={today}
             disabled={disabled} moving={pending?.taskId === t.id} popped={popped === t.id}
-            move={move} open={open} report={report} nextColumn={() => select(Math.min(i + 1, KANBAN_COLUMNS.length - 1))} /></li>)}
+            move={move} open={open} report={report} flag={flag} nextColumn={() => select(Math.min(i + 1, KANBAN_COLUMNS.length - 1))} /></li>)}
         </ul>
         {!columns[c.id].length && <p className="rounded-lg border border-dashed border-sand p-4 text-center text-sm text-muted">ไม่มีงานในคอลัมน์นี้</p>}
+        {c.id === "done" && cancelled.length > 0 && <div data-work-cancelled="" className="mt-2">
+          <button type="button" aria-expanded={showCancelled} aria-controls={id + "-cancelled"} onClick={() => setShowCancelled(v => !v)}
+            className="min-h-11 w-full rounded-lg text-sm font-semibold text-muted underline underline-offset-2">{cancelledLink(cancelled.length)}</button>
+          {showCancelled && <ul id={id + "-cancelled"} aria-label="งานที่ยกเลิก" className="mt-2 space-y-2">
+            {cancelled.map(t => <li key={t.id}><BoardCard task={t} status={statusOf(t)} mode={mode} today={today}
+              disabled={disabled} moving={pending?.taskId === t.id} popped={popped === t.id}
+              move={move} open={open} report={report} flag={flag} nextColumn={() => undefined} /></li>)}
+          </ul>}
+        </div>}
       </section>)}
     </div>
     <p className="text-center text-xs text-muted lg:hidden">แตะหัวคอลัมน์หรือปัดซ้ายเพื่อดูคอลัมน์ถัดไป · ปัดการ์ดไปขวา = ปุ่มหลัก</p>
@@ -71,11 +85,11 @@ export function WorkBoard({ mode, tasks, today, disabled, pending, popped, move,
 }
 
 type CardProps = CardHandlers & { task: BoardTask; status: string; mode: WorkCommandMode; today: string; disabled: boolean; moving: boolean; popped: boolean; nextColumn: () => void };
-export function BoardCard({ task, status, mode, today, disabled, moving, popped, move, open, report, nextColumn }: CardProps) {
+export function BoardCard({ task, status, mode, today, disabled, moving, popped, move, open, report, flag, nextColumn }: CardProps) {
   const titleId = useId();
   const canStatus = task.option?.allowed.includes("status") ?? false;
   const set = task.option?.statusSet ?? null;
-  const actions = canStatus && set ? statusActions(mode, status, set) : { primary: null, secondary: [], block: null, waiting: status === "review" ? WORK_TEXT.waitingReview : null };
+  const actions = canStatus && set ? statusActions(mode, status, set, task.option?.ownWork ?? false) : { primary: null, secondary: [], block: null, waiting: status === "review" ? WORK_TEXT.waitingReview : null };
   const closed = isClosedStatus(status);
   const due = dueWords(task.dueDate, today, closed);
   const swipe = useRef<{ x: number; y: number; id: number } | null>(null);
@@ -134,6 +148,7 @@ export function BoardCard({ task, status, mode, today, disabled, moving, popped,
         className="min-h-11 rounded-full border border-sand bg-surface px-3 text-sm font-semibold disabled:opacity-50">{a.label}</button>)}
       <MoreMenu label={"ตัวเลือกเพิ่มเติม: " + task.title} disabled={moving} items={[
         ...(!moving && actions.block ? [{ label: "ติดปัญหา", run: () => move(task, actions.block!), disabled }] : []),
+        ...(!moving && flag && task.option?.allowed.includes("blocked") ? [{ label: flagLabel(task.blocked), run: () => flag(task), disabled }] : []),
         ...menuMoves.map(a => ({ label: a.label, run: () => move(task, a), disabled })),
         ...(task.option?.allowed.includes("report") ? [{ label: "บันทึกเวลา", run: () => report(task), disabled }] : []),
         { label: "ดูรายละเอียด", run: () => open(task), disabled: false },

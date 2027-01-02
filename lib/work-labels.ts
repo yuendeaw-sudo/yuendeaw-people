@@ -18,13 +18,16 @@ export const KANBAN_COLUMNS: readonly { id: KanbanColumn; label: string }[] = [
   { id: "review", label: "รอตรวจ" }, { id: "done", label: "เสร็จ" },
 ];
 /** Board column (SCHEMA 3.1). Workroom: waiting and changes_requested sit in "กำลังทำ".
- * cancelled is kept in "done" until P1-10 hides it behind a filter, so no task disappears. */
-export function kanbanColumn(status: string): KanbanColumn {
+ * cancelled is on no column (null): the board lists it behind "ดูงานที่ยกเลิก (n)" under
+ * "เสร็จ", so no task disappears. The full filter stays in P1-10. */
+export function kanbanColumn(status: string): KanbanColumn | null {
+  if (status === "cancelled") return null;
   if (status === "in_progress" || status === "waiting" || status === "changes_requested") return "doing";
   if (status === "review" || status === "revision") return "review";
-  if (status === "approved" || status === "done" || status === "cancelled") return "done";
+  if (status === "approved" || status === "done") return "done";
   return "todo";
 }
+export const cancelledLink = (count: number) => "ดูงานที่ยกเลิก (" + count + ")";
 
 /** Words for moving a task to a status, shown on buttons and in the undo bar. */
 const ACTION_LABEL: Record<string, string> = {
@@ -33,14 +36,17 @@ const ACTION_LABEL: Record<string, string> = {
   todo: "พร้อมทำ", waiting: "รอคนอื่น", changes_requested: "ส่งกลับแก้", cancelled: "ยกเลิกงาน", backlog: "กลับไปรอวางแผน",
 };
 export type StatusAction = { status: string; label: string };
+/** Words for the flag command (P1-01): the same button edits or clears a flag that is already up. */
+export const flagLabel = (blocked: boolean) => blocked ? "แก้/ปลดป้ายติดปัญหา" : "ติดปัญหา…";
 const action = (status: string, label = ACTION_LABEL[status] ?? statusLabel(status)): StatusAction => ({ status, label });
 
 /** Card buttons derived only from the existing nextWorkStatuses(); never adds a transition.
  * primary: the one main button. secondary: other moves (except "blocked", which lives in ⋯).
  * waiting: text shown instead of a button (employee review).
- * set: the server's status set (P1-00). Workroom has no "blocked" move: the flag comes with P1-01. */
-export function statusActions(mode: WorkCommandMode, status: string, set: StatusSet = "legacy"): { primary: StatusAction | null; secondary: StatusAction[]; block: StatusAction | null; waiting: string | null } {
-  const next = nextWorkStatuses(mode, status, set);
+ * set: the server's status set (P1-00). Workroom has no "blocked" move: the "ติดปัญหา" flag is its
+ * own command (op "blocked" → work_set_blocked, P1-01) and needs a reason, so it opens the task sheet. */
+export function statusActions(mode: WorkCommandMode, status: string, set: StatusSet = "legacy", ownWork = false): { primary: StatusAction | null; secondary: StatusAction[]; block: StatusAction | null; waiting: string | null } {
+  const next = nextWorkStatuses(mode, status, set, ownWork);
   const has = (s: string) => next.includes(s);
   let primary: StatusAction | null = null;
   if (set === "workroom") {
@@ -52,7 +58,8 @@ export function statusActions(mode: WorkCommandMode, status: string, set: Status
     else if (status === "review" && has("done")) primary = action("done", "ผ่าน ✓");
     const word: Record<string, string> = { in_progress: status === "review" ? "ถอนการส่งตรวจ" : status === "done" ? "เปิดงานใหม่" : ACTION_LABEL.in_progress, backlog: status === "cancelled" ? "กู้คืนงาน" : ACTION_LABEL.backlog };
     const secondary = next.filter(s => s !== primary?.status).map(s => action(s, word[s]));
-    const waiting = status === "review" && !primary ? "รอหัวหน้าตรวจ" : null;
+    // D6: a PM who does this work waits for another PM or the Work owner.
+    const waiting = status === "review" && !primary ? (mode === "manager" && ownWork ? WORK_TEXT.waitingOtherReview : WORK_TEXT.waitingReview) : null;
     return { primary, secondary, block: null, waiting };
   }
   if (status === "backlog" && has("ready")) primary = action("ready");
@@ -224,6 +231,7 @@ export const WORK_TEXT = {
   emptyBoard: "โต๊ะว่าง ☕ ยังไม่มีงานในสัปดาห์นี้",
   emptyQueue: "คิวว่างเกลี้ยง ✨",
   waitingReview: "รอหัวหน้าตรวจ",
+  waitingOtherReview: "รอหัวหน้าคนอื่นตรวจ (คุณเป็นคนทำงานนี้)",
   statusUnknown: "ยังยืนยันรุ่นของระบบงานไม่ได้ จึงซ่อนปุ่มเปลี่ยนสถานะไว้ก่อน กรุณาโหลดหน้าใหม่",
 } as const;
 export const CELEBRATIONS = ["ปิดไปอีกงาน! 🎉", "เคลียร์! ไปเติมกาแฟได้ ☕", "เยี่ยม งานนี้จบแล้ว ✨"] as const;

@@ -12,6 +12,7 @@ export function WorkTaskFacts({ task, today, people, week = "สัปดาห�
   return <div className="space-y-2">
     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 break-words text-sm">
       <dt className="text-muted">สถานะ</dt><dd><StatusBadge status={task.status} blocked={task.blocked && task.status !== "blocked"} /></dd>
+      {task.blockedReason && <><dt className="text-muted">ติดปัญหาเพราะ</dt><dd data-work-blocked-reason="" className="whitespace-pre-line font-semibold text-red-800">{task.blockedReason}</dd></>}
       <dt className="text-muted">โปรเจกต์</dt><dd>{task.projectName}</dd>
       <dt className="text-muted">กำหนดส่ง</dt><dd className={due.overdue ? "font-semibold text-red-700" : ""}>{due.text}</dd>
       <dt className="text-muted">ประมาณการทั้งงาน</dt><dd>{hoursText(task.estimateMinutes)}</dd>
