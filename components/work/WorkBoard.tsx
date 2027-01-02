@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { StatusBadge } from "./WorkTaskOverview";
-import { KANBAN_COLUMNS, WORK_TEXT, cancelledLink, dueWords, flagLabel, hoursText, statusActions, type KanbanColumn, type StatusAction } from "@/lib/work-labels";
+import { KANBAN_COLUMNS, WORK_TEXT, cancelledLink, dueWords, estimateText, flagLabel, statusActions, type KanbanColumn, type StatusAction } from "@/lib/work-labels";
 import { boardColumns, cancelledTasks, type BoardTask } from "@/lib/work-board";
 import { isClosedStatus } from "@/lib/work-status";
 import type { WorkCommandMode } from "@/lib/work-commands";
@@ -137,7 +137,7 @@ export function BoardCard({ task, status, mode, today, disabled, moving, popped,
       <span aria-hidden="true">·</span>
       <span className={due.overdue ? "font-semibold text-red-700" : ""}>{due.text}</span>
       <span aria-hidden="true">·</span>
-      <span>{hoursText(task.estimateMinutes)}</span>
+      <span data-task-estimate="">{estimateText(task.estimateMinutes, true)}</span>
       {moving && <span className="font-semibold text-ink">กำลังย้าย…</span>}
     </p>
     <div className="mt-2 flex flex-wrap items-center gap-2">

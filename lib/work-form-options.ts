@@ -4,9 +4,11 @@ import { isClosedStatus, reportableStatus, selfEditableStatus, type StatusSet } 
 
 export type WorkOption = {id:string;label:string};
 type DayMinutes = {date:string;minutes:number};
-export type WorkEmployeeOption = WorkOption & {allocationMinutes?:number;planned:readonly DayMinutes[];cleanupOnly?:boolean};
+/** allocationMinutes: undefined = not on the task; null = on it without hours (0039). */
+export type WorkEmployeeOption = WorkOption & {allocationMinutes?:number|null;planned:readonly DayMinutes[];cleanupOnly?:boolean};
 export type WorkTaskOption = WorkOption & {
-  status:string;title:string;minutes:number;start:string;due:string;
+  /** null = no hours yet (0039). */
+  status:string;title:string;minutes:number|null;start:string;due:string;
   /** Status set for the buttons of this task (P1-00); null = unknown, no status moves. */
   statusSet:StatusSet|null;
   /** D6: the actor is a PM assigned to this task and not the Work owner (no approve / return buttons). */
@@ -54,7 +56,8 @@ export function buildWorkFormOptions(snapshot:ProjectSnapshot,now:string,statusS
     const employees={
       assign:eligible,
       unassign:manager&&open?assigned.filter(p=>p.planned.length===0&&!staysOn(p.id)):[],
-      plan:open?(manager?assigned.map(p=>eligibleIds.has(p.id)?p:{...p,label:p.label+" (ลดหรือล้างเวลาเดิมเท่านั้น)",cleanupOnly:true}):selfEditable?assigned.filter(p=>p.id===actor):[]):[],
+      // 0039: days need the person's hours first (work_set_assignment_day refuses an empty one).
+      plan:open?(manager?assigned.filter(p=>p.allocationMinutes!==null).map(p=>eligibleIds.has(p.id)?p:{...p,label:p.label+" (ลดหรือล้างเวลาเดิมเท่านั้น)",cleanupOnly:true}):selfEditable?assigned.filter(p=>p.id===actor&&p.allocationMinutes!==null):[]):[],
     };
     const allowed:WorkOperation[]=[];
     if(selfEditable)allowed.push("editOwn");

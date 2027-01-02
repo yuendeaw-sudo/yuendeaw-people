@@ -119,7 +119,7 @@ export function TaskSheet({ task, mode, today, weekStart, week, people, disabled
 
 function EditOwnForm({ task, run, done }: { task: BoardTask; run: RunWork; done: () => void }) {
   const option = task.option!;
-  const [hours, setHours] = useState(String(minutesToHours(option.minutes)));
+  const [hours, setHours] = useState(option.minutes === null ? "" : String(minutesToHours(option.minutes)));
   const { busy, error, setError, send } = useSend(run, done);
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -258,7 +258,8 @@ export function AssignSheet({ task, candidates, week, run, onClose }: { task: Bo
   const [employee, setEmployee] = useState(candidates[0]?.id ?? "");
   const chosen = candidates.find(c => c.id === employee) ?? null;
   const [hours, setHours] = useState<string | null>(null);
-  const value = hours ?? String(minutesToHours(chosen?.allocationMinutes ?? task.estimateMinutes));
+  const start = chosen?.allocationMinutes ?? task.estimateMinutes;
+  const value = hours ?? (start === null ? "" : String(minutesToHours(start)));
   const minutes = hoursToMinutes(value);
   // R3-4: the change from what this person holds now; negative when hours go down.
   const add = minutes === null ? 0 : minutes - (chosen?.allocationMinutes ?? 0);

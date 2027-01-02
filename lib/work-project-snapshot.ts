@@ -13,6 +13,8 @@ function arr(x:unknown):unknown[]{check(Array.isArray(x));return x;}
 function str(x:unknown):string{check(typeof x==="string"&&x.trim());return x;}
 function uuid(x:unknown):string{const s=str(x);check(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s));return s;}
 function num(x:unknown):number{check(typeof x==="number"&&Number.isSafeInteger(x));return x;}
+// P1-02 (0039): hours may be empty. A snapshot from before 0039 always sends a number.
+function nullableNum(x:unknown):number|null{return x===null?null:num(x);}
 function timestamp(x:unknown):string{const s=str(x);check(/T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(s)&&Number.isFinite(Date.parse(s)));return s;}
 function nullableTimestamp(x:unknown):string|null{return x===null?null:timestamp(x);}
 function unique(ids:readonly string[]){check(new Set(ids).size===ids.length);}
@@ -40,10 +42,10 @@ export function decodeProjectSnapshot(raw:unknown,projectId:string,actorId:strin
       const start=nullableTimestamp(t.start_at),due=nullableTimestamp(t.due_at);
       check(start===null||due===null||Date.parse(start)<=Date.parse(due));
       return {id:uuid(t.id),project_id:uuid(t.project_id),title:str(t.title),status,
-        is_blocked:t.is_blocked===true,blocked_reason:t.is_blocked===true&&typeof t.blocked_reason==="string"?t.blocked_reason:null,estimate_minutes:num(t.estimate_minutes),start_at:start,due_at:due,updated_at:timestamp(t.updated_at),
+        is_blocked:t.is_blocked===true,blocked_reason:t.is_blocked===true&&typeof t.blocked_reason==="string"?t.blocked_reason:null,estimate_minutes:nullableNum(t.estimate_minutes),start_at:start,due_at:due,updated_at:timestamp(t.updated_at),
         created_by:uuid(t.created_by),self_editable:t.self_editable};
     });
-    const assignments=arr(s.assignments).map(x=>{const a=record(x);return {task_id:uuid(a.task_id),employee_id:uuid(a.employee_id),allocation_minutes:num(a.allocation_minutes)};});
+    const assignments=arr(s.assignments).map(x=>{const a=record(x);return {task_id:uuid(a.task_id),employee_id:uuid(a.employee_id),allocation_minutes:nullableNum(a.allocation_minutes)};});
     const days=arr(s.days).map(x=>{const d=record(x);return {task_id:uuid(d.task_id),employee_id:uuid(d.employee_id),work_date:str(d.work_date),planned_minutes:num(d.planned_minutes)};});
     const reported=arr(s.reported).map(x=>{const d=record(x);return {task_id:uuid(d.task_id),employee_id:uuid(d.employee_id),work_date:str(d.work_date),reported_minutes:num(d.reported_minutes)};});
     check(taskDetails.length+assignments.length+days.length+reported.length+memberIds.length+roster.length<=20000);
