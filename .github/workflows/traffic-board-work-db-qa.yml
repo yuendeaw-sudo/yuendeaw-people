@@ -12,6 +12,8 @@ on:
       - 'supabase/rollback/0037_*'
       - 'supabase/migrations/0038_workroom_task_status.sql'
       - 'supabase/rollback/0038_*'
+      - 'supabase/migrations/0039_workroom_task_fields.sql'
+      - 'supabase/rollback/0039_*'
       - '.github/workflows/traffic-board-work-db-qa.yml'
   pull_request:
     paths:
@@ -24,6 +26,8 @@ on:
       - 'supabase/rollback/0037_*'
       - 'supabase/migrations/0038_workroom_task_status.sql'
       - 'supabase/rollback/0038_*'
+      - 'supabase/migrations/0039_workroom_task_fields.sql'
+      - 'supabase/rollback/0039_*'
       - '.github/workflows/traffic-board-work-db-qa.yml'
 permissions:
   contents: read
@@ -94,3 +98,10 @@ jobs:
         env:
           PGPASSWORD: disposable-fixture-only
         run: psql -h 127.0.0.1 -U postgres -d work_test -v ON_ERROR_STOP=1 -f tests/people-work/workroom-status.sql
+      # Same job, fresh database: saves a runner start on the Actions budget.
+      - name: "WORKROOM-P1-02 · 0039 task fields, primary + collaborators, direct done, rollback and second run in disposable PostgreSQL"
+        env:
+          PGPASSWORD: disposable-fixture-only
+        run: |
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'create database work_fields_test'
+          psql -h 127.0.0.1 -U postgres -d work_fields_test -v ON_ERROR_STOP=1 -f tests/people-work/workroom-task-fields.sql

@@ -1,5 +1,5 @@
 import type { WorkTaskCard } from "@/lib/work-read-model";
-import { dueWords, hoursText, statusLabel } from "@/lib/work-labels";
+import { dueWords, estimateText, hoursText, statusLabel } from "@/lib/work-labels";
 import { isClosedStatus } from "@/lib/work-status";
 
 /** Read-only facts for one authorized task, shown inside the task sheet (spec B3).
@@ -15,7 +15,7 @@ export function WorkTaskFacts({ task, today, people, week = "สัปดาห�
       {task.blockedReason && <><dt className="text-muted">ติดปัญหาเพราะ</dt><dd data-work-blocked-reason="" className="whitespace-pre-line font-semibold text-red-800">{task.blockedReason}</dd></>}
       <dt className="text-muted">โปรเจกต์</dt><dd>{task.projectName}</dd>
       <dt className="text-muted">กำหนดส่ง</dt><dd className={due.overdue ? "font-semibold text-red-700" : ""}>{due.text}</dd>
-      <dt className="text-muted">ประมาณการทั้งงาน</dt><dd>{hoursText(task.estimateMinutes)}</dd>
+      <dt className="text-muted">ประมาณการทั้งงาน</dt><dd data-task-estimate="">{estimateText(task.estimateMinutes)}</dd>
       <dt className="text-muted">แผน{week}</dt><dd>{hoursText(task.plannedMinutes)}</dd>
       <dt className="text-muted">รายงาน{week}</dt><dd>{hoursText(task.reportedMinutes)}</dd>
       {task.assigneeCount !== null && <><dt className="text-muted">ผู้รับผิดชอบ</dt><dd>{people && people.length ? people.join(", ") : task.assigneeCount + " คน"}</dd></>}

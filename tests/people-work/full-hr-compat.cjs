@@ -54,7 +54,7 @@ const create = (a,p) => a.c.rpc("work_create_task",{p_project:p,p_title:"Fixture
 async function main() {
   const hr=path.join(root,"supabase/migrations"), work=path.join(root,"db/people-work");
   const migrations=fs.readdirSync(hr).filter(f=>f.endsWith(".sql")).sort();
-  assert.deepEqual(migrations.map(f=>f.slice(0,4)),["0001","0002","0003","0004","0005","0006","0007","0008","0009","0010","0011","0012","0013","0015","0016","0017","0018","0019","0020","0021","0024","0025","0026","0027","0028","0031","0036","0037","0038"],"Migration chain changed; review before applying");
+  assert.deepEqual(migrations.map(f=>f.slice(0,4)),["0001","0002","0003","0004","0005","0006","0007","0008","0009","0010","0011","0012","0013","0015","0016","0017","0018","0019","0020","0021","0024","0025","0026","0027","0028","0031","0036","0037","0038","0039"],"Migration chain changed; review before applying");
   const workMigration="0027_people_work_initial.sql";
   // 0028 (M1 owner account guard) only replaces the 0024 trigger body and comes right after Work;
   // 0031 (DATA-18 leave quota guard) comes after it.
@@ -66,6 +66,8 @@ async function main() {
   assert.equal(migrations[migrations.indexOf("0037_work_project_type_fixes.sql")-1],"0036_work_project_types.sql");
   // 0038 (WORKROOM-P1-01) converts the task statuses to the Workroom set: todo replaces ready.
   assert.equal(migrations[migrations.indexOf("0038_workroom_task_status.sql")-1],"0037_work_project_type_fixes.sql");
+  // 0039 (WORKROOM-P1-02) adds task fields and primary/collaborator roles on top of the 0038 statuses.
+  assert.equal(migrations[migrations.indexOf("0039_workroom_task_fields.sql")-1],"0038_workroom_task_status.sql");
   const drafts=fs.readdirSync(work).filter(f=>/^draft-(?:00[1-9]|010)-.*\.sql$/.test(f)).sort();
   assert.deepEqual(drafts,["draft-001-task-boundary.sql","draft-002-daily-plan.sql","draft-003-reported-time.sql","draft-004-project-snapshot.sql","draft-005-capacity.sql","draft-006-project-directory.sql","draft-007-project-role-admin.sql","draft-008-enrollment.sql","draft-009-project-creation.sql","draft-010-schedule-provisioning.sql"]);
   // Full HR exercises the exact tracked migration, not a substituted draft.

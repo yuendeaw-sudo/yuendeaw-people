@@ -13,8 +13,9 @@ export type WorkSource = {
   // All assignment dates (not just the displayed week) must be included.
   complete: true;
   projects: readonly {id:string;name:string}[];
-  tasks: readonly {id:string;project_id:string;title:string;status:WorkStatus;estimate_minutes:number;due_at:string|null;updated_at:string;is_blocked?:boolean;blocked_reason?:string|null}[];
-  assignments: readonly {task_id:string;employee_id:string;allocation_minutes:number}[];
+  tasks: readonly {id:string;project_id:string;title:string;status:WorkStatus;estimate_minutes:number|null;due_at:string|null;updated_at:string;is_blocked?:boolean;blocked_reason?:string|null}[];
+  // P1-02 (0039): hours are optional. null = "ยังไม่มีข้อมูล", never 0.
+  assignments: readonly {task_id:string;employee_id:string;allocation_minutes:number|null}[];
   days: readonly {task_id:string;employee_id:string;work_date:string;planned_minutes:number}[];
   reported: readonly {task_id:string;employee_id:string;work_date:string;reported_minutes:number}[];
 };
@@ -24,7 +25,8 @@ export type WorkTaskCard = {
   blocked:boolean;
   /** Reason for the Workroom flag (0038); null for legacy "blocked" or no flag. */
   blockedReason:string|null;
-  estimateMinutes:number; dueDate:string|null; overdue:boolean; stale:boolean;
+  /** null = no hours yet (0039); show "ยังไม่มีข้อมูล", never 0. */
+  estimateMinutes:number|null; dueDate:string|null; overdue:boolean; stale:boolean;
   assigneeCount:number|null; plannedMinutes:number; reportedMinutes:number;
 };
 export type WorkReadModel =
@@ -78,7 +80,7 @@ export function buildWorkReadModel(weekStart:string,now:string,scope:WorkScope,p
   for(const t of tasks.values()){
     requireValid(projects.has(t.project_id)&&t.title.trim()&&isWorkStatus(t.status)&&(t.is_blocked===undefined||typeof t.is_blocked==="boolean"));
     requireValid(t.blocked_reason===undefined||t.blocked_reason===null||(typeof t.blocked_reason==="string"&&t.is_blocked===true&&[...t.blocked_reason].length<=500));
-    minutes(t.estimate_minutes,100800);instant(t.updated_at);if(t.due_at!==null) instant(t.due_at);
+    if(t.estimate_minutes!==null) minutes(t.estimate_minutes,100800);instant(t.updated_at);if(t.due_at!==null) instant(t.due_at);
   }
   const assignments=unique(source.assignments,a=>key(a.task_id,a.employee_id));
   const plans=new Map<string,WorkAssignmentPlan>();
@@ -86,7 +88,7 @@ export function buildWorkReadModel(weekStart:string,now:string,scope:WorkScope,p
   for(const [k,a] of assignments){
     requireValid(tasks.has(a.task_id)&&personMap.has(a.employee_id));
     if(scope.mode==="employee") requireValid(a.employee_id===scope.actorId);
-    minutes(a.allocation_minutes,100800);
+    if(a.allocation_minutes!==null) minutes(a.allocation_minutes,100800);
     plans.set(k,{taskId:a.task_id,employeeId:a.employee_id,allocationMinutes:a.allocation_minutes,days:[]});
     taskAssignees.set(a.task_id,(taskAssignees.get(a.task_id)??0)+1);
   }

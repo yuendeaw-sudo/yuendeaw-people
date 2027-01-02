@@ -85,6 +85,12 @@ export function hoursText(minutes: number | null): string {
   if (minutes > 0 && minutes < 60 && minutes % 15 !== 0) return minutes + " น.";
   return minutesToHours(minutes) + " ชม.";
 }
+/** P1-02 (0039): hours set on a task or a person are optional. Empty is "ยังไม่มีข้อมูล", never "0 ชม."
+ * (hoursText(null) stays "ไม่ทราบ" for unknown capacity). `label` adds the word for places without a heading. */
+export function estimateText(minutes: number | null, label = false): string {
+  if (minutes === null) return label ? "ชั่วโมง: ยังไม่มีข้อมูล" : "ยังไม่มีข้อมูล";
+  return hoursText(minutes);
+}
 /** Hours (step 0.25 in the UI) to whole minutes for buildWorkRpc. Returns null when not a number. */
 export function hoursToMinutes(value: unknown): number | null {
   if (typeof value !== "string" && typeof value !== "number") return null;

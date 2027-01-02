@@ -8,7 +8,8 @@ import { isClosedStatus, type StatusSet } from "./work-status";
 type TaskBlock={id:string;title:string;status:WorkStatus;minutes:number};
 export type WorkspaceDay={date:string;availableMinutes:number|null;plannedMinutes:number|null;reportedMinutes:number;overloaded:boolean|null;blocks:TaskBlock[]};
 /** Per task for this person: hours assigned, and the part not on any day yet (open tasks, current week onward). */
-export type TaskHours={assignedMinutes:number;pendingMinutes:number};
+/** assignedMinutes null = no hours yet (0039): nothing pending. */
+export type TaskHours={assignedMinutes:number|null;pendingMinutes:number};
 export type WorkspaceRow={employeeId:string;label:string;availableMinutes:number|null;plannedMinutes:number|null;reportedMinutes:number;unplannedMinutes:number|null;pendingMinutes:number;taskHours:Record<string,TaskHours>;overloaded:boolean|null;days:WorkspaceDay[]};
 /** statusSet: what the database accepts on write (work_schema_version); null = unknown, status buttons hidden. */
 export type WorkWorkspace={state:"unavailable"}|{state:"ready";actorId:string;projectId:string;weekStart:string;todayWeek:string;statusSet:StatusSet|null;model:Extract<WorkReadModel,{state:"ready"}>;form:WorkFormOptions;rows:WorkspaceRow[];taskPeople:Record<string,string[]>};
@@ -57,7 +58,7 @@ export function buildWorkWorkspace(snapshot:ProjectSnapshot,weekStart:string,now
     for(const a of snapshot.assignments){
       const status=taskMap.get(a.task_id)?.status;
       const counted=weekStart>=todayWeek&&!isClosedStatus(status??"");
-      const rest=counted?Math.max(0,a.allocation_minutes-(scheduled.get(key(a.task_id,a.employee_id))??0)):0;
+      const rest=counted&&a.allocation_minutes!==null?Math.max(0,a.allocation_minutes-(scheduled.get(key(a.task_id,a.employee_id))??0)):0;
       // N5: the person's own figures per task, from the same scoped rows (no extra read).
       const mine=taskHours.get(a.employee_id)??{};mine[a.task_id]={assignedMinutes:a.allocation_minutes,pendingMinutes:rest};taskHours.set(a.employee_id,mine);
       if(rest>0)pending.set(a.employee_id,(pending.get(a.employee_id)??0)+rest);

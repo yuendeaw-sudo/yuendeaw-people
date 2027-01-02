@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from "react";
 import { StatusBadge } from "./WorkTaskOverview";
 import { COMPANY_HOLIDAYS } from "@/lib/company-calendar";
-import { PROJECT_ONLY, dayShort, dueLabel, hoursText, minutesToHours, type LoadInfo } from "@/lib/work-labels";
+import { PROJECT_ONLY, dayShort, dueLabel, estimateText, hoursText, minutesToHours, type LoadInfo } from "@/lib/work-labels";
 import type { BoardTask, TeamPerson } from "@/lib/work-board";
 import type { WorkspaceDay } from "@/lib/work-workspace";
 import { isClosedStatus } from "@/lib/work-status";
@@ -57,7 +57,7 @@ function TaskHoursText({ person, taskId }: { person: TeamPerson; taskId: string 
   if (week === 0 && pending === 0 && !own) return null;
   return <span data-task-hours="">{week > 0 && <span>ลงวัน {hoursText(week)}</span>}{week > 0 && pending > 0 && " · "}
     {pending > 0 && <span className="font-semibold text-amber-ink">ค้าง {hoursText(pending)}</span>}
-    {week === 0 && pending === 0 && own && <span>มอบ {hoursText(own.assignedMinutes)}</span>}</span>;
+    {week === 0 && pending === 0 && own && <span>มอบ {estimateText(own.assignedMinutes)}</span>}</span>;
 }
 function TaskButton({ task, minutes, hours, today, onOpen }: { task: BoardTask; minutes?: number; hours?: ReactNode; today: string; onOpen?: (t: BoardTask) => void }) {
   // R3-2: "ส่ง …" so a due date is not read as a day the hours sit on.

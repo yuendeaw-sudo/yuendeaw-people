@@ -5,7 +5,8 @@ export type WeeklyPerson = { employeeId: string; capacity: readonly DailyCapacit
 export type WorkAssignmentPlan = {
   taskId: string;
   employeeId: string;
-  allocationMinutes: number;
+  /** null = no hours yet (0039): no planned days allowed, nothing counted as unplanned. */
+  allocationMinutes: number | null;
   days: readonly { date: string; minutes: number }[];
 };
 export type WeeklyWorkloadRow = {
@@ -67,7 +68,8 @@ export function projectWeeklyWorkload(
     const key = JSON.stringify([assignment.taskId, assignment.employeeId]);
     if (seen.has(key)) throw new Error("Duplicate assignment");
     seen.add(key);
-    validMinutes(assignment.allocationMinutes);
+    if (assignment.allocationMinutes !== null) validMinutes(assignment.allocationMinutes);
+    else if (assignment.days.length) throw new Error("Plan without assignment allocation");
     let scheduled = 0;
     const plannedDates = new Set<string>();
     for (const day of assignment.days) {
@@ -78,6 +80,7 @@ export function projectWeeklyWorkload(
       scheduled = add(scheduled, day.minutes);
       if (dateSet.has(day.date)) row.planned.set(day.date, add(row.planned.get(day.date) ?? 0, day.minutes));
     }
+    if (assignment.allocationMinutes === null) continue;
     if (scheduled > assignment.allocationMinutes) throw new Error("Plan exceeds assignment allocation");
     row.unplanned = add(row.unplanned, assignment.allocationMinutes - scheduled);
   }
