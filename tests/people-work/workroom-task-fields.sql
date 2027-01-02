@@ -3,8 +3,11 @@
 -- description, priority, "ต้องตรวจ", archive), B2/M2, D6 with collaborators, in_progress → done
 -- without a check, then rollback (SCHEMA 8.1) and a second run of 0039 (SCHEMA 8.2).
 \set ON_ERROR_STOP on
-create role anon nologin;
-create role authenticated nologin;
+-- Roles are cluster-wide: CI runs this in a second database of the same server, after the 0038 fixture.
+do $$ begin
+  if not exists (select 1 from pg_roles where rolname='anon') then create role anon nologin; end if;
+  if not exists (select 1 from pg_roles where rolname='authenticated') then create role authenticated nologin; end if;
+end $$;
 create schema auth;
 create table auth.users(id uuid primary key);
 create function auth.uid() returns uuid language sql stable as $$
