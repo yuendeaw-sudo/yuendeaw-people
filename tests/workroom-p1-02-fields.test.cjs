@@ -142,3 +142,17 @@ test("0039: hours optional, one primary per task, in_progress → done only with
   assert.doesNotMatch(up,/function public\.work_project_week_capacity/);
   assert.match(down,/select 1/);assert.match(down,/drop column role/);assert.match(down,/alter column estimate_minutes set not null/);
 });
+
+test("0039 F1: the 0027 and 0037 creators record the number and the check; the rollback brings their bodies back",()=>{
+  const body=(src,start)=>{const i=src.indexOf(start);assert.ok(i>=0,start);return src.slice(i,src.indexOf("end $$;",i)+7);};
+  const oldCreate="create or replace function public.work_create_task(p_project uuid,p_title text,p_minutes integer,";
+  const typed="create or replace function public.work_create_typed_project(";
+  for(const b of [body(up,oldCreate),body(up,typed)]){
+    assert.match(b,/'created',jsonb_build_object\('status','backlog','task_no',v_number/);
+    assert.match(b,/'requires_approval',v_approval\)\);/);
+  }
+  const m27=fs.readFileSync(path.join(root,"supabase/migrations/0027_people_work_initial.sql"),"utf8");
+  const m37=fs.readFileSync(path.join(root,"supabase/migrations/0037_work_project_type_fixes.sql"),"utf8");
+  assert.equal(body(down,oldCreate),body(m27,"create function public.work_create_task(").replace("create function","create or replace function"));
+  assert.equal(body(down,typed),body(m37,typed));
+});

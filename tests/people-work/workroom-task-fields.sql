@@ -91,6 +91,10 @@ insert into public.work_task_events(task_id,actor_user_id,actor_employee_id,even
  (public.fx_task(8),public.fx_user(1),public.fx_emp(1),'assignment',null,jsonb_build_object('employee_id',public.fx_emp(2),'allocation_minutes',60),'2026-12-01 10:05+07'),
  (public.fx_task(5),public.fx_user(2),public.fx_emp(2),'status','{"status":"in_progress"}','{"status":"review"}','2026-12-02 10:00+07');
 
+-- The 0027 and 0037 creators as they are before 0039 (F1: the rollback must bring these back exactly).
+select md5(pg_get_functiondef('public.work_create_task(uuid,text,integer,timestamptz,timestamptz)'::regprocedure)) as create_task_before,
+  md5(pg_get_functiondef('public.work_create_typed_project(uuid,text,text,boolean,date,text[],jsonb)'::regprocedure)) as typed_before \gset
+
 \ir ../../supabase/migrations/0039_workroom_task_fields.sql
 
 -- ---------------------------------------------------------------- conversion (SCHEMA 4)
@@ -147,6 +151,7 @@ do $$ declare own uuid; e jsonb; begin
  own := public.work_create_task('30000000-0000-0000-0000-000000000001','Fixture old form',45);
  if not exists(select 1 from public.work_tasks where id=own and requires_approval and estimate_minutes=45)
    or (select role from public.work_task_assignments where task_id=own)<>'primary' then raise exception 'Old create wrong'; end if;
+ -- F1: its "created" event records the number and the check (the caller cannot read events: checked below)
  -- planning needs hours first
  perform public.fx_expect(format($q$select public.work_set_assignment_day(%L,%L,date '2027-01-05',30)$q$,
    (select id from public.work_tasks where title='Fixture own'),public.fx_emp(2)),'22023');
@@ -172,8 +177,17 @@ do $$ declare t uuid; e jsonb; begin
  select new_value into e from public.work_task_events where task_id=t and event_type='created';
  if e->>'requires_approval'<>'false' or e->>'priority'<>'normal' or (e->>'task_no')::bigint<>(select task_no from public.work_tasks where id=t)
    then raise exception 'Created event wrong: %',e; end if;
- if (select count(*) from public.work_task_events where event_type='created' and new_value ? 'requires_approval')<>3
-   then raise exception 'Created events miss the check flag'; end if;
+ -- F1: every "created" event since 0039 (new creator, 0027 creator) has the number and the check
+ if (select count(*) from public.work_task_events where event_type='created')<>4
+   or exists(select 1 from public.work_task_events e join public.work_tasks k on k.id=e.task_id where e.event_type='created'
+     and (not e.new_value ? 'requires_approval' or (e.new_value->>'task_no')::bigint is distinct from k.task_no
+       or (e.new_value->>'requires_approval')::boolean is distinct from k.requires_approval))
+   then raise exception 'Created events miss the number or the check'; end if;
+ select new_value into e from public.work_task_events ev join public.work_tasks k on k.id=ev.task_id
+   where k.title='Fixture old form' and ev.event_type='created';
+ if e->>'requires_approval'<>'true' or e->>'estimate_minutes'<>'45' then raise exception 'Old create event wrong: %',e; end if;
+ if (select new_value->>'role' from public.work_task_events ev join public.work_tasks k on k.id=ev.task_id
+   where k.title='Fixture old form' and ev.event_type='assignment')<>'primary' then raise exception 'Old create assignment event wrong'; end if;
  set role authenticated;
  -- unassigned PM task with empty hours
  perform public.work_create_task(p_project=>'30000000-0000-0000-0000-000000000001',p_title=>'Fixture unassigned');
@@ -186,7 +200,18 @@ do $$ begin
  if not exists(select 1 from public.work_tasks t join public.work_task_assignments a on a.task_id=t.id
    where t.title='Fixture owner own' and not t.requires_approval and a.employee_id=public.fx_emp(4) and a.role='primary')
    then raise exception 'Owner create wrong (the waiver of the owner must not switch back)'; end if;
+ -- F1: a typed project (0037 creator) writes the number and the check on each template task
+ perform public.work_create_typed_project('40000000-0000-0000-0000-000000000039','Fixture typed','client_sponsor',false,null,null,'{}');
 end $$;
+reset role;
+do $$ begin
+ if (select count(*) from public.work_tasks where project_id='40000000-0000-0000-0000-000000000039')=0
+   or exists(select 1 from public.work_tasks k left join public.work_task_events e on e.task_id=k.id and e.event_type='created'
+     where k.project_id='40000000-0000-0000-0000-000000000039' and (e.id is null or e.new_value->>'requires_approval' is distinct from 'true'
+       or (e.new_value->>'task_no')::bigint is distinct from k.task_no or e.new_value->>'template'<>'client_sponsor'))
+   then raise exception 'Typed project created events wrong'; end if;
+end $$;
+set role authenticated;
 
 -- ---------------------------------------------------------------- in_progress → done (SCHEMA 3.3)
 select public.fx_as(2) \gset
@@ -510,6 +535,14 @@ do $$ declare got text; begin
  if (select count(*) from pg_trigger where tgname in ('work_events_append_only','work_events_no_truncate') and not tgisinternal)<>14
    then raise exception 'Append-only triggers wrong after rollback'; end if;
 end $$;
+-- F1: the 0027 and 0037 creators are back exactly as they were before 0039
+select md5(pg_get_functiondef('public.work_create_task(uuid,text,integer,timestamptz,timestamptz)'::regprocedure))=:'create_task_before'
+  and md5(pg_get_functiondef('public.work_create_typed_project(uuid,text,text,boolean,date,text[],jsonb)'::regprocedure))=:'typed_before'
+  as creators_back \gset
+\if :creators_back
+\else
+  select 1/0; -- the rollback did not restore the 0027/0037 creators
+\endif
 select (select count(*) from public.work_tasks)=:tasks_before and (select count(*) from public.work_task_assignments)=:assignments_before as same_rows \gset
 \if :same_rows
 \else
@@ -518,6 +551,9 @@ select (select count(*) from public.work_tasks)=:tasks_before and (select count(
 -- The 0038 web code keeps working: in_progress → done is refused again, old create works.
 -- Someone changes task 3's people and closes "Fixture owner own" before 0039 runs again.
 set role authenticated;
+-- the 0037 creator works on the 0038 schema again (own transaction: its tasks are older than the next one)
+select public.fx_as(4) \gset
+select public.work_create_typed_project('40000000-0000-0000-0000-000000000040','Fixture typed between','client_sponsor',false,null,null,'{}') is not null as typed_ok \gset
 select public.fx_as(1) \gset
 do $$ begin
  perform public.fx_expect(format($q$select public.work_set_task_status(%L,'done')$q$,public.fx_task(9)),'22023');
@@ -526,6 +562,13 @@ do $$ begin
  perform public.work_set_task_status((select id from public.work_tasks where title='Fixture owner own'),'cancelled');
 end $$;
 reset role;
+do $$ begin
+ -- the 0027 and 0037 creators write their 0038 events again (no number: the column is gone)
+ if exists(select 1 from public.work_task_events e join public.work_tasks k on k.id=e.task_id where e.event_type='created'
+   and (k.title='Fixture between runs' or k.project_id='40000000-0000-0000-0000-000000000040') and e.new_value ? 'task_no')
+   or not exists(select 1 from public.work_tasks where project_id='40000000-0000-0000-0000-000000000040')
+   then raise exception 'Creators after rollback wrong'; end if;
+end $$;
 
 -- ---------------------------------------------------------------- 0039 again (SCHEMA 8.2)
 \ir ../../supabase/migrations/0039_workroom_task_fields.sql
