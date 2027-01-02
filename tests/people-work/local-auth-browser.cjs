@@ -48,7 +48,10 @@ module.exports=async function browserActions({actors,cookies,projectA,projectB,w
  const fillCreate=async(page,title)=>{
   await page.locator("button:visible",{hasText:/^\+ (งานใหม่|สร้างงานแรก)$/}).click();
   const sheet=sheetOf(page);
-  await sheet.locator("[name=project]").selectOption(projectA);
+  // P1-03: the project field shows only when there is more than one project to choose.
+  const project=sheet.locator("select[name=project]");
+  if(await project.count())await project.selectOption(projectA);
+  else assert.equal(await sheet.locator("input[type=hidden][name=project]").inputValue(),projectA);
   await sheet.locator("[name=title]").fill(title);
   // P1-03: hours sit under "เพิ่มเติม" (folded).
   await sheet.locator("[data-create-more] summary").click();
